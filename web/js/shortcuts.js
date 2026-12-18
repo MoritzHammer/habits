@@ -29,7 +29,7 @@ export const SHORTCUTS = [
   { keys: "g h", desc: "Habits", sel: '.nav [data-tab="habits"]', run: () => go("#/habits") },
   { keys: "g g", desc: "Gruppen", sel: '.nav [data-tab="groups"]', run: () => go("#/groups") },
   { keys: "g s", desc: "Statistik", sel: '.nav [data-tab="stats"]', run: () => go("#/stats") },
-  { keys: "g e", desc: "Einstellungen", sel: '.nav [data-tab="mehr"]', run: () => go("#/mehr") },
+  { keys: "g e", desc: "Einstellungen", sel: '.settings-link', run: () => go("#/mehr") },
   { keys: "/", desc: "Suche (auch Strg+K)", sel: "#gs-input", run: null },
   { keys: "n", desc: "Neues Habit", sel: ".add-btn", run: () => go("#/habits?neu=1") },
   { keys: "m", desc: "Seitenleiste ein- oder ausblenden", sel: "#sidebar-toggle", run: () => clickVisible(["#sidebar-toggle"]) },

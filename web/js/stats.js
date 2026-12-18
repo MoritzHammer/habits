@@ -83,7 +83,7 @@ export async function renderStats(root, params) {
       h("section", { class: "panel stack-sm w6" }, h("h2", { class: "shelf-title" }, "Pro Habit"),
         stats.habits.length ? stats.habits.map((x) => h("div", { class: "stat-row", style: { "--hc": colorVar(x.color) } },
           h("span", { class: "panel-title" }, x.icon ? `${x.icon} ${x.title}` : x.title),
-          h("span", { class: "meta-label" }, `Serie ${x.streak}, Rekord ${x.best}, ${pct(x.rate30)}`),
+          h("span", { class: "meta-label" }, `Gesamt ${x.total}, Serie ${x.streak}, Rekord ${x.best}, ${pct(x.rate30)}`),
           h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(x.rate30) } })))) : h("p", { class: "hint" }, "Noch keine Daten."))),
   );
   void monthShort; void addDays;
