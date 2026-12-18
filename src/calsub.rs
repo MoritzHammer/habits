@@ -257,6 +257,7 @@ async fn fetch(state: &AppState, url: &str, target: Option<&Target>) -> anyhow::
 async fn user_target(state: &AppState, user_id: i64, username: &str) -> AppResult<Option<Target>> {
     let (url, user, pass): (Option<String>, Option<String>, Option<String>) =
         sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password FROM users WHERE id = ?").bind(user_id).fetch_one(&state.db).await?;
+    let pass = pass.as_deref().map(crate::secrets::open_lossy);
     Ok(caldav::resolve_target(&state.config, username, url.as_deref(), user.as_deref(), pass.as_deref()))
 }
 
@@ -278,7 +279,7 @@ async fn sync_user(state: &AppState, user_id: i64, username: &str) -> AppResult<
     let target = user_target(state, user_id, username).await?;
     let subs: Vec<(i64, String)> = sqlx::query_as("SELECT id, url FROM calendar_subs WHERE user_id = ?").bind(user_id).fetch_all(&state.db).await?;
     for (id, url) in subs {
-        sync_one(state, user_id, id, &url, target.as_ref()).await?;
+        sync_one(state, user_id, id, &crate::secrets::open_lossy(&url), target.as_ref()).await?;
     }
     Ok(())
 }
@@ -298,7 +299,7 @@ pub fn spawn_scheduler(state: AppState) {
                 Ok(rows) => {
                     for (uid, name, id, url) in rows {
                         let target = user_target(&state, uid, &name).await.ok().flatten();
-                        if let Err(e) = sync_one(&state, uid, id, &url, target.as_ref()).await {
+                        if let Err(e) = sync_one(&state, uid, id, &crate::secrets::open_lossy(&url), target.as_ref()).await {
                             tracing::warn!("Kalender-Abo: {e}");
                         }
                     }
@@ -389,6 +390,7 @@ async fn overview(state: &AppState, user_id: i64) -> AppResult<Value> {
     let (h, v): (Option<String>, Option<String>) = sqlx::query_as("SELECT cal_holiday_words, cal_vacation_words FROM users WHERE id = ?").bind(user_id).fetch_one(&state.db).await?;
     let mut list = Vec::new();
     for (id, url, label, synced, error) in subs {
+        let url = crate::secrets::open_lossy(&url);
         let counts: Vec<(String, i64)> = sqlx::query_as("SELECT kind, COUNT(*) FROM calendar_days WHERE sub_id = ? GROUP BY kind").bind(id).fetch_all(&state.db).await?;
         let n = |k: &str| counts.iter().find(|c| c.0 == k).map(|c| c.1).unwrap_or(0);
         list.push(json!({ "id": id, "url": url, "label": label, "synced_at": synced, "error": error, "holidays": n("holiday"), "vacation": n("vacation") }));
@@ -423,10 +425,11 @@ pub async fn add(State(s): State<AppState>, Extension(u): Extension<CurrentUser>
     if n >= MAX_SUBS {
         return Err(AppError::BadRequest(format!("Es sind höchstens {MAX_SUBS} Abos möglich.")));
     }
-    if sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM calendar_subs WHERE user_id = ? AND url = ?").bind(u.id).bind(&url).fetch_one(&s.db).await? > 0 {
+    let existing: Vec<String> = sqlx::query_scalar("SELECT url FROM calendar_subs WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?;
+    if existing.iter().any(|e| crate::secrets::open_lossy(e) == url) {
         return Err(AppError::BadRequest("Dieser Kalender ist schon abonniert.".into()));
     }
-    let id = sqlx::query("INSERT INTO calendar_subs (user_id, url, label) VALUES (?, ?, ?)").bind(u.id).bind(&url).bind(i.label.trim()).execute(&s.db).await?.last_insert_rowid();
+    let id = sqlx::query("INSERT INTO calendar_subs (user_id, url, label) VALUES (?, ?, ?)").bind(u.id).bind(crate::secrets::seal(&url)?).bind(i.label.trim()).execute(&s.db).await?.last_insert_rowid();
     let target = user_target(&s, u.id, &u.username).await?;
     sync_one(&s, u.id, id, &url, target.as_ref()).await?;
     Ok((StatusCode::CREATED, Json(overview(&s, u.id).await?)))

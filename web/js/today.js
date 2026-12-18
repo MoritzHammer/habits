@@ -9,6 +9,7 @@ import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
 import { cheerRow } from "./cheer.js";
 import { openReview } from "./review.js";
+import { periodRow, goalRow, goalSheet } from "./goals.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
 const QUEUE_KEY = "habits.queue";
@@ -72,11 +73,16 @@ export async function renderToday(root, params) {
   let view;
   let cats = [];
   let review = null;
+  let periods = [];
+  let bigGoals = [];
   try {
-    [view, cats, review] = await Promise.all([
+    [view, cats, review, periods, bigGoals] = await Promise.all([
       api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => []),
       isToday ? api.get("/api/review").catch(() => null) : null,
+      isToday ? api.get("/api/period-goals").catch(() => []) : [],
+      isToday ? api.get("/api/goals").catch(() => []) : [],
     ]);
+    bigGoals = bigGoals.filter((g) => !g.archived && g.progress != null);
   } catch (e) {
     errorBox(root, e, () => renderToday(root, params));
     return;
@@ -156,7 +162,11 @@ export async function renderToday(root, params) {
     h("div", { class: "today-side" },
       view.items.length ? h("div", { class: "panel today-summary" }, ringHost, bar) : null,
       reviewCard,
-      view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null),
+      view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null,
+      periods.length || bigGoals.length ? h("div", { class: "panel today-goals" },
+        h("h3", { class: "shelf-title" }, "Ziele"),
+        periods.map((p) => periodRow(p)),
+        bigGoals.map((g) => goalRow(g, () => goalSheet(g, () => renderToday(root, params))))) : null),
     h("div", { class: "today-main stack" }, viewSeg, chips, weekHead, list)));
 
   function go(d) {

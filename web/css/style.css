@@ -490,3 +490,17 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .stack-sm > .label { font-size: .8125rem; font-weight: 600; margin-top: .5rem; }
 .bars--n { grid-template-columns: repeat(var(--n, 7), 1fr); gap: 2px; }
 .bars--n .col { font-size: .6875rem; white-space: nowrap; }
+
+/* Ziele: Messwerte, Zeitplan-Marke, Monats- und Jahresziele */
+.goal-btn { background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; width: 100%; color: inherit; font: inherit; cursor: pointer; }
+.goal-track { position: relative; overflow: visible; }
+.goal-track .bar-fill { display: block; border-radius: var(--radius-sm); }
+.goal-pace { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; background: var(--ink); opacity: .7; }
+.field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.value-row { padding: .25rem 0; border-bottom: 1px solid var(--line); gap: .5rem; }
+.value-log .row { gap: .5rem; flex-wrap: wrap; }
+.check-row { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; }
+.period-goal { border-bottom: 1px solid var(--line); }
+.today-goals { display: grid; gap: .5rem; }
+.today-goals .goal { border-bottom: 0; padding: .5rem 0; }
+@media (max-width: 480px) { .field-grid { grid-template-columns: 1fr; } }

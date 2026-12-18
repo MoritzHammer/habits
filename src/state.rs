@@ -17,6 +17,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: SqlitePool, config: Config) -> Self {
+        crate::secrets::init(&config).expect("Schlüssel für Geheimnisse");
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .user_agent("habits/0.1")

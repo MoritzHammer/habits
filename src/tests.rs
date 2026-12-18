@@ -728,3 +728,63 @@ async fn jokers_minimal_and_quit_mode() {
     assert!(r2["jokers"].is_number());
     let _ = r;
 }
+
+#[tokio::test]
+async fn goal_progress_values_and_period_goals() {
+    let app = app().await;
+    let (st, goal) = call(&app, Method::POST, "/api/goals", Some(json!({
+        "title": "Abnehmen", "color": "red", "unit": "kg", "start_value": 90.0, "target_value": 85.0,
+        "start_date": "2026-01-01", "target_date": "2099-01-01"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let gid = goal["id"].as_i64().unwrap();
+    let (st, _) = call(&app, Method::POST, "/api/goals", Some(json!({"title": "Halb", "start_value": 1.0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "Start ohne Ziel");
+    let (st, _) = call(&app, Method::POST, &format!("/api/goals/{gid}/values"), Some(json!({"day": "2026-01-02", "value": 88.0}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    call(&app, Method::POST, &format!("/api/goals/{gid}/values"), Some(json!({"day": "2026-01-02", "value": 87.5}))).await;
+    let (st, _) = call(&app, Method::POST, &format!("/api/goals/{gid}/values"), Some(json!({"day": "2999-01-01", "value": 1.0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, goals) = call(&app, Method::GET, "/api/goals", None).await;
+    let g = &goals[0];
+    assert_eq!(g["current"], 87.5);
+    assert!((g["progress"].as_f64().unwrap() - 0.5).abs() < 1e-9, "Weg von 90 nach 85, aktuell 87,5");
+    assert_eq!(g["values"].as_array().unwrap().len(), 1);
+    assert_eq!(g["on_track"], true);
+    let (_, _) = call(&app, Method::DELETE, &format!("/api/goals/{gid}/values/2026-01-02"), None).await;
+    let (_, goals) = call(&app, Method::GET, "/api/goals", None).await;
+    assert_eq!(goals[0]["progress"], 0.0);
+
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen"}))).await;
+    let today = crate::habits::fmt(crate::habits::today());
+    let (st, _) = call(&app, Method::POST, "/api/period-goals", Some(json!({"period": "month", "target": 12, "habit_id": h["id"]}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _) = call(&app, Method::POST, "/api/period-goals", Some(json!({"period": "year", "target": 100}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _) = call(&app, Method::POST, "/api/period-goals", Some(json!({"period": "month", "target": 40, "habit_id": h["id"]}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/period-goals", Some(json!({"period": "month", "target": 5, "period_key": "2020-01"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    call(&app, Method::PUT, &format!("/api/habits/{}/check", h["id"]), Some(json!({"date": today, "done": true}))).await;
+    let (_, list) = call(&app, Method::GET, "/api/period-goals", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 2, "das Ziel für 2020-01 ist nicht aktuell");
+    assert!(list.iter().all(|p| p["count"] == 1));
+    assert_eq!(list.iter().find(|p| p["period"] == "month").unwrap()["remaining"], 11);
+}
+
+#[tokio::test]
+async fn secrets_are_stored_encrypted() {
+    let (app, db) = app_with_db().await;
+    call(&app, Method::PUT, "/api/settings", Some(json!({"caldav_url": "https://rad.example.org/u/h/", "caldav_user": "a", "password": "klartext-pw", "default_reminder_time": "08:00", "default_reminder_lead": 0}))).await;
+    let stored: String = sqlx::query_scalar("SELECT caldav_password FROM users LIMIT 1").fetch_one(&db).await.unwrap();
+    assert!(stored.starts_with("enc:v1:") && !stored.contains("klartext"));
+    assert_eq!(crate::secrets::open(&stored).unwrap(), "klartext-pw");
+    let (_, st) = call(&app, Method::GET, "/api/settings", None).await;
+    assert_eq!(st["has_password"], true);
+    // Altbestand im Klartext wird beim Start umgeschrieben.
+    sqlx::query("UPDATE users SET caldav_password = 'alt-pw'").execute(&db).await.unwrap();
+    crate::secrets::migrate(&db).await.unwrap();
+    let stored: String = sqlx::query_scalar("SELECT caldav_password FROM users LIMIT 1").fetch_one(&db).await.unwrap();
+    assert!(stored.starts_with("enc:v1:"));
+    assert_eq!(crate::secrets::open(&stored).unwrap(), "alt-pw");
+}

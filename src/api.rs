@@ -2,7 +2,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Extension, Json, Router,
 };
 use chrono::Datelike;
@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, hooks, mood, ntfy, pauses, portability, public, push, review, routine, sharing,
+    achievements, calsub, goals, hooks, mood, ntfy, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -32,6 +32,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/categories/{id}", put(update_category).delete(delete_category))
         .route("/api/goals", get(list_goals).post(create_goal))
         .route("/api/goals/{id}", put(update_goal).delete(delete_goal))
+        .route("/api/goals/{id}/values", post(goals::add_value))
+        .route("/api/goals/{id}/values/{day}", delete(goals::delete_value))
+        .route("/api/period-goals", get(goals::list_period).post(goals::create_period))
+        .route("/api/period-goals/{id}", delete(goals::delete_period))
         .route("/api/stats", get(stats))
         .route("/api/routine", get(routine::get).put(routine::put))
         .route("/api/calendar-subs", get(calsub::list).post(calsub::add))
@@ -238,6 +242,32 @@ struct NameInput {
     target_date: Option<String>,
     #[serde(default)]
     archived: bool,
+    #[serde(default)]
+    unit: String,
+    start_value: Option<f64>,
+    target_value: Option<f64>,
+    start_date: Option<String>,
+}
+
+/// Prüft Einheit, Start- und Zielwert sowie Startdatum eines Ziels.
+fn clean_measure(i: &NameInput) -> AppResult<(String, Option<f64>, Option<f64>, Option<String>)> {
+    let unit = i.unit.trim().to_string();
+    if unit.chars().count() > 20 {
+        return Err(AppError::BadRequest("Die Einheit ist zu lang.".into()));
+    }
+    for v in [i.start_value, i.target_value].into_iter().flatten() {
+        if !v.is_finite() || v.abs() > 1e9 {
+            return Err(AppError::BadRequest("Ungültiger Wert.".into()));
+        }
+    }
+    if i.start_value.is_some() != i.target_value.is_some() {
+        return Err(AppError::BadRequest("Bitte Start- und Zielwert angeben.".into()));
+    }
+    let start = match i.start_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(d) => Some(habits::fmt(habits::parse_day(d)?)),
+        None => None,
+    };
+    Ok((unit, i.start_value, i.target_value, start))
 }
 
 fn red() -> String {
@@ -310,11 +340,17 @@ async fn create_goal(State(s): State<AppState>, Extension(u): Extension<CurrentU
     let title = clean_name(&i.title)?;
     clean_color(&i.color)?;
     let target = clean_target(&i)?;
-    let id: i64 = sqlx::query_scalar("INSERT INTO goals (user_id, title, color, target_date) VALUES (?, ?, ?, ?) RETURNING id")
+    let (unit, sv, tv, sd) = clean_measure(&i)?;
+    let sd = sd.or_else(|| tv.map(|_| habits::fmt(habits::today())));
+    let id: i64 = sqlx::query_scalar("INSERT INTO goals (user_id, title, color, target_date, unit, start_value, target_value, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
         .bind(u.id)
         .bind(title)
         .bind(&i.color)
         .bind(target)
+        .bind(unit)
+        .bind(sv)
+        .bind(tv)
+        .bind(sd)
         .fetch_one(&s.db)
         .await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
@@ -324,11 +360,17 @@ async fn update_goal(State(s): State<AppState>, Extension(u): Extension<CurrentU
     let title = clean_name(&i.title)?;
     clean_color(&i.color)?;
     let target = clean_target(&i)?;
-    let r = sqlx::query("UPDATE goals SET title = ?, color = ?, target_date = ?, archived = ? WHERE id = ? AND user_id = ?")
+    let (unit, sv, tv, sd) = clean_measure(&i)?;
+    let sd = sd.or_else(|| tv.map(|_| habits::fmt(habits::today())));
+    let r = sqlx::query("UPDATE goals SET title = ?, color = ?, target_date = ?, archived = ?, unit = ?, start_value = ?, target_value = ?, start_date = ? WHERE id = ? AND user_id = ?")
         .bind(title)
         .bind(&i.color)
         .bind(target)
         .bind(i.archived)
+        .bind(unit)
+        .bind(sv)
+        .bind(tv)
+        .bind(sd)
         .bind(id)
         .bind(u.id)
         .execute(&s.db)
@@ -382,7 +424,8 @@ async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
 
 async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
     let r = user_row(s, u.id).await?;
-    Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), r.caldav_password.as_deref()))
+    let pass = r.caldav_password.as_deref().map(crate::secrets::open_lossy);
+    Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), pass.as_deref()))
 }
 
 async fn get_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
@@ -441,7 +484,7 @@ async fn put_settings(State(s): State<AppState>, Extension(u): Extension<Current
         .execute(&s.db)
         .await?;
     if let Some(p) = &i.password {
-        sqlx::query("UPDATE users SET caldav_password = ? WHERE id = ?").bind(p).bind(u.id).execute(&s.db).await?;
+        sqlx::query("UPDATE users SET caldav_password = ? WHERE id = ?").bind(crate::secrets::seal(p)?).bind(u.id).execute(&s.db).await?;
     }
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?;
     spawn_sync(&s, &u, ids);

@@ -3,6 +3,7 @@ mod api;
 mod assets;
 mod auth;
 mod caldav;
+mod goals;
 mod calsub;
 mod config;
 mod error;
@@ -13,6 +14,7 @@ mod ntfy;
 mod pauses;
 mod public;
 mod portability;
+mod secrets;
 mod push;
 mod review;
 mod routine;
@@ -87,6 +89,7 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("AUTH_MODE=none: keine Anmeldung, nur für lokale Tests");
     }
     let state = AppState::new(db, config);
+    secrets::migrate(&state.db).await.context("Geheimnisse konnten nicht verschlüsselt werden")?;
     push::spawn_scheduler(state.clone());
     calsub::spawn_scheduler(state.clone());
     let app = build_app(state);

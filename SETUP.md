@@ -21,7 +21,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 
 Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**.
 
-- **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
+- **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung (oder mit der Beispieladresse `auth.example.com`, die ignoriert wird) wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
 - **Sitzung abgelaufen** während der Nutzung: Die App lädt einmal neu (der Proxy leitet zur Anmeldung). Klappt das nicht, erscheint oben ein Banner "Neu anmelden".
 - **Beim Start** prüft die App zuerst, wer angemeldet ist. Bei 401 oder 403 zeigt sie eine eigene Seite statt leerer Ansichten. Offline öffnet sie weiter mit dem Cache.
 - **403 "Zugriff nur über den Reverse Proxy erlaubt"** heißt: Die Anfrage kam nicht von einer Adresse in `TRUSTED_PROXIES`. Die Adresse steht im Log (`docker logs habits`, Zeile "request from untrusted address rejected" mit `ip=`). Genau diese /32-Adresse eintragen, nicht das ganze Netz. Wer die App direkt über Port oder IP aufruft, bekommt ebenfalls 403.
@@ -32,7 +32,7 @@ Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Na
 Unter **Mehr, Kalender** die Adresse der Kalender-Sammlung eintragen, z. B. `https://radicale.example.com/moritz/habits/`, dazu Benutzer und Passwort (am besten ein eigenes App-Passwort). "Verbindung testen" prüft den Zugriff. Alternativ Vorgaben für alle per `CALDAV_URL` (mit `{user}`), `CALDAV_USER`, `CALDAV_PASSWORD`.
 
 - Pro Habit entsteht `habit-<id>.ics` mit `RRULE` (täglich oder gewählte Tage) und Alarm zur Startzeit. Die Zeit ist eine schwebende Ortszeit, die dein Kalenderclient lokal interpretiert.
-- Das Passwort liegt im Klartext in der SQLite-Datei. Nutze ein Passwort nur für diesen Kalender.
+- Das Radicale-Passwort und die Adressen deiner Kalender-Abos (die oft einen geheimen Schlüssel enthalten) liegen verschlüsselt (AES-256-GCM) in der SQLite-Datei. Der Schlüssel steht nicht in der Datenbank, sondern in der Umgebungsvariable `SECRET_KEY` (mindestens 16 Zeichen, am besten zufällig, als Secret hinterlegen) oder, wenn die nicht gesetzt ist, in der Datei `/data/secret.key` (wird beim ersten Start erzeugt, Rechte 0600). Ein Backup der Datenbank allein verrät die Geheimnisse damit nicht. Sichere den Schlüssel getrennt vom Datenbank-Backup und verliere ihn nicht, sonst musst du Passwort und Abos neu eintragen. Bestehende Klartext-Einträge werden beim ersten Start mit dieser Version automatisch verschlüsselt. Nutze trotzdem ein Passwort nur für diesen Kalender.
 - Der Termin erscheint täglich, auch wenn das Habit schon erledigt ist.
 
 ## 4. Widgets einbetten
@@ -174,3 +174,9 @@ Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) e
 - **Abbauen:** Im Habit-Editor Richtung "Abbauen". Du hakst ab, wenn du es heute geschafft hast, die Serie zählt "durchgehalten". Bei Zahl-Habits ist das Ziel eine Obergrenze (0 bis Ziel zählt als geschafft). Ein Tag ohne Eintrag zählt als nicht geschafft, es gibt keinen automatischen Erfolg.
 - **Minimalversion:** Ja/Nein-Habits bekommen einen Text ("Nur 5 Minuten"), Zahl-Habits einen Mindestwert. Das Menü des Habits (langer Druck) bietet "Nur Minimalversion". Sie zählt als erledigt, hält die Serie und wird als "Minimalversion" markiert.
 - **Rückblick:** Statistik, Rückblick: Woche, Monat oder Jahr mit Blättern. `GET /api/review?period=month&at=2026-12-01`.
+
+## 13. Ziele, Monatsziele und Jahresziele
+
+- **Überziel mit Fortschritt** (Habits, Ziele): Name, optional Frist, dazu Einheit, Startwert und Zielwert, zum Beispiel Abnehmen von 90 auf 85 kg bis Sommer. Messwerte trägst du im Ziel ein (ein Wert pro Tag). Der Balken zeigt den Weg von Start zu Ziel, der Strich darin den Sollwert nach Zeitplan zwischen Startdatum und Frist. "Im Plan" heißt: höchstens 5 Prozentpunkte dahinter. Die Richtung ergibt sich aus Start und Ziel, abnehmen und aufbauen gehen beide.
+- **Monats- und Jahresziele** (Habits): Anzahl Erledigungen pro Monat oder Jahr für ein Habit oder für alle zusammen, dauerhaft oder nur für den aktuellen Zeitraum. Heute zeigt sie samt Zeitplan und Rest.
+- Auf der Heute-Seite erscheinen Monats- und Jahresziele sowie messbare Überziele in der Seitenspalte.
