@@ -71,7 +71,9 @@ export async function renderHabits(root, params) {
 
   clear(root).append(h("div", { class: "stack" },
     h("div", { class: "row row--between" }, h("h1", { class: "section-title" }, "Habits"),
-      h("button", { type: "button", class: "btn btn--primary", onclick: () => openEditor(null, { onSaved: load }) }, "Neues Habit")),
+      h("div", { class: "row" },
+        h("button", { type: "button", class: "btn", onclick: () => joinSheet(load) }, "Mit Code beitreten"),
+        h("button", { type: "button", class: "btn btn--primary", onclick: () => openEditor(null, { onSaved: load }) }, "Neues Habit"))),
     groups,
     h("section", {},
       h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
@@ -85,4 +87,16 @@ export async function renderHabits(root, params) {
     history.replaceState(null, "", "#/habits");
     openEditor(null, { onSaved: load });
   }
+}
+
+function joinSheet(done) {
+  const code = h("input", { class: "input", id: "join-code", maxLength: 16, autocomplete: "off", placeholder: "16 Zeichen", "aria-label": "Einladungscode" });
+  const close = openSheet("Gemeinsamem Habit beitreten", [
+    h("div", { class: "field" }, h("label", { for: "join-code" }, "Einladungscode"), code),
+    h("p", { class: "hint" }, "Du bekommst eine eigene Kopie des Habits. Die anderen sehen nur deinen Namen, deine Serie und ob du heute fertig bist."),
+    h("div", { class: "sheet-actions" }, h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
+      const r = await guard(() => api.post("/api/share/join", { code: code.value }));
+      if (r) { close(); toast(`Dabei: ${r.title}`); done(); }
+    } }, "Beitreten")),
+  ]);
 }

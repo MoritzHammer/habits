@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    portability,
+    achievements, hooks, mood, pauses, portability, push, review, sharing,
     state::AppState,
     widget,
 };
@@ -33,6 +33,22 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/goals", get(list_goals).post(create_goal))
         .route("/api/goals/{id}", put(update_goal).delete(delete_goal))
         .route("/api/stats", get(stats))
+        .route("/api/pauses", get(pauses::list).post(pauses::create))
+        .route("/api/pauses/{id}", axum::routing::delete(pauses::delete))
+        .route("/api/tokens", get(hooks::list).post(hooks::create))
+        .route("/api/tokens/{id}", axum::routing::delete(hooks::delete))
+        .route("/api/mood", put(mood::put))
+        .route("/api/mood/stats", get(mood::stats))
+        .route("/api/achievements", get(achievements::list))
+        .route("/api/achievements/seen", post(achievements::seen))
+        .route("/api/review", get(review::review))
+        .route("/api/push/key", get(push::key))
+        .route("/api/push/subscribe", post(push::subscribe))
+        .route("/api/push/unsubscribe", post(push::unsubscribe))
+        .route("/api/push/test", post(push::test))
+        .route("/api/habits/{id}/share", post(sharing::share).delete(sharing::leave))
+        .route("/api/habits/{id}/members", get(sharing::members))
+        .route("/api/share/join", post(sharing::join))
         .route("/api/calendar", get(portability::calendar))
         .route("/api/export", get(portability::export))
         .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
@@ -45,6 +61,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/widget", get(widget::widget_json))
+        .route("/api/hook", get(hooks::hook_list).post(hooks::hook_check))
         .route("/widget/{*rest}", get(widget::widget_route))
         .merge(private)
 }
@@ -78,6 +95,7 @@ async fn list_habits(State(s): State<AppState>, Extension(u): Extension<CurrentU
 async fn create_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(mut input): Json<HabitInput>) -> AppResult<(StatusCode, Json<Habit>)> {
     input.validate()?;
     habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
+    habits::check_chain(&s.db, u.id, None, input.after_id).await?;
     let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
     spawn_sync(&s, &u, vec![id]);
     Ok((StatusCode::CREATED, Json(habits::get_habit(&s.db, u.id, id).await?)))
@@ -87,9 +105,10 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::get_habit(&s.db, u.id, id).await?;
     input.validate()?;
     habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
+    habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -108,6 +127,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.unit)
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
+    .bind(input.after_id)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)

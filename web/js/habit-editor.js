@@ -37,10 +37,10 @@ export function colorPicker(value, onChange) {
 
 /** Neues Habit (habit = null) oder bestehendes bearbeiten. */
 export async function openEditor(habit, { onSaved } = {}) {
-  const [cats, goals, st] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings")]);
+  const [cats, goals, st, all] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits")]);
   const f = habit
     ? { ...habit }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0 };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -75,6 +75,34 @@ export async function openEditor(habit, { onSaved } = {}) {
   catSel.addEventListener("change", () => { catNew.hidden = catSel.value !== NEW; if (!catNew.hidden) catNew.focus(); });
   goalSel.addEventListener("change", () => { goalNew.hidden = goalSel.value !== NEW; if (!goalNew.hidden) goalNew.focus(); });
 
+  const chainSel = h("select", { class: "input", "aria-label": "Kommt nach", onchange: () => { f.after_id = chainSel.value ? Number(chainSel.value) : null; } },
+    h("option", { value: "" }, "Nichts, steht für sich"),
+    ...all.filter((x) => !x.archived && (!habit || x.id !== habit.id)).map((x) => h("option", { value: String(x.id), selected: x.id === f.after_id }, x.title)));
+
+  const shareBox = h("div", { class: "stack-sm" });
+  const paintShare = async () => {
+    shareBox.replaceChildren();
+    if (!habit) { shareBox.append(h("p", { class: "hint" }, "Gemeinsame Habits lassen sich nach dem Speichern teilen.")); return; }
+    if (!habit.share_code) {
+      shareBox.append(h("p", { class: "hint" }, "Andere Personen mit Zugang zur App können beitreten. Jede Person führt ihre eigene Kopie, sichtbar sind nur Name, Serie und ob heute erledigt ist."),
+        h("button", { type: "button", class: "btn", onclick: async () => {
+          const r = await guard(() => api.post(`/api/habits/${habit.id}/share`));
+          if (r) { habit.share_code = r.code; paintShare(); }
+        } }, "Teilen"));
+      return;
+    }
+    const members = await api.get(`/api/habits/${habit.id}/members`).catch(() => []);
+    shareBox.append(
+      h("div", { class: "token-box", "aria-label": "Einladungscode" }, habit.share_code),
+      h("p", { class: "hint" }, `${members.length} ${members.length === 1 ? "Person" : "Personen"} dabei. Den Code unter Habits, "Mit Code beitreten" eingeben.`),
+      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+        h("button", { type: "button", class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(habit.share_code); toast("Code kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Code kopieren"),
+        h("button", { type: "button", class: "btn btn--danger", onclick: async () => {
+          if (await guard(async () => { await api.del(`/api/habits/${habit.id}/share`); return true; })) { habit.share_code = null; paintShare(); }
+        } }, "Teilen beenden")));
+  };
+  paintShare();
+
   const time = h("input", { class: "input", type: "time", value: f.reminder_time || "", "aria-label": "Uhrzeit der Erinnerung" });
   let extras = (f.reminder_extra || "").split(",").filter(Boolean);
   const extraBox = h("div", { class: "stack-sm" });
@@ -104,11 +132,14 @@ export async function openEditor(habit, { onSaved } = {}) {
     h("div", { class: "field" }, h("span", { class: "label" }, "Rhythmus"),
       seg([["daily", "Täglich"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => { f.freq = v; paintDetail(); }), detail),
     h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),
+    h("div", { class: "field" }, h("label", {}, "Kommt nach (Kette)"), chainSel,
+      h("p", { class: "hint" }, "In der Heute-Ansicht steht das Habit direkt unter dem davor, nach dem Abhaken kommt ein Hinweis auf den nächsten Schritt.")),
     h("div", { class: "field" }, h("label", {}, "Größeres Ziel"), goalSel, goalNew),
     h("div", { class: "field" }, h("label", {}, "Erinnerung im Radicale-Kalender"), time,
       h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
     remMore,
     remDays,
+    h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
   ];
   paintDetail();
 

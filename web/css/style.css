@@ -298,3 +298,24 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .wc:disabled { cursor: default; }
 .wc:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .empty-li { padding: 1rem 0; list-style: none; }
+
+/* Stimmung, Kette, Rückblick */
+.mood { display: grid; gap: .75rem; padding: 1rem 0 0; border-top: 1px solid var(--line-strong); }
+.scale-row { display: grid; gap: .375rem; }
+.scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.scale button { min-height: 2.75rem; border: 1.5px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; font: 800 1.125rem/1 var(--font-display); }
+.scale button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.habit.is-chained { margin-left: 1rem; border-left: 3px solid var(--hc); padding-left: .75rem; }
+.review-card { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border: 1px solid var(--line-strong); border-left: 6px solid var(--yellow); border-radius: var(--radius-sm); padding: .25rem .5rem .25rem .875rem; }
+.review-open { display: grid; gap: .125rem; text-align: left; background: none; border: 0; padding: .5rem 0; min-height: 2.75rem; flex: 1; }
+.review-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.review-top .num { font: 800 2.5rem/1 var(--font-display); }
+.review-lines { margin: 0; padding-left: 1.125rem; display: grid; gap: .375rem; }
+.level-card { display: grid; gap: .5rem; padding: 1rem; border: 1px solid var(--line-strong); border-left: 6px solid var(--blue); border-radius: var(--radius-sm); }
+.level-card .num { font: 800 2.25rem/1 var(--font-display); }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .5rem; }
+.badge-card { display: grid; gap: .25rem; padding: .75rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+.badge-card.is-locked { opacity: .5; border-style: dashed; }
+.badge-card .glyph { font: 800 1.5rem/1 var(--font-display); }
+.badge-card.is-new { border-color: var(--yellow); box-shadow: inset 0 0 0 2px var(--yellow); }
+.token-box { word-break: break-all; padding: .75rem; background: var(--paper-2); border: 1px solid var(--line-strong); font-family: monospace; font-size: .8125rem; }

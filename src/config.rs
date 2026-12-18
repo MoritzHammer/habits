@@ -81,7 +81,7 @@ impl Config {
     pub fn test() -> Self {
         Self {
             bind_addr: "127.0.0.1:0".into(),
-            data_dir: PathBuf::from("."),
+            data_dir: std::env::temp_dir(),
             auth_mode: AuthMode::None,
             header_user: HeaderName::from_static("remote-user"),
             header_name: HeaderName::from_static("remote-name"),

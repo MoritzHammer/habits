@@ -336,6 +336,7 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 unit: f.unit,
                 reminder_extra: f.reminder_extra,
                 reminder_lead: f.reminder_lead,
+                after_id: None,
             };
             input.validate()?;
             if let Some(c) = eh.category.as_deref().filter(|c| !c.trim().is_empty()) {
