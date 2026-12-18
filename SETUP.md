@@ -47,6 +47,7 @@ Felder: `habit` (Name oder Id), optional `date`, `done` (`false` macht rückgän
 - **Gemeinsame Habits:** Im Habit auf "Teilen" tippen, den Code weitergeben, die andere Person gibt ihn unter Habits, "Mit Code beitreten" ein. Jede Person führt ihre eigene Kopie, sichtbar sind nur Name, Serie, Stärke und ob heute erledigt ist. Höchstens zehn Personen.
 - **Wochenrückblick:** Erscheint in der Heute-Ansicht als Karte (einmal pro Woche) und unter Statistik.
 - **Öffentliches Profil** (Mehr): Pro Person aus, bis sie es einschaltet. Die Seite `/u/<name>` zeigt nur freigegebene Habits (Freigabe im Habit-Editor) mit Serie, Stärke und Aktivität, optional Abzeichen und eine Kurzbeschreibung. Notizen, Werte, Stimmung, Erinnerungen und E-Mail sind nie sichtbar. Die Ausnahme für `/u/` und `/api/public/u/` steht in `deploy/nginx-authelia.conf`. Der Endpunkt ist auf 240 Anfragen pro Minute begrenzt.
+- **Habits übernehmen:** Auf der öffentlichen Seite hat jedes freigegebene Habit einen Knopf "Übernehmen". Wer angemeldet ist, bekommt eine eigene Kopie (Titel, Symbol, Rhythmus, Ziel). Erinnerungen, Kategorie, Ziele und Ketten werden nicht kopiert. Anders als beim Code zum Beitreten bleibt keine Verbindung zum Original.
 
 ## 7. Benachrichtigungen (Web-Push)
 

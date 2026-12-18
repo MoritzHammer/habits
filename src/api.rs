@@ -50,6 +50,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/habits/{id}/members", get(sharing::members))
         .route("/api/share/join", post(sharing::join))
         .route("/api/habits/{id}/public", axum::routing::put(public::set_habit_public))
+        .route("/api/templates/{uid}", get(public::template).post(public::adopt))
         .route("/api/public-settings", get(public::get_settings).put(public::put_settings))
         .route("/api/calendar", get(portability::calendar))
         .route("/api/export", get(portability::export))
