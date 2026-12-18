@@ -33,7 +33,7 @@ Die Bilder entstehen mit Demo-Daten per `node tests/e2e/screenshots.mjs` (vorher
 - **Nachtragen:** einzelne Tage im Wochenstreifen oder ganze Summen ("35 mal dieses Jahr"), die in Statistik und Zielen zählen, ohne Serien zu verfälschen.
 - **Statistik:** Jahres-Heatmap mit Filter (Habit, Kategorie, Ziel), Serien, Quoten, Wochentage, Kennzahlen.
 - **Timer, Zusammenhänge, Import:** eigener Timer-Tab, Karte mit Zusammenhängen (Stimmung mit und ohne Habit), Import aus Loop (CSV), Anbindung von Home Assistant und Apple Health über den Schlüssel, Health-Upload mit Zuordnung Krafttraining zu Gym (SETUP.md Abschnitt 17 bis 19).
-- **Widgets:** in der App (Heute, Serien, Woche, Aktivität) und zum Einbetten per iframe in Homepage, Homarr o. Ä. (`/widget/heute|streak|woche|heatmap?key=...`).
+- **Widgets:** in der App (Heute, Serien, Woche, Aktivität) und zum Einbetten per iframe in Homepage, Homarr o. Ä. (`/widget/heute|streak|woche|heatmap?key=...`), außerdem ein iPhone-Widget zum Erhöhen per Scriptable (`/widget/habits-widget.js`, SETUP.md 11.1).
 - **Belohnendes Feedback:** haptische Impulse (Android: Vibration, iOS 17.4+: Taptic über Schalter-Trick), Funken beim Abhaken, Konfetti bei "alles erledigt", Serien-Meilensteine. Alles abschaltbar und respektiert `prefers-reduced-motion`.
 - **PWA:** installierbar, Shell offline, Abhaken ohne Netz wird nachgesendet. **Langer Druck** auf ein Habit öffnet das Aktionsmenü (Bearbeiten, für gestern nachtragen, archivieren), am Desktop Rechtsklick. Langer Druck auf das App-Symbol bietet Schnellaktionen (Alle erledigt, Neues Habit, Statistik).
 

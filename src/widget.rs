@@ -52,7 +52,7 @@ pub async fn widget_json(
 pub async fn widget_route(State(s): State<AppState>, axum::extract::Path(rest): axum::extract::Path<String>) -> Response {
     let path = if let Some(font) = rest.strip_prefix("fonts/") {
         format!("fonts/{font}")
-    } else if matches!(rest.as_str(), "widget.js" | "widget.css" | "render.js" | "boot.js") {
+    } else if matches!(rest.as_str(), "widget.js" | "widget.css" | "render.js" | "boot.js" | "habits-widget.js") {
         format!("widget/{rest}")
     } else if matches!(rest.as_str(), "heute" | "streak" | "heatmap" | "woche") {
         "widget/widget.html".to_string()

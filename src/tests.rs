@@ -1246,3 +1246,13 @@ async fn health_import_maps_workouts_to_habits_and_is_repeatable() {
     let (st, _) = call(&app, Method::DELETE, &format!("/api/workout-maps/{mid}"), None).await;
     assert_eq!(st, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn scriptable_widget_script_is_served() {
+    let app = app().await;
+    let res = app.oneshot(Request::builder().uri("/widget/habits-widget.js").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains("Scriptable") && text.contains("/api/hook"));
+}
