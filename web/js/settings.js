@@ -88,9 +88,13 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     const note = h("input", { class: "input", maxLength: 80, placeholder: "z. B. Urlaub, krank", "aria-label": "Grund" });
     pauseBox.append(
       list.length ? h("div", {}, list.map((p) => h("div", { class: "stat-row" },
-        h("span", { class: "panel-title" }, `${p.start_date.split("-").reverse().join(".")} bis ${p.end_date.split("-").reverse().join(".")}`),
+        h("span", { class: "panel-title" }, `${fmtDate(p.start_date)} bis ${fmtDate(p.end_date)}`),
         h("span", { class: "meta-label" }, `${p.habit_title || "Alle Habits"}${p.note ? `, ${p.note}` : ""}`),
-        h("button", { type: "button", class: "btn btn--sm", onclick: async () => { await guard(() => api.del(`/api/pauses/${p.id}`)); paintPauses(); } }, "Beenden")))) : h("p", { class: "hint" }, "Keine Pause eingetragen."),
+        h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
+          if (!(await guard(async () => { await api.del(`/api/pauses/${p.id}`); return true; }))) return;
+          paintPauses();
+          toast("Pause beendet.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/pauses", { habit_id: p.habit_id ?? null, start_date: p.start_date, end_date: p.end_date, note: p.note || "" })); paintPauses(); } });
+        } }, "Beenden")))) : h("p", { class: "hint" }, "Keine Pause eingetragen."),
       h("div", { class: "field" }, h("label", { for: "pause-from" }, "Von"), from),
       h("div", { class: "field" }, h("label", { for: "pause-to" }, "Bis"), to),
       h("div", { class: "field" }, h("label", {}, "Für"), which),

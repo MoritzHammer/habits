@@ -44,7 +44,11 @@ async function route() {
   if (take) history.replaceState(null, "", `/#/habits?uebernehmen=${encodeURIComponent(take)}`);
 }
 window.addEventListener("hashchange", route);
-window.addEventListener("online", flushQueue);
+const offlineBanner = document.getElementById("offline-banner");
+const syncOnline = () => { if (offlineBanner) offlineBanner.hidden = navigator.onLine; };
+window.addEventListener("online", () => { syncOnline(); flushQueue(); });
+window.addEventListener("offline", syncOnline);
+syncOnline();
 applyTheme();
 initLock();
 initSessionBanner();

@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, errorBox, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
+import { h, errorBox, fmtDate, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
 import { openEditor, colorPicker } from "./habit-editor.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 
@@ -27,7 +27,18 @@ function editNamed(kind, item, reload) {
         const ok = await guard(async () => { await (item ? api.put(`${url}/${item.id}`, body) : api.post(url, body)); return true; });
         if (ok) { close(); reload(); }
       } }, "Speichern"),
-      item && h("button", { type: "button", class: "btn btn--danger", onclick: () => confirmSheet("Wirklich löschen?", "Die zugeordneten Habits bleiben erhalten.", "Löschen", async () => { await guard(() => api.del(`${url}/${item.id}`)); close(); reload(); }) }, "Löschen"),
+      item && h("button", { type: "button", class: "btn btn--danger", title: isGoal ? "Ziel löschen" : "Kategorie löschen", onclick: async () => {
+        const all = await guard(() => api.get("/api/habits"));
+        if (!all) return;
+        const linked = all.filter((x) => (isGoal ? x.goal_id : x.category_id) === item.id);
+        if (!(await guard(async () => { await api.del(`${url}/${item.id}`); return true; }))) return;
+        close(); reload();
+        toast(isGoal ? "Ziel gelöscht." : "Kategorie gelöscht.", { action: "Rückgängig", onAction: async () => {
+          const made = await guard(() => api.post(url, isGoal ? { title: item.title, color: item.color, target_date: item.target_date || null, archived: !!item.archived } : { name: item.name, color: item.color }));
+          if (made) for (const hb of linked) await guard(() => api.put(`/api/habits/${hb.id}`, { ...hb, [isGoal ? "goal_id" : "category_id"]: made.id }));
+          reload();
+        } });
+      } }, isGoal ? "Ziel löschen" : "Kategorie löschen"),
     ),
   ]);
 }
@@ -67,7 +78,7 @@ export async function renderHabits(root, params) {
     h("button", { type: "button", class: "goal", style: { "--hc": colorVar(g.color), background: "none", border: "0", "border-bottom": "1px solid var(--line)", "text-align": "left", width: "100%" }, onclick: () => editNamed("goal", g, load) },
       h("span", { class: "row row--between" }, h("span", { class: "panel-title" }, g.title), h("span", { class: "num" }, pct(g.rate30))),
       h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(g.rate30) } })),
-      h("span", { class: "meta-label" }, `${plural(g.habit_ids.length, "Habit", "Habits")}, letzte 30 Tage${g.target_date ? `, Ziel bis ${g.target_date.split("-").reverse().join(".")}` : ""}`)));
+      h("span", { class: "meta-label" }, `${plural(g.habit_ids.length, "Habit", "Habits")}, letzte 30 Tage${g.target_date ? `, Ziel bis ${fmtDate(g.target_date)}` : ""}`)));
 
   clear(root).append(
     pageHead(`${active.length} aktiv`, "Habits", [

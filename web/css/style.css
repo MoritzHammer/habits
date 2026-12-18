@@ -476,3 +476,14 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
   .settings-row[aria-current="true"] .chev { display: none; }
   .back-link { display: none; }
 }
+
+/* Dashboard-Raster: 12 Spalten am Desktop (DESIGN.md), Handy einspaltig, Kennzahlen zweispaltig */
+.dash { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .875rem; align-items: stretch; }
+.dash > * { min-width: 0; grid-column: 1 / -1; }
+.dash > .w3 { grid-column: span 1; }
+@media (min-width: 961px) {
+  .dash { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .dash > .w3 { grid-column: span 3; } .dash > .w4 { grid-column: span 4; } .dash > .w6 { grid-column: span 6; } .dash > .w12 { grid-column: 1 / -1; }
+}
+.offline-banner { background: var(--surface); border-bottom: 1px solid var(--line); font-size: .875rem; font-weight: 600; }
+.offline-banner .wrap { width: 100%; max-width: none; padding-block: .625rem; }

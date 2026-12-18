@@ -57,44 +57,42 @@ export async function renderStats(root, params) {
   const wdBars = h("div", { class: "bars" }, stats.weekdays.map((n, i) =>
     h("div", { class: "col" }, h("i", { style: { height: `${Math.max(3, (n / maxWd) * 100)}%` }, title: String(n) }), DAY_LABELS[i])));
 
-  const kpi = (n, label) => h("div", { class: "kpi" }, h("span", { class: "num" }, String(n)), h("span", { class: "meta-label" }, label));
-
-  const panel = (title, ...kids) => h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, title), ...kids);
+  const panel = (title, cls, ...kids) => h("section", { class: `panel stack-sm ${cls}` }, h("h2", { class: "shelf-title" }, title), ...kids);
+  const kpi = (n, label) => h("div", { class: "kpi w3" }, h("span", { class: "num" }, String(n)), h("span", { class: "meta-label" }, label));
+  const wdPanel = panel("Wochentage", "w6", wdBars);
+  const mood = moodSection(moodStats);
+  mood?.classList.add("w6");
   clear(root).append(
     pageHead(`${year}`, "Statistik", h("div", { class: "stats-filter" }, select)),
-    h("div", { class: "stack" },
-      h("div", { class: "kpis" },
-        kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
-        kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage")),
-      h("div", { class: "widgets" }, renderWidget("heute", widget), renderWidget("streak", widget), renderWidget("woche", widget)),
-      review?.has_data ? h("button", { type: "button", class: "btn btn--outline", onclick: () => openReview(review) }, "Wochenrückblick ansehen") : null,
-      h("div", { class: "page-grid page-grid--2" },
-        panel("Kalender", calendarSection(habits)),
-        h("div", { class: "stack" },
-          panel("Wochentage", wdBars),
-          moodSection(moodStats)),
-        h("section", { class: "panel stack-sm span-all" },
-          h("div", { class: "row row--between" },
-            h("h2", { class: "shelf-title" }, `Heatmap ${year}`),
-            h("div", { class: "row" },
-              h("button", { type: "button", class: "icon-btn", title: "Vorheriges Jahr", "aria-label": "Vorheriges Jahr", disabled: year <= stats.first_year, onclick: () => go({ y: year - 1 }) }, "‹"),
-              h("button", { type: "button", class: "icon-btn", title: "Nächstes Jahr", "aria-label": "Nächstes Jahr", disabled: year >= new Date().getFullYear(), onclick: () => go({ y: year + 1 }) }, "›"))),
-          scroll, legend(),
-          h("p", { class: "hint" }, `${stats.year_total} erledigt in ${year}`)),
-        ach ? levelSection(ach) : null,
-        h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pro Habit"),
-          stats.habits.length ? stats.habits.map((x) => h("div", { class: "stat-row", style: { "--hc": colorVar(x.color) } },
-            h("span", { class: "panel-title" }, x.icon ? `${x.icon} ${x.title}` : x.title),
-            h("span", { class: "meta-label" }, `Serie ${x.streak}, Rekord ${x.best}, ${pct(x.rate30)}`),
-            h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(x.rate30) } })))) : h("p", { class: "hint" }, "Noch keine Daten."))),
-    ));
+    h("div", { class: "dash" },
+      kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
+      kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage"),
+      ...["heute", "streak", "woche"].map((k) => { const w = renderWidget(k, widget); w.classList.add("w4"); return w; }),
+      review?.has_data ? h("button", { type: "button", class: "btn btn--outline w12", onclick: () => openReview(review) }, "Wochenrückblick ansehen") : null,
+      panel("Kalender", "w6", calendarSection(habits)),
+      wdPanel, mood,
+      h("section", { class: "panel stack-sm w12" },
+        h("div", { class: "row row--between" },
+          h("h2", { class: "shelf-title" }, `Heatmap ${year}`),
+          h("div", { class: "row" },
+            h("button", { type: "button", class: "icon-btn", title: "Vorheriges Jahr", "aria-label": "Vorheriges Jahr", disabled: year <= stats.first_year, onclick: () => go({ y: year - 1 }) }, "‹"),
+            h("button", { type: "button", class: "icon-btn", title: "Nächstes Jahr", "aria-label": "Nächstes Jahr", disabled: year >= new Date().getFullYear(), onclick: () => go({ y: year + 1 }) }, "›"))),
+        scroll, legend(),
+        h("p", { class: "hint" }, `${stats.year_total} erledigt in ${year}`)),
+      ach ? levelSection(ach) : null,
+      h("section", { class: "panel stack-sm w6" }, h("h2", { class: "shelf-title" }, "Pro Habit"),
+        stats.habits.length ? stats.habits.map((x) => h("div", { class: "stat-row", style: { "--hc": colorVar(x.color) } },
+          h("span", { class: "panel-title" }, x.icon ? `${x.icon} ${x.title}` : x.title),
+          h("span", { class: "meta-label" }, `Serie ${x.streak}, Rekord ${x.best}, ${pct(x.rate30)}`),
+          h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(x.rate30) } })))) : h("p", { class: "hint" }, "Noch keine Daten."))),
+  );
   void monthShort; void addDays;
 }
 
 function levelSection(a) {
   const span = Math.max(1, a.xp_next - a.xp_start);
   const done = a.badges.filter((b) => b.unlocked).length;
-  return h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Level und Erfolge"),
+  return h("section", { class: "panel stack-sm w6" }, h("h2", { class: "shelf-title" }, "Level und Erfolge"),
     h("div", { class: "level-card" },
       h("div", { class: "row row--between" }, h("span", { class: "num" }, `Level ${a.level}`), h("span", { class: "meta-label" }, `${a.xp} XP`)),
       h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(((a.xp - a.xp_start) / span) * 100)}%` } })),

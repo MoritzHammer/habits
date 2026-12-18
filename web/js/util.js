@@ -78,9 +78,14 @@ export function addDays(str, n) {
   return ymd(d);
 }
 export const todayStr = () => ymd(new Date());
+/** Datum als TT/MM/JJJJ (DESIGN.md). */
+export function fmtDate(str) {
+  const [y, m, d] = str.split("-");
+  return `${d}/${m}/${y}`;
+}
 export function longDate(str) {
   const d = parseYmd(str);
-  return `${DAY_LONG[d.getDay()]}, ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+  return `${DAY_LONG[d.getDay()]}, ${fmtDate(str)}`;
 }
 export function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
