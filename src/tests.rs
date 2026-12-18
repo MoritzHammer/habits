@@ -1,0 +1,115 @@
+use axum::{
+    body::Body,
+    http::{Method, Request, StatusCode},
+    Router,
+};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use crate::{build_app, config::Config, open_db, state::AppState};
+
+async fn app() -> Router {
+    let dir = std::env::temp_dir().join(format!("habits-test-{}", ulid::Ulid::new()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = open_db(&format!("sqlite://{}", dir.join("t.sqlite").display())).await.unwrap();
+    build_app(AppState::new(db, Config::test()))
+}
+
+async fn call(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(method).uri(uri);
+    let body = match body {
+        Some(b) => {
+            req = req.header("content-type", "application/json");
+            Body::from(b.to_string())
+        }
+        None => Body::empty(),
+    };
+    let res = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn habit_lifecycle_check_and_stats() {
+    let app = app().await;
+    let (st, h1) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (_, h2) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "freq": "weekly", "per_week": 2, "color": "green"}))).await;
+
+    let (_, today) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(today["summary"]["total"], 2);
+    assert_eq!(today["summary"]["open"], 2);
+
+    let id1 = h1["id"].as_i64().unwrap();
+    let (st, today) = call(&app, Method::PUT, &format!("/api/habits/{id1}/check"), Some(json!({"done": true}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(today["summary"]["complete"], 1);
+    assert_eq!(today["items"][0]["streak"], 1);
+
+    // Alle erledigt: weekly habit needs 2 per week, one check does not complete it
+    let (_, today) = call(&app, Method::POST, "/api/check-all", Some(json!({}))).await;
+    assert_eq!(today["summary"]["open"], 0);
+    assert_eq!(today["items"][1]["week_done"], 1);
+    assert_eq!(today["items"][1]["done"], true);
+    let _ = h2;
+
+    let (_, stats) = call(&app, Method::GET, "/api/stats", None).await;
+    assert_eq!(stats["total"], 2);
+    assert_eq!(stats["active_days"], 1);
+    assert_eq!(stats["max"], 2);
+
+    // Undo
+    let (_, today) = call(&app, Method::PUT, &format!("/api/habits/{id1}/check"), Some(json!({"done": false}))).await;
+    assert_eq!(today["summary"]["complete"], 1);
+}
+
+#[tokio::test]
+async fn validation_and_future_dates() {
+    let app = app().await;
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "  "}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "freq": "weekdays", "weekdays": 0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_time": "25:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::GET, "/api/today?date=2099-01-01", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "category_id": 999}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn categories_goals_and_widget_key() {
+    let app = app().await;
+    let (_, cat) = call(&app, Method::POST, "/api/categories", Some(json!({"name": "Gesundheit", "color": "green"}))).await;
+    let (_, goal) = call(&app, Method::POST, "/api/goals", Some(json!({"title": "Halbmarathon", "color": "red", "target_date": "2027-04-01"}))).await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "category_id": cat["id"], "goal_id": goal["id"]}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (_, goals) = call(&app, Method::GET, "/api/goals", None).await;
+    assert_eq!(goals[0]["habit_ids"][0], h["id"]);
+
+    let (_, stats) = call(&app, Method::GET, &format!("/api/stats?goal={}", goal["id"]), None).await;
+    assert_eq!(stats["habits"].as_array().unwrap().len(), 1);
+    let (_, stats) = call(&app, Method::GET, "/api/stats?goal=9999", None).await;
+    assert_eq!(stats["habits"].as_array().unwrap().len(), 0);
+
+    let (st, _) = call(&app, Method::GET, "/api/widget?key=nope-nope-nope-nope-nope", None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (_, k) = call(&app, Method::POST, "/api/settings/widget-key", None).await;
+    let key = k["widget_key"].as_str().unwrap();
+    let (st, w) = call(&app, Method::GET, &format!("/api/widget?key={key}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(w["total"], 1);
+}
+
+#[tokio::test]
+async fn health_and_shell_are_served() {
+    let app = app().await;
+    let (st, v) = call(&app, Method::GET, "/api/health", None).await;
+    assert_eq!((st, v["ok"].clone()), (StatusCode::OK, json!(true)));
+    let res = app.clone().oneshot(Request::builder().uri("/").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers().get("content-security-policy").is_some());
+}

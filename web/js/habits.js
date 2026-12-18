@@ -1,0 +1,88 @@
+import { api, guard } from "./api.js";
+import { h, clear, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
+import { openEditor, colorPicker } from "./habit-editor.js";
+import { openSheet, toast, confirmSheet } from "./ui.js";
+
+function syncBadge(hb) {
+  if (!hb.reminder_time) return null;
+  const map = { ok: ["Im Kalender", "badge--ok"], pending: ["Wird gesendet", ""], error: ["Kalenderfehler", "badge--err"], nocal: ["Kein Kalender", "badge--err"], off: ["Nicht gesendet", ""] };
+  const [text, cls] = map[hb.sync_status] || map.off;
+  const badge = h("span", { class: `badge ${cls}`, title: hb.sync_error || "" }, text);
+  return badge;
+}
+
+function editNamed(kind, item, reload) {
+  const isGoal = kind === "goal";
+  const state = { color: item?.color || "red" };
+  const name = h("input", { class: "input", value: (isGoal ? item?.title : item?.name) || "", maxLength: 60, "aria-label": "Name" });
+  const target = isGoal ? h("input", { class: "input", type: "date", value: item?.target_date || "", "aria-label": "Zieldatum" }) : null;
+  const url = `/api/${isGoal ? "goals" : "categories"}`;
+  const close = openSheet(isGoal ? (item ? "Ziel bearbeiten" : "Neues Ziel") : item ? "Kategorie bearbeiten" : "Neue Kategorie", [
+    h("div", { class: "field" }, h("label", {}, "Name"), name),
+    h("div", { class: "field" }, h("span", { class: "label" }, "Farbe"), colorPicker(state.color, (c) => { state.color = c; })),
+    isGoal && h("div", { class: "field" }, h("label", {}, "Bis wann (optional)"), target),
+    h("div", { class: "sheet-actions" },
+      h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
+        const body = isGoal ? { title: name.value, color: state.color, target_date: target.value || null, archived: item?.archived || false } : { name: name.value, color: state.color };
+        const ok = await guard(async () => { await (item ? api.put(`${url}/${item.id}`, body) : api.post(url, body)); return true; });
+        if (ok) { close(); reload(); }
+      } }, "Speichern"),
+      item && h("button", { type: "button", class: "btn btn--danger", onclick: () => confirmSheet("Wirklich löschen?", "Die zugeordneten Habits bleiben erhalten.", "Löschen", async () => { await guard(() => api.del(`${url}/${item.id}`)); close(); reload(); }) }, "Löschen"),
+    ),
+  ]);
+}
+
+export async function renderHabits(root, params) {
+  const load = () => renderHabits(root, new URLSearchParams());
+  let habits, cats, goals;
+  try {
+    [habits, cats, goals] = await Promise.all([api.get("/api/habits"), api.get("/api/categories"), api.get("/api/goals")]);
+  } catch (e) {
+    clear(root).append(h("p", { class: "hint" }, e.message));
+    return;
+  }
+  const active = habits.filter((x) => !x.archived);
+  const archived = habits.filter((x) => x.archived);
+
+  const row = (hb) => h("button", { type: "button", class: "line-row", style: { "--hc": colorVar(hb.color) }, onclick: () => openEditor(hb, { onSaved: load }) },
+    h("span", { class: "dot", "aria-hidden": "true" }, hb.icon),
+    h("span", {}, h("span", { class: "panel-title" }, hb.title), h("br"), h("span", { class: "meta-label" }, `${rhythmLabel(hb)}${hb.reminder_time ? `, ${hb.reminder_time} Uhr` : ""}`)),
+    syncBadge(hb));
+
+  const groups = [];
+  for (const c of cats) {
+    const mine = active.filter((x) => x.category_id === c.id);
+    groups.push(h("section", { style: { "--hc": colorVar(c.color) } },
+      h("div", { class: "row row--between group-title" },
+        h("h3", { class: "shelf-title" }, c.name),
+        h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", c, load) }, "Ändern")),
+      mine.length ? mine.map(row) : h("p", { class: "hint" }, "Noch leer.")));
+  }
+  const loose = active.filter((x) => !cats.some((c) => c.id === x.category_id));
+  if (loose.length || !cats.length) {
+    groups.push(h("section", {}, cats.length ? h("h3", { class: "shelf-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
+  }
+
+  const goalList = goals.filter((g) => !g.archived).map((g) =>
+    h("button", { type: "button", class: "goal", style: { "--hc": colorVar(g.color), background: "none", border: "0", "border-bottom": "1px solid var(--line)", "text-align": "left", width: "100%" }, onclick: () => editNamed("goal", g, load) },
+      h("span", { class: "row row--between" }, h("span", { class: "panel-title" }, g.title), h("span", { class: "num" }, pct(g.rate30))),
+      h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(g.rate30) } })),
+      h("span", { class: "meta-label" }, `${plural(g.habit_ids.length, "Habit", "Habits")}, letzte 30 Tage${g.target_date ? `, Ziel bis ${g.target_date.split("-").reverse().join(".")}` : ""}`)));
+
+  clear(root).append(h("div", { class: "stack" },
+    h("div", { class: "row row--between" }, h("h1", { class: "section-title" }, "Habits"),
+      h("button", { type: "button", class: "btn btn--primary", onclick: () => openEditor(null, { onSaved: load }) }, "Neues Habit")),
+    groups,
+    h("section", {},
+      h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
+        h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
+      goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon.")),
+    h("section", {}, h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Kategorien"),
+      h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie"))),
+    archived.length ? h("details", {}, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
+  ));
+  if (params.get("neu") === "1") {
+    history.replaceState(null, "", "#/habits");
+    openEditor(null, { onSaved: load });
+  }
+}

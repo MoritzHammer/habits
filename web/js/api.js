@@ -1,0 +1,50 @@
+import { toast } from "./ui.js";
+
+export class ApiError extends Error {}
+
+async function request(method, url, body) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+      redirect: "manual",
+    });
+  } catch (e) {
+    const err = new ApiError("Keine Verbindung.");
+    err.offline = true;
+    throw err;
+  }
+  // Abgelaufene Authelia-Sitzung: Weiterleitung auf die Anmeldung erzwingen.
+  if (res.type === "opaqueredirect" || res.status === 401) {
+    if (!sessionStorage.getItem("habits.reauth")) {
+      sessionStorage.setItem("habits.reauth", "1");
+      location.reload();
+    }
+    throw new ApiError("Bitte neu anmelden.");
+  }
+  sessionStorage.removeItem("habits.reauth");
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(data?.error || `Fehler ${res.status}`);
+  return data;
+}
+
+export const api = {
+  get: (u) => request("GET", u),
+  post: (u, b = {}) => request("POST", u, b),
+  put: (u, b = {}) => request("PUT", u, b),
+  del: (u) => request("DELETE", u),
+};
+
+/** Führt eine Aktion aus und zeigt Fehler als Toast. */
+export async function guard(fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    toast(e.message || "Das hat nicht geklappt.");
+    return undefined;
+  }
+}
