@@ -21,3 +21,9 @@ cargo test
 ```
 
 Produktion: [SETUP.md](SETUP.md). Gestaltungsregeln: [DESIGN.md](DESIGN.md). Hinweise für Coding-Agenten: [AGENTS.md](AGENTS.md).
+
+## Releases
+
+Bei jedem veröffentlichten GitHub-Release (`.github/workflows/release.yml`) werden automatisch
+Linux-Binaries (x86_64 und aarch64, als `.tar.gz` mit Prüfsumme) am Release angehängt und ein
+Docker-Image nach `ghcr.io/moritzhammer/habits` gepusht (Tags: Version, `major.minor`, `latest`).
