@@ -260,13 +260,14 @@ fn creds_for<'a>(url: &url::Url, target: Option<&'a Target>) -> Option<&'a Targe
 
 async fn fetch(state: &AppState, url: &str, target: Option<&Target>) -> anyhow::Result<String> {
     let parsed = check_url(url)?;
+    crate::netguard::check(&state.allow, &parsed).await?;
     let mut req = state.http.get(parsed.clone()).header("Accept", "text/calendar").timeout(std::time::Duration::from_secs(20));
     if let Some(t) = creds_for(&parsed, target) {
         if let Some(u) = &t.user {
             req = req.basic_auth(u, t.password.as_deref());
         }
     }
-    let res = req.send().await.context("Kalender nicht erreichbar")?;
+    let res = req.send().await.map_err(|e| crate::netguard::net_err("Kalender nicht erreichbar", e))?;
     match res.status().as_u16() {
         200..=299 => {}
         401 | 403 => bail!("Zugangsdaten abgelehnt"),
@@ -393,11 +394,12 @@ async fn discover_calendars(state: &AppState, t: &Target) -> anyhow::Result<Vec<
     let mut parent = own.clone();
     parent.path_segments_mut().map_err(|_| anyhow::anyhow!("Kalender-URL ist ungültig"))?.pop_if_empty().pop().push("");
     let body = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/></d:prop></d:propfind>"#;
+    crate::netguard::check(&state.allow, &parent).await?;
     let mut req = state.http.request(Method::from_bytes(b"PROPFIND")?, parent.clone()).header("Depth", "1").header("Content-Type", "application/xml").body(body).timeout(std::time::Duration::from_secs(15));
     if let Some(u) = &t.user {
         req = req.basic_auth(u, t.password.as_deref());
     }
-    let res = req.send().await.context("Radicale nicht erreichbar")?;
+    let res = req.send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
     if !res.status().is_success() {
         bail!("Radicale antwortete mit {}", res.status());
     }

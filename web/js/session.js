@@ -1,9 +1,10 @@
 // Anmeldung: Authelia führt die Anmeldung durch, die App zeigt Nutzer, Abmelden und klare Fehlerseiten.
 import { h, clear } from "./util.js";
 import { toast } from "./ui.js";
+import { clearDataCache } from "./api.js";
 
 /** Meldet ab: Logout-Adresse von Authelia mit Rücksprung auf die App. */
-export function performLogout(me) {
+export async function performLogout(me) {
   if (me?.auth_mode === "none") {
     toast("Im lokalen Modus (AUTH_MODE=none) gibt es keine Anmeldung.");
     return;
@@ -22,12 +23,14 @@ export function performLogout(me) {
       : `/authelia/logout?rd=${rd}`;
   }
   sessionStorage.removeItem("habits.reauth");
+  await clearDataCache();
   location.assign(target);
 }
 
 /** Neu anmelden: Seite neu laden, der Proxy leitet dann zu Authelia. */
-export function relogin() {
+export async function relogin() {
   sessionStorage.removeItem("habits.reauth");
+  await clearDataCache();
   location.assign("/");
 }
 

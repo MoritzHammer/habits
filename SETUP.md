@@ -22,6 +22,10 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 - `TRUSTED_PROXIES` auf die **/32-Adresse des Proxys** setzen. Nur von dort werden `Remote-User` und `Remote-Name` akzeptiert (fail closed). Niemals breite Netze eintragen.
 - Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*`, `/u/<name>` (öffentliche Profile), `/api/ntfy/done/*` sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
 - Jeder Authelia-Benutzer bekommt automatisch eigene, getrennte Daten.
+- **HSTS** setzt der Reverse Proxy, nicht die App: im Proxy `Strict-Transport-Security: max-age=31536000; includeSubDomains` für die Domain ausliefern (Nginx: `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`).
+- Läuft der Proxy auf demselben Host, `HABITS_BIND_ADDR=127.0.0.1` setzen, damit der Container nur lokal erreichbar ist und nicht auf allen Schnittstellen lauscht.
+- Schreibende Anfragen aus dem Browser werden abgelehnt, wenn `Sec-Fetch-Site: cross-site` gemeldet wird oder die `Origin` nicht zum Host passt. Der Proxy muss dafür den `Host`-Header durchreichen (oder `X-Forwarded-Host` setzen). Anfragen ohne diese Header (curl, Skripte) bleiben erlaubt.
+- Die Zähler für öffentliche Profile und den ntfy-Knopf laufen getrennt je Endpunkt und je Client-IP. Die Client-IP kommt aus `X-Forwarded-For`, wenn die Anfrage von einem Eintrag in `TRUSTED_PROXIES` kommt, sonst ist es die Adresse der Verbindung.
 
 ### Anmeldung, Abmelden, Fehlerseiten
 
@@ -36,6 +40,8 @@ Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Na
 ## 3. Radicale
 
 Unter **Mehr, Kalender** die Adresse der Kalender-Sammlung eintragen, z. B. `https://radicale.example.com/moritz/habits/`, dazu Benutzer und Passwort (am besten ein eigenes App-Passwort). "Verbindung testen" prüft den Zugriff. Alternativ Vorgaben für alle per `CALDAV_URL` (mit `{user}`), `CALDAV_USER`, `CALDAV_PASSWORD`.
+
+**Schutz vor Abrufen interner Adressen (SSRF):** Adressen, die der Server im Auftrag von Nutzern abruft (Radicale, Kalender-Abos, Bibliothek), werden vor dem Abruf geprüft. Abgelehnt werden Loopback (`127.0.0.0/8`, `::1`, `localhost`), unspezifizierte, Link-Local- (`169.254.0.0/16` mit den Cloud-Metadaten, `fe80::/10`), Multicast- und Broadcast-Adressen, auch als IPv4-mapped IPv6. Private Netze (`10.x`, `172.16.x`, `192.168.x`, `fd00::/8`) bleiben erlaubt. Weiterleitungen werden höchstens dreimal und mit derselben Prüfung verfolgt. Der Host aus `CALDAV_URL` und `NTFY_URL` ist immer erlaubt. Liegt Radicale oder die Bibliothek auf `localhost` des Servers (oder ist eine andere gesperrte Adresse nötig), den Host in `OUTBOUND_ALLOW` eintragen: kommagetrennte Hostnamen, IP-Adressen oder CIDR-Bereiche, z. B. `OUTBOUND_ALLOW=radicale,127.0.0.1,10.0.0.0/8`. Die Fehlermeldungen in der App nennen keine internen Adressen und keine Antworten des Servers.
 
 - Pro Habit entsteht `habit-<id>.ics` mit `RRULE` (täglich oder gewählte Tage) und Alarm zur Startzeit. Die Zeit ist eine schwebende Ortszeit, die dein Kalenderclient lokal interpretiert.
 - Das Radicale-Passwort und die Adressen deiner Kalender-Abos (die oft einen geheimen Schlüssel enthalten) liegen verschlüsselt (AES-256-GCM) in der SQLite-Datei. Der Schlüssel steht nicht in der Datenbank, sondern in der Umgebungsvariable `SECRET_KEY` (mindestens 16 Zeichen, am besten zufällig, als Secret hinterlegen) oder, wenn die nicht gesetzt ist, in der Datei `/data/secret.key` (wird beim ersten Start erzeugt, Rechte 0600). Ein Backup der Datenbank allein verrät die Geheimnisse damit nicht. Sichere den Schlüssel getrennt vom Datenbank-Backup und verliere ihn nicht, sonst musst du Passwort und Abos neu eintragen. Bestehende Klartext-Einträge werden beim ersten Start mit dieser Version automatisch verschlüsselt. Nutze trotzdem ein Passwort nur für diesen Kalender.

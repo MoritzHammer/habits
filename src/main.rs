@@ -13,10 +13,12 @@ mod habits;
 mod hooks;
 mod library;
 mod mood;
+mod netguard;
 mod ntfy;
 mod onboarding;
 mod pauses;
 mod public;
+mod ratelimit;
 mod portability;
 mod secrets;
 mod push;
@@ -61,12 +63,20 @@ pub fn build_app(state: AppState) -> Router {
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
-    let is_widget = req.uri().path().starts_with("/widget/");
+    let path = req.uri().path().to_string();
+    let is_widget = path.starts_with("/widget/");
+    let no_store = path.starts_with("/api/") && path != "/api/health";
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    h.insert("permissions-policy", HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"));
+    h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    if no_store {
+        h.insert("cache-control", HeaderValue::from_static("no-store"));
+    }
     if !is_widget {
+        h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
         h.insert("x-frame-options", HeaderValue::from_static("DENY"));
         h.insert(
             "content-security-policy",

@@ -2,7 +2,7 @@
 //! Habit. Öffentlich sind nur Titel, Symbol, Serie, Stärke und erledigte Tage. Notizen, Werte,
 //! Erinnerungen, Stimmung und E-Mail verlassen den Server nie.
 
-use std::{collections::BTreeMap, time::{Duration, Instant}};
+use std::collections::BTreeMap;
 
 use axum::{
     extract::{Path, State},
@@ -22,8 +22,6 @@ use crate::{
     state::AppState,
 };
 
-const WINDOW: Duration = Duration::from_secs(60);
-const MAX_HITS: u32 = 240;
 const STRIP_DAYS: i64 = 84;
 const BIO_MAX: usize = 160;
 
@@ -56,23 +54,13 @@ fn apply_mask(mut mask: i64, patch: &std::collections::HashMap<String, bool>, ke
     mask
 }
 
-/// Grobe Begrenzung für den ungeschützten Endpunkt: höchstens 240 Anfragen pro Minute insgesamt.
-pub(crate) fn allow(s: &AppState) -> bool {
-    let mut g = s.public_hits.lock().unwrap_or_else(|e| e.into_inner());
-    if g.0.elapsed() > WINDOW {
-        *g = (Instant::now(), 0);
-    }
-    g.1 += 1;
-    g.1 <= MAX_HITS
-}
-
 /// Die Seite selbst ist statisch, die Daten kommen aus `/api/public/u/{name}`.
 pub async fn page(Path(_): Path<String>) -> Response {
     assets::serve("public.html").await
 }
 
-pub async fn profile(State(s): State<AppState>, Path(username): Path<String>) -> AppResult<Json<Value>> {
-    if !allow(&s) {
+pub async fn profile(State(s): State<AppState>, parts: axum::http::request::Parts, Path(username): Path<String>) -> AppResult<Json<Value>> {
+    if !crate::ratelimit::hit(&s, crate::ratelimit::Class::Profile, &parts) {
         return Err(AppError::BadRequest("Zu viele Anfragen. Bitte gleich nochmal versuchen.".into()));
     }
     let not_found = || AppError::NotFound("Dieses Profil gibt es nicht oder es ist nicht öffentlich.".into());

@@ -1026,3 +1026,55 @@ async fn backfills_count_in_stats_but_not_in_streaks() {
     let (_, stats) = call(&app, Method::GET, "/api/stats", None).await;
     assert_eq!(stats["total"], 0);
 }
+
+async fn call_with(app: &Router, method: Method, uri: &str, headers: &[(&str, &str)]) -> StatusCode {
+    let mut req = Request::builder().method(method).uri(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn csrf_blocks_cross_site_writes_only() {
+    let app = app().await;
+    let uri = "/api/check-all";
+    // Ohne Header (curl, Skripte) und mit passender Origin erlaubt.
+    assert_ne!(call_with(&app, Method::POST, uri, &[]).await, StatusCode::FORBIDDEN);
+    assert_ne!(call_with(&app, Method::POST, uri, &[("host", "habits.example.org"), ("origin", "https://habits.example.org")]).await, StatusCode::FORBIDDEN);
+    assert_ne!(call_with(&app, Method::POST, uri, &[("host", "habits.example.org:443"), ("origin", "https://habits.example.org")]).await, StatusCode::FORBIDDEN);
+    assert_ne!(call_with(&app, Method::POST, uri, &[("sec-fetch-site", "same-origin")]).await, StatusCode::FORBIDDEN);
+    // Fremde Origin, Sec-Fetch-Site cross-site, Origin null: 403.
+    assert_eq!(call_with(&app, Method::POST, uri, &[("host", "habits.example.org"), ("origin", "https://evil.example")]).await, StatusCode::FORBIDDEN);
+    assert_eq!(call_with(&app, Method::POST, uri, &[("sec-fetch-site", "cross-site")]).await, StatusCode::FORBIDDEN);
+    assert_eq!(call_with(&app, Method::DELETE, "/api/habits/1", &[("host", "a.example"), ("origin", "null")]).await, StatusCode::FORBIDDEN);
+    // X-Forwarded-Host zählt nur von einem vertrauenswürdigen Peer (hier kein Peer).
+    assert_eq!(call_with(&app, Method::POST, uri, &[("host", "internal:8080"), ("x-forwarded-host", "habits.example.org"), ("origin", "https://habits.example.org")]).await, StatusCode::FORBIDDEN);
+    // Lesen bleibt unberührt.
+    assert_eq!(call_with(&app, Method::GET, "/api/me", &[("sec-fetch-site", "cross-site")]).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn security_headers_per_path() {
+    let app = app().await;
+    let get = |uri: &'static str| {
+        let app = app.clone();
+        async move { app.oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap() }
+    };
+    let me = get("/api/me").await;
+    assert_eq!(me.headers()["cache-control"], "no-store");
+    assert_eq!(me.headers()["cross-origin-opener-policy"], "same-origin");
+    assert_eq!(me.headers()["cross-origin-resource-policy"], "same-origin");
+    assert!(me.headers()["permissions-policy"].to_str().unwrap().contains("camera=()"));
+    assert!(get("/api/health").await.headers().get("cache-control").is_none());
+    assert!(get("/widget/x").await.headers().get("cross-origin-resource-policy").is_none());
+}
+
+#[tokio::test]
+async fn fetching_internal_addresses_is_refused_without_leaking_them() {
+    let (_, db) = app_with_db().await;
+    let state = AppState::new(db, Config::test());
+    let ok = crate::netguard::check_str(&state.allow, "http://169.254.169.254/").await.unwrap_err().to_string();
+    assert!(!ok.contains("169.254"));
+    assert!(crate::netguard::check_str(&state.allow, "http://127.0.0.1:5232/").await.is_err());
+}
