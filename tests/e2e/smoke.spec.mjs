@@ -5,13 +5,13 @@ const ROUTES = [
   ['#/habits', 'Habits'],
   ['#/groups', 'Gruppen'],
   ['#/stats', 'Statistik'],
-  ['#/mehr', 'Mehr'],
+  ['#/mehr', 'Einstellungen'],
   ['#/suche', 'Suche'],
 ];
 
 test.describe('Start und Navigation', () => {
   test('Gesundheitscheck, Sicherheitsheader und Manifest', async ({ request }) => {
-    expect(await (await request.get('/api/health')).json()).toEqual({ ok: true });
+    expect(await (await request.get('/api/health')).json()).toEqual({ ok: true, version: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
     const res = await request.get('/');
     const csp = res.headers()['content-security-policy'] || '';
     expect(csp).toContain("script-src 'self'");
@@ -32,7 +32,7 @@ test.describe('Start und Navigation', () => {
   test('Hauptnavigation wechselt die Seiten und markiert die aktuelle', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
-    for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Statistik', '#/stats'], ['Mehr', '#/mehr'], ['Heute', '#/']]) {
+    for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Statistik', '#/stats'], ['Heute', '#/']]) {
       await nav.getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`${hash.replace('/', '\\/')}$`));
       await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');

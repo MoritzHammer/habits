@@ -15,6 +15,26 @@ test.describe('Heute', () => {
     await expect(row(page, 'Wasser trinken')).toBeVisible();
   });
 
+  test('Filter: Offen und Dringlich (Wochenziel knapp zuerst), Hauptnavigation ohne Mehr', async ({ page, request }) => {
+    await mkHabit(request, { title: 'Täglich' });
+    await mkHabit(request, { title: 'Siebenmal', freq: 'weekly', per_week: 7 });
+    await mkHabit(request, { title: 'Schon fertig' });
+    await page.goto('/#/');
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' })).toHaveCount(0);
+    await expect(page.locator('.settings-link')).toBeVisible();
+    await tap(page, 'Schon fertig');
+    const filter = page.getByRole('group', { name: 'Filter' });
+    await filter.getByRole('button', { name: 'Offen' }).click();
+    await expect(row(page, 'Schon fertig')).toHaveCount(0);
+    await expect(page.locator('li.habit')).toHaveCount(2);
+    await filter.getByRole('button', { name: 'Dringlich' }).click();
+    await expect(page.locator('li.habit .habit-title').first()).toHaveText('Siebenmal');
+    await filter.getByRole('button', { name: 'Alle' }).click();
+    await expect(page.locator('li.habit')).toHaveCount(3);
+    await page.reload();
+    await expect(filter.getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('Abhaken, wieder öffnen, Ring und Alle erledigt', async ({ page, request }) => {
     for (const t of ['Lesen', 'Sport', 'Yoga']) await mkHabit(request, { title: t });
     await page.goto('/#/');

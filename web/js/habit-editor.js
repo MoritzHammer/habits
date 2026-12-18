@@ -178,11 +178,21 @@ export async function openEditor(habit, { onSaved } = {}) {
     if (patch.from === "" || (patch.from === undefined && !cur)) { f.windows = f.windows.filter((w) => w.day_type_id !== t.id); return; }
     if (cur) Object.assign(cur, patch); else f.windows.push({ day_type_id: t.id, from: "", to: null, ...patch });
   };
-  const tin = (t, key) => h("input", { class: "input", type: "time", value: win(t)?.[key] || "", "aria-label": `${t.name}, ${key === "from" ? "von" : "bis"}`,
-    oninput: (e) => { if (key === "from") setWin(t, { from: e.target.value }); else if (win(t)) win(t).to = e.target.value || null; } });
+  const tins = [];
+  const tin = (t, key) => { const el = h("input", { class: "input", type: "time", value: win(t)?.[key] || "", "aria-label": `${t.name}, ${key === "from" ? "von" : "bis"}`,
+    oninput: (e) => { if (key === "from") setWin(t, { from: e.target.value }); else if (win(t)) win(t).to = e.target.value || null; } }); tins.push({ t, key, el }); return el; };
+  // Das erste eingetragene Zeitfenster für alle Tagestypen übernehmen.
+  const applyAll = () => {
+    const src = dt.types.map(win).find((w) => w && w.from);
+    if (!src) { toast("Trage zuerst bei einem Tagestyp eine Zeit ein."); return; }
+    for (const t of dt.types) setWin(t, { from: src.from, to: src.to || null });
+    for (const { t, key, el } of tins) el.value = win(t)?.[key] || "";
+    toast("Zeit für alle Tagestypen übernommen.");
+  };
   const nudgeSw = h("input", { type: "checkbox", role: "switch", checked: !!f.nudge, onchange: () => { f.nudge = nudgeSw.checked; } });
   const routineBox = h("div", { class: "stack-sm" },
     ...dt.types.map((t) => h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, t.name), tin(t, "from"), h("span", { class: "meta-label" }, "bis"), tin(t, "to"))),
+    h("button", { class: "btn btn--sm btn--outline", type: "button", onclick: applyAll }, "Für alle Tagestypen übernehmen"),
     h("p", { class: "hint" }, "Wann im Tag das Habit drankommt. Ist nur bei manchen Tagestypen eine Zeit eingetragen, ist das Habit nur an diesen Tagen dran, und die Erinnerung kommt auch nur dann. Ganz leer heißt: jeden Tag. Welche Tage welcher Typ sind, stellst du unter Mehr, Benachrichtigungen, Tagestypen ein."),
     h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Nachfragen, wenn offen"), h("br"), h("span", { class: "meta-label" }, "Eine Stunde nach Beginn, Zeit einstellbar unter Mehr")), nudgeSw));
 

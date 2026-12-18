@@ -94,7 +94,32 @@ export async function renderToday(root, params) {
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Kategorie filtern" });
   const weekHead = h("div", { class: "week-head", "aria-hidden": "true" });
   let catFilter = sessionStorage.getItem("habits.cat") || "";
-  const shown = () => chained(view.items.filter((i) => !catFilter || String(i.habit.category_id) === catFilter));
+  // Filter: alle, nur offene, offene nach Dringlichkeit sortiert.
+  let filter = ["open", "urgent"].includes(localStorage.getItem("habits.filter")) ? localStorage.getItem("habits.filter") : "all";
+  const isOpen = (i) => i.open && !i.done && !i.skipped;
+  /** Kleiner Wert = dringender: Wochenziel nur noch knapp erreichbar, überfällig, mit Uhrzeit, Wochenziel, Rest. */
+  function urgency(i) {
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+    const mins = (t) => { const [a, b] = t.split(":"); return Number(a) * 60 + Number(b); };
+    let daysLeft = 7;
+    if (i.week) { const idx = i.week.findIndex((c) => c.d === date); if (idx >= 0) daysLeft = 7 - idx; }
+    const remaining = i.week_target ? Math.max(0, i.week_target - (i.week_done || 0)) : 0;
+    if (i.week_target && remaining >= daysLeft) return (daysLeft - remaining) / 100;
+    if (i.slot) {
+      const end = i.slot.to ? mins(i.slot.to) : mins(i.slot.from);
+      if (isToday && nowMin > end) return 1 + (nowMin - end) / 10000;
+      return 2 + mins(i.slot.from) / 10000;
+    }
+    if (i.week_target) return 3 + (daysLeft - remaining) / 100;
+    return 4;
+  }
+  const shown = () => {
+    const base = view.items.filter((i) => !catFilter || String(i.habit.category_id) === catFilter);
+    if (filter === "all") return chained(base);
+    const open = base.filter(isOpen);
+    if (filter === "open") return chained(open);
+    return open.map((i, n) => ({ i, n, u: urgency(i) })).sort((a, b) => a.u - b.u || a.n - b.n).map((x) => x.i);
+  };
   /** Habits, die auf ein anderes folgen, stehen direkt hinter diesem. */
   function chained(items) {
     const ids = new Set(items.map((i) => i.habit.id));
@@ -142,6 +167,14 @@ export async function renderToday(root, params) {
       paintList();
     } }, label)));
 
+  const filterSeg = h("div", { class: "seg view-seg filter-seg", role: "group", "aria-label": "Filter" },
+    ...[["all", "Alle"], ["open", "Offen"], ["urgent", "Dringlich"]].map(([v, label]) => h("button", { type: "button", "aria-pressed": String(filter === v), dataset: { f: v }, title: v === "urgent" ? "Nur Offenes, das Dringendste zuerst" : undefined, onclick: () => {
+      filter = v;
+      localStorage.setItem("habits.filter", v);
+      filterSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.f === v)));
+      paintList();
+    } }, label)));
+
   const head = pageHead(view.day_type?.name || "", isToday ? "Heute" : "Tag",
     h("div", { class: "daynav" },
       h("button", { type: "button", class: "icon-btn", title: "Vorheriger Tag", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
@@ -169,7 +202,7 @@ export async function renderToday(root, params) {
         h("h3", { class: "shelf-title" }, "Ziele"),
         periods.map((p) => periodRow(p)),
         bigGoals.map((g) => goalRow(g, () => goalSheet(g, () => renderToday(root, params))))) : null),
-    h("div", { class: "today-main stack" }, viewSeg, chips, weekHead, list)));
+    h("div", { class: "today-main stack" }, h("div", { class: "row seg-row" }, viewSeg, filterSeg), chips, weekHead, list)));
 
   function go(d) {
     location.hash = d === todayStr() ? "#/" : `#/?d=${d}`;
@@ -354,7 +387,7 @@ export async function renderToday(root, params) {
     const items = shown();
     if (mode === "plan") { paintPlan(items); return; }
     for (const it of items) list.append(rowEl(it));
-    if (!items.length && view.items.length) list.append(h("li", { class: "hint empty-li" }, "Keine Habits in dieser Kategorie."));
+    if (!items.length && view.items.length) list.append(h("li", { class: "hint empty-li" }, filter === "all" ? "Keine Habits in dieser Kategorie." : "Nichts offen. Gut gemacht."));
   }
 
   /** Tagesplan: Habits nach Beginn ihres Zeitfensters, offene mit überschrittenem Ende in Rot. */

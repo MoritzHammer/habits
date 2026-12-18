@@ -97,7 +97,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state.clone(), require_user))
         .route_layer(middleware::from_fn_with_state(state, csrf_guard));
     Router::new()
-        .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
         .route("/api/widget", get(widget::widget_json))
         .route("/api/ntfy/done/{token}", post(ntfy::done))
         .route("/api/public/u/{username}", get(public::profile))

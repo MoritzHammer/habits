@@ -63,7 +63,7 @@ function renderPicker(users) {
       h("div", { class: "stack-sm" },
         h("h1", { class: "pub-title" }, "Habits"),
         h("p", { class: "pub-lead" }, "Wähle eine Person und sieh, welche Habits sie freigegeben hat."))),
-    users.length ? h("div", { class: "field" }, h("label", { for: "pub-search", class: "meta-label" }, "Person"), search) : null,
+    ...(users.length ? [h("div", { class: "field" }, h("label", { for: "pub-search", class: "meta-label" }, "Person"), search)] : []),
     list);
 }
 

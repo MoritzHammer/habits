@@ -24,7 +24,7 @@ export const TOUR_STEPS = [
   { route: "#/stats", sel: ".dash", title: "Statistik", text: "Aktivitätsraster, Serien, Stärke und Rückblicke pro Woche, Monat und Jahr. Die Filter oben begrenzen auf ein Habit, eine Kategorie oder ein Ziel." },
   { route: "#/mehr?s=darstellung", sel: "#bg-int", title: "Hintergrund", text: "Verläufe, Muster und Szenen aus der Bibliothek, mit Stärke und Mustergröße. Gilt nur auf diesem Gerät." },
   { route: "#/mehr?s=privat", sel: ".settings-page", title: "Öffentlich und Sicherheit", text: "Die öffentliche Seite ist aus, bis du sie aktivierst, und zeigt nur, was du freigibst. Hier stellst du auch die Sperre per Fingerabdruck oder Face ID ein." },
-  { route: "#/mehr?s=hilfe", sel: "#sec-einrichtung", title: "Einrichtung und Tour", text: "Die Einrichtung und diese Tour startest du jederzeit wieder." },
+  { route: "#/mehr?s=hilfe", sel: "#sec-einrichtung", title: "Hilfe", text: "Die Einrichtung und diese Tour startest du jederzeit wieder." },
 ];
 
 let run = null;

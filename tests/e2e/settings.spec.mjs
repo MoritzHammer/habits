@@ -2,7 +2,7 @@ import { test, expect, mkHabit, isMobile, ymd } from './fixtures.mjs';
 
 const PAGES = [
   ['konto', 'Konto'], ['darstellung', 'Darstellung'], ['benachrichtigungen', 'Benachrichtigungen und Routine'], ['privat', 'Öffentlich und Sicherheit'],
-  ['kalender', 'Kalender'], ['hilfe', 'Einrichtung und Tour'], ['daten', 'Daten und Automationen'],
+  ['kalender', 'Kalender'], ['hilfe', 'Hilfe'], ['daten', 'Daten und Automationen'],
 ];
 
 test.describe('Einstellungen', () => {
@@ -14,7 +14,7 @@ test.describe('Einstellungen', () => {
       await list.getByRole('link', { name: new RegExp(title) }).click();
       await expect(page).toHaveURL(new RegExp(`s=${id}`));
       await expect(page.locator('.settings-page section').first()).toBeVisible();
-      if (isMobile(testInfo)) await page.getByRole('link', { name: /Mehr$/ }).first().click();
+      if (isMobile(testInfo)) await page.locator('.settings-link').click();
     }
   });
 
@@ -134,10 +134,11 @@ test.describe('Einstellungen', () => {
     expect((await (await request.get('/api/habits')).json())[0].title).toBe('Export-Habit');
   });
 
-  test('Einrichtung und Tastenkürzel stehen unter Einrichtung und Tour', async ({ page }, testInfo) => {
+  test('Hilfe: Einrichtung, Tastenkürzel und App-Version', async ({ page }, testInfo) => {
     await page.goto('/#/mehr?s=hilfe');
     await expect(page.getByRole('heading', { name: 'Einrichtung' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Tastenkürzel' })).toBeVisible();
+    await expect(page.locator('#app-version')).toContainText(/Version \d+\.\d+\.\d+/);
     await expect(page.locator('.shortcut-row').first()).toBeVisible();
     void testInfo;
   });

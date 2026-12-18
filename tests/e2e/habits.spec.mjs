@@ -85,6 +85,24 @@ test.describe('Habits verwalten', () => {
     expect(h.windows).toEqual([{ day_type_id: by.Arbeitstag.id, from: '18:00', to: '19:00' }]);
   });
 
+  test('Zeitfenster mit einem Knopf für alle Tagestypen übernehmen', async ({ page, request }) => {
+    const { types } = await dayTypes(request);
+    await page.goto('/#/habits?neu=1');
+    await page.locator('#f-title').fill('Überall');
+    await page.getByRole('button', { name: 'Für alle Tagestypen übernehmen' }).click();
+    await expect(page.getByText('Trage zuerst')).toBeVisible();
+    await page.getByLabel('Arbeitstag, von').fill('07:30');
+    await page.getByLabel('Arbeitstag, bis').fill('08:00');
+    await page.getByRole('button', { name: 'Für alle Tagestypen übernehmen' }).click();
+    await expect(page.getByLabel('Frei, von')).toHaveValue('07:30');
+    await expect(page.getByLabel('Krank, bis')).toHaveValue('08:00');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.getByText('Habit angelegt')).toBeVisible();
+    const [h] = await (await request.get('/api/habits')).json();
+    expect(h.windows.map((w) => w.day_type_id).sort()).toEqual(types.map((t) => t.id).sort());
+    expect(h.windows.every((w) => w.from === '07:30' && w.to === '08:00')).toBeTruthy();
+  });
+
   test('Ketten, Nachfrage und Minimalversion sind im Editor erreichbar', async ({ page, request }) => {
     await mkHabit(request, { title: 'Erst' });
     await page.goto('/#/habits?neu=1');

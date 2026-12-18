@@ -356,6 +356,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   };
   paintSetup(me);
 
+  const versionLine = h("p", { class: "meta-label", id: "app-version" }, "Habits, Version wird geladen");
+  api.get("/api/health").then((d) => { versionLine.textContent = `Habits, Version ${d.version || "unbekannt"}`; }).catch(() => { versionLine.textContent = "Version nicht abrufbar"; });
+
   const sections = [
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
@@ -371,6 +374,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => { setSidebarSide(v); })),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Hintergrund"), backgroundPanel()),
     h("section", { class: "panel stack-sm", id: "sec-einrichtung" }, h("h2", { class: "shelf-title" }, "Einrichtung"), setupBox),
+    h("section", { class: "panel stack-sm", id: "sec-version" }, h("h2", { class: "shelf-title" }, "Version"), versionLine),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tastenkürzel"),
       h("p", { class: "hint" }, "Schneller navigieren mit der Tastatur. Mit ? öffnest du die Übersicht überall in der App."), shortcutList(),
       h("button", { type: "button", class: "btn btn--sm", onclick: () => openShortcutsDialog() }, "Als Fenster öffnen")),
@@ -447,7 +451,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagestypen", "Tagesroutine", "Pause und Urlaub"]],
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
-    ["hilfe", "Einrichtung und Tour", me.onboarding_state === "erledigt" ? "Erledigt" : "", ["Einrichtung", "Tastenkürzel"]],
+    ["hilfe", "Hilfe", me.onboarding_state === "erledigt" ? "Einrichtung erledigt" : "", ["Einrichtung", "Tastenkürzel", "Version"]],
     ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Bibliothek verknüpfen", "Widgets einbetten"]],
   ];
   const ps0 = await api.get("/api/public-settings").catch(() => null);
@@ -462,10 +466,10 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ps0?.enabled ? h("a", { class: "settings-row", href: `/u/${encodeURIComponent(ps0.username)}`, target: "_blank", rel: "noopener", title: "Meine öffentliche Seite ansehen" },
       h("span", { class: "panel-title" }, "Mein Profil"), h("span", { class: "meta-label" }, "Öffentliche Seite"), h("span", { class: "chev", "aria-hidden": "true" })) : null);
   const pageEl = h("div", { class: "settings-page stack" },
-    h("a", { class: "back-link", href: "#/mehr", title: "Zurück zu Mehr" }, h("span", { "aria-hidden": "true" }, "←"), " Mehr"),
+    h("a", { class: "back-link", href: "#/mehr", title: "Zurück zu den Einstellungen" }, h("span", { "aria-hidden": "true" }, "←"), " Einstellungen"),
     bySec(desktopPage[3]));
   root.replaceChildren();
-  clear(root).append(pageHead("", "Mehr"), h("div", { class: `settings-layout${current ? " has-page" : ""}` }, list, pageEl));
+  clear(root).append(pageHead("", "Einstellungen"), h("div", { class: `settings-layout${current ? " has-page" : ""}` }, list, pageEl));
   // Sprung aus der Suche: zum Abschnitt scrollen und ihn kurz hervorheben.
   const sec = params.get("sec");
   const target = sec && [...pageEl.querySelectorAll("section")].find((x) => secTitle(x) === sec);
