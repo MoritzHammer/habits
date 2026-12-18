@@ -151,3 +151,38 @@ pub async fn set_habit_public(State(s): State<AppState>, Extension(u): Extension
     sqlx::query("UPDATE habits SET is_public = ? WHERE id = ?").bind(i.public).bind(h.id).execute(&s.db).await?;
     Ok(Json(json!({ "public": i.public })))
 }
+
+/// Vorlage eines freigegebenen Habits. Nur für Angemeldete, nur wenn Profil und Habit freigegeben sind.
+async fn template_of(s: &AppState, uid: &str) -> AppResult<(habits::Habit, String)> {
+    let sql = format!(
+        "SELECT {} FROM habits WHERE uid = ? AND is_public = 1 AND archived = 0 AND user_id IN (SELECT id FROM users WHERE public_profile = 1)",
+        habits::HABIT_COLS
+    );
+    let h: Option<habits::Habit> = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(uid.trim().to_lowercase()).fetch_optional(&s.db).await?;
+    let Some(h) = h else { return Err(AppError::NotFound("Diese Vorlage gibt es nicht oder sie ist nicht mehr freigegeben.".into())) };
+    let owner: String = sqlx::query_scalar("SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM users u JOIN habits h ON h.user_id = u.id WHERE h.id = ?")
+        .bind(h.id)
+        .fetch_one(&s.db)
+        .await?;
+    Ok((h, owner))
+}
+
+pub async fn template(State(s): State<AppState>, Path(uid): Path<String>) -> AppResult<Json<Value>> {
+    let (h, owner) = template_of(&s, &uid).await?;
+    Ok(Json(json!({
+        "title": h.title, "icon": h.icon, "color": h.color, "freq": h.freq, "per_week": h.per_week,
+        "weekdays": h.weekdays, "kind": h.kind, "target": h.target, "unit": h.unit, "owner": owner,
+    })))
+}
+
+/// Legt eine eigene Kopie an. Erinnerungen, Kategorie, Ziel und Kette werden nicht übernommen.
+pub async fn adopt(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(uid): Path<String>) -> AppResult<(axum::http::StatusCode, Json<habits::Habit>)> {
+    let (src, _) = template_of(&s, &uid).await?;
+    let input = habits::HabitInput {
+        title: src.title, icon: src.icon, color: src.color, category_id: None, goal_id: None, freq: src.freq,
+        per_week: src.per_week, weekdays: src.weekdays, reminder_time: None, reminder_days: 127, archived: false,
+        kind: src.kind, target: src.target, unit: src.unit, reminder_extra: String::new(), reminder_lead: 0, after_id: None,
+    };
+    let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
+    Ok((axum::http::StatusCode::CREATED, Json(habits::get_habit(&s.db, u.id, id).await?)))
+}

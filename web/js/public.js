@@ -24,7 +24,7 @@ function habitCard(habit) {
       h("span", { class: "pill" }, plural(habit.streak, "Tag", "Tage"))),
     strip(habit),
     h("p", { class: "hint" }, `Bestwert ${habit.best}, Stärke ${habit.strength} %`),
-    h("a", { class: "btn", href: `/#/habits?uebernehmen=${encodeURIComponent(habit.uid)}` }, "Übernehmen"));
+    h("a", { class: "btn", href: `/?uebernehmen=${encodeURIComponent(habit.uid)}` }, "Übernehmen"));
 }
 
 function render(p) {

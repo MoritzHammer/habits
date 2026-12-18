@@ -34,6 +34,11 @@ async function route() {
   if (mine === token) window.scrollTo(0, 0);
 }
 
+// Link aus einer öffentlichen Profilseite: /?uebernehmen=<id> (Anmeldung behält die Query, nicht den Hash).
+{
+  const take = new URLSearchParams(location.search).get("uebernehmen");
+  if (take) history.replaceState(null, "", `/#/habits?uebernehmen=${encodeURIComponent(take)}`);
+}
 window.addEventListener("hashchange", route);
 window.addEventListener("online", flushQueue);
 applyTheme();

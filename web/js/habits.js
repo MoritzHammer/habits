@@ -83,6 +83,11 @@ export async function renderHabits(root, params) {
       h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie"))),
     archived.length ? h("details", {}, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
   ));
+  if (params.get("uebernehmen")) {
+    const uid = params.get("uebernehmen");
+    history.replaceState(null, "", "#/habits");
+    adoptSheet(uid, load);
+  }
   if (params.get("neu") === "1") {
     history.replaceState(null, "", "#/habits");
     openEditor(null, { onSaved: load });
@@ -98,5 +103,20 @@ function joinSheet(done) {
       const r = await guard(() => api.post("/api/share/join", { code: code.value }));
       if (r) { close(); toast(`Dabei: ${r.title}`); done(); }
     } }, "Beitreten")),
+  ]);
+}
+
+async function adoptSheet(uid, done) {
+  const t = await guard(() => api.get(`/api/templates/${encodeURIComponent(uid)}`));
+  if (!t) return;
+  const close = openSheet("Habit übernehmen", [
+    h("div", { class: "stack-sm" },
+      h("p", { class: "panel-title" }, `${t.icon ? `${t.icon} ` : ""}${t.title}`),
+      h("p", { class: "hint" }, `${rhythmLabel(t)}${t.kind === "count" ? `, Ziel ${t.target} ${t.unit}` : ""}. Von ${t.owner}.`),
+      h("p", { class: "hint" }, "Du bekommst eine eigene Kopie. Erinnerungen, Kategorie und Ziele legst du selbst fest.")),
+    h("div", { class: "sheet-actions" }, h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
+      const r = await guard(() => api.post(`/api/templates/${encodeURIComponent(uid)}`));
+      if (r) { close(); toast(`Übernommen: ${r.title}`); done(); }
+    } }, "Übernehmen")),
   ]);
 }

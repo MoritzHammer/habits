@@ -447,3 +447,27 @@ async fn public_profile_is_opt_in_and_leaks_nothing_private() {
     let (st, _) = call(&app, Method::GET, "/api/public/u/tester", None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn templates_only_for_shared_habits_and_copy_without_reminders() {
+    let (app, db) = app_with_db().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "color": "red", "reminder_time": "07:00", "freq": "weekly", "per_week": 3}))).await;
+    let id = a["id"].as_i64().unwrap();
+    let uid: String = sqlx::query_scalar("SELECT uid FROM habits WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+    let (st, _) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    call(&app, Method::PUT, &format!("/api/habits/{id}/public"), Some(json!({"public": true}))).await;
+    let (st, _) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "Profil noch nicht freigegeben");
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "", "badges": true}))).await;
+    let (st, t) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(t["title"], "Laufen");
+    assert!(t.get("reminder_time").is_none());
+    let (st, c) = call(&app, Method::POST, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(c["title"], "Laufen");
+    assert_eq!(c["per_week"], 3);
+    assert!(c["reminder_time"].is_null());
+    assert_ne!(c["id"], a["id"]);
+}
