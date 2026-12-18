@@ -20,7 +20,7 @@ use crate::{
     state::AppState,
 };
 
-const COLORS: &[&str] = &["red", "blue", "yellow", "green", "ink"];
+const COLORS: &[&str] = &["red", "blue", "yellow", "green", "ink", "orange", "purple", "teal", "pink", "brown", "gray"];
 const MAX_TYPES: usize = 12;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -291,6 +291,29 @@ pub async fn put_holiday(State(s): State<AppState>, Extension(u): Extension<Curr
         return Err(AppError::BadRequest("Tagestyp unbekannt oder pausierend.".into()));
     }
     sqlx::query("UPDATE users SET holiday_type_id = ? WHERE id = ?").bind(i.type_id).bind(u.id).execute(&s.db).await?;
+    Ok(Json(overview(&s.db, u.id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct OrderInput {
+    ids: Vec<i64>,
+}
+
+/// Neue Reihenfolge der Tagestypen. Die Liste muss genau die eigenen Typen enthalten.
+pub async fn put_order(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<OrderInput>) -> AppResult<Json<Value>> {
+    let types = load(&s.db, u.id).await?;
+    let mut have: Vec<i64> = types.iter().map(|t| t.id).collect();
+    let mut want = i.ids.clone();
+    have.sort_unstable();
+    want.sort_unstable();
+    if have != want {
+        return Err(AppError::BadRequest("Die Reihenfolge muss alle Tagestypen genau einmal enthalten.".into()));
+    }
+    let mut tx = s.db.begin().await?;
+    for (pos, id) in i.ids.iter().enumerate() {
+        sqlx::query("UPDATE day_types SET sort = ? WHERE id = ? AND user_id = ?").bind(pos as i64).bind(id).bind(u.id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(Json(overview(&s.db, u.id).await?))
 }
 

@@ -150,4 +150,33 @@ test.describe('Tagestypen', () => {
     const hb = (await (await request.get('/api/habits')).json()).find((h) => h.title === 'Nur Büro');
     expect(hb.windows).toEqual([{ day_type_id: by.Arbeitstag.id, from: '09:00', to: null }]);
   });
+
+  test('Tagestypen haben elf Farben zur Auswahl, auch die neuen', async ({ page, request }) => {
+    await page.goto('/#/mehr?s=benachrichtigungen&sec=Tagestypen');
+    const first = page.locator('.dt-card').first();
+    await expect(first.locator('.swatch')).toHaveCount(11);
+    await first.getByRole('button', { name: 'purple' }).click();
+    await expect(page.getByText('Gespeichert.').first()).toBeVisible();
+    expect((await dayTypes(request)).by.Arbeitstag.color).toBe('purple');
+    const bad = await request.put(`/api/day-types/${(await dayTypes(request)).by.Arbeitstag.id}`, { data: { name: 'Arbeitstag', color: 'neon', cal_words: '', pauses: false } });
+    expect(bad.status()).toBe(400);
+  });
+
+  test('Tagestypen lassen sich umsortieren, auch in Heute-Sheet und Editor', async ({ page, request }) => {
+    await page.goto('/#/mehr?s=benachrichtigungen&sec=Tagestypen');
+    await expect(page.getByRole('button', { name: 'Arbeitstag nach oben' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Krank nach unten' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Krank nach oben' }).click();
+    await expect.poll(async () => (await dayTypes(request)).types.map((t) => t.name)).toEqual(['Arbeitstag', 'Krank', 'Frei']);
+    await page.getByRole('button', { name: 'Krank nach oben' }).click();
+    await expect.poll(async () => (await dayTypes(request)).types.map((t) => t.name)).toEqual(['Krank', 'Arbeitstag', 'Frei']);
+    await page.reload();
+    await expect(page.getByLabel('Name des Tagestyps').first()).toHaveValue('Krank');
+    // Ungültige Listen werden abgelehnt.
+    const { types } = await dayTypes(request);
+    expect((await request.put('/api/day-types/order', { data: { ids: [types[0].id] } })).status()).toBe(400);
+    const by = (await dayTypes(request)).by;
+    expect((await request.put('/api/day-types/order', { data: { ids: [by.Arbeitstag.id, by.Frei.id, by.Krank.id] } })).ok()).toBeTruthy();
+    expect((await dayTypes(request)).types.map((t) => t.name)).toEqual(['Arbeitstag', 'Frei', 'Krank']);
+  });
 });

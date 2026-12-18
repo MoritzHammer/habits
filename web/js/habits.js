@@ -1,5 +1,6 @@
 import { api, guard } from "./api.js";
-import { h, errorBox, fmtDate, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
+import { h, errorBox, fmtDate, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural, ymd, DAY_LABELS } from "./util.js";
+import { prefs } from "./prefs.js";
 import { openEditor, colorPicker } from "./habit-editor.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 import { goalRow, goalSheet, periodRow, periodSheet, removePeriod } from "./goals.js";
@@ -57,11 +58,36 @@ export async function renderHabits(root, params) {
   const active = habits.filter((x) => !x.archived);
   const archived = habits.filter((x) => x.archived);
 
+  // Tagestypen nur laden, wenn sie angezeigt werden.
+  let types = [];
+  let week = [];
+  const loadTypes = async () => {
+    if (!prefs.pinTypes) return;
+    const t = new Date();
+    const lead = (t.getDay() + 6) % 7;
+    const dates = Array.from({ length: 7 }, (_, i) => ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - lead + i)));
+    const months = [...new Set(dates.map((d) => d.slice(0, 7)))];
+    const [dt, ...cals] = await Promise.all([api.get("/api/day-types"), ...months.map((m) => api.get(`/api/day-types/calendar?month=${m}`))]).catch(() => []);
+    types = dt?.types || [];
+    const all = (cals || []).flatMap((c) => c.days);
+    week = dates.map((d) => all.find((x) => x.date === d)).filter(Boolean);
+  };
+
+  const typeChips = (hb) => {
+    if (!prefs.pinTypes || !(hb.windows || []).length) return null;
+    return h("span", { class: "hb-types" }, hb.windows.map((w) => {
+      const t = types.find((x) => x.id === w.day_type_id);
+      if (!t) return null;
+      return h("span", { class: "dt-key", style: { "--dc": colorVar(t.color) } }, `${t.name} ${w.to ? `${w.from} bis ${w.to}` : `ab ${w.from}`}`);
+    }));
+  };
+
   const row = (hb) => h("button", { type: "button", class: "line-row", style: { "--hc": colorVar(hb.color) }, onclick: () => openEditor(hb, { onSaved: load }) },
     h("span", { class: "dot", "aria-hidden": "true" }, hb.icon),
-    h("span", {}, h("span", { class: "panel-title" }, hb.title), h("br"), h("span", { class: "meta-label" }, `${rhythmLabel(hb)}${hb.reminder_time ? `, ${hb.reminder_time} Uhr` : ""}`)),
+    h("span", {}, h("span", { class: "panel-title" }, hb.title), h("br"), h("span", { class: "meta-label" }, `${rhythmLabel(hb)}${hb.reminder_time ? `, ${hb.reminder_time} Uhr` : ""}`), typeChips(hb)),
     syncBadge(hb));
 
+  const paint = () => {
   const groups = [];
   for (const c of cats) {
     const mine = active.filter((x) => x.category_id === c.id);
@@ -79,26 +105,55 @@ export async function renderHabits(root, params) {
   const goalList = goals.filter((g) => !g.archived).map((g) => goalRow(g, () => goalSheet(g, load)));
   const periodList = periods.map((p) => periodRow(p, { onDelete: () => removePeriod(p, load) }));
 
+  const toggle = (label, key) => h("button", { type: "button", class: "chip", "aria-pressed": String(prefs[key]), title: prefs[key] ? `${label} ausblenden` : `${label} oben anzeigen`,
+    onclick: async () => { prefs[key] = !prefs[key]; if (key === "pinTypes") await loadTypes(); paint(); } }, label);
+
+  const pinned = [];
+  if (prefs.pinGoals) {
+    pinned.push(h("div", { class: "page-grid page-grid--2", id: "pin-goals" },
+      h("section", { class: "panel", id: "goals-panel" },
+        h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
+          h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
+        goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon. Mit Start- und Zielwert wird daraus ein messbarer Fortschritt, etwa Abnehmen von 90 auf 85 kg bis Sommer.")),
+      h("section", { class: "panel", id: "period-panel" },
+        h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Monats- und Jahresziele"),
+          h("button", { type: "button", class: "btn btn--sm", onclick: () => periodSheet(habits, load) }, "Neues Ziel")),
+        periodList.length ? periodList : h("p", { class: "hint" }, "Zum Beispiel 20 Mal Sport pro Monat oder 100 Bücherseiten-Tage pro Jahr."))));
+  }
+  if (prefs.pinCats) {
+    pinned.push(h("section", { class: "panel", id: "pin-cats" },
+      h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Kategorien"),
+        h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie")),
+      cats.length ? h("div", { class: "cat-chips" }, cats.map((c) => h("button", { type: "button", class: "chip", style: { "--hc": colorVar(c.color) }, title: "Kategorie bearbeiten", onclick: () => editNamed("category", c, load) }, c.name)))
+        : h("p", { class: "hint" }, "Kategorien ordnen deine Habits, etwa Gesundheit oder Arbeit.")));
+  }
+  if (prefs.pinTypes && week.length) {
+    const seen = new Map();
+    week.forEach((d) => seen.set(d.type.system || d.type.id, d.type));
+    const today = ymd(new Date());
+    pinned.push(h("section", { class: "panel", id: "pin-types" },
+      h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Tagestypen diese Woche"),
+        h("a", { class: "btn btn--sm", href: "#/mehr?s=benachrichtigungen&sec=Tagestypen" }, "Bearbeiten")),
+      h("div", { class: "pin-week" }, week.map((d, i) => h("div", { class: `dt-day${d.date === today ? " is-today" : ""}${d.type.overridden ? " is-over" : ""}`, style: { "--dc": colorVar(d.type.color) } },
+        h("b", {}, `${DAY_LABELS[i]} ${Number(d.date.slice(8))}`), h("span", { class: "dt-name" }, d.type.name)))),
+      h("div", { class: "dt-legend" }, [...seen.values()].map((t) => h("span", { class: "dt-key", style: { "--dc": colorVar(t.color) } }, t.name))),
+      h("p", { class: "hint" }, "Bei jedem Habit steht, in welchen Tagestypen es gilt.")));
+  }
+
   clear(root).append(
     pageHead(`${active.length} aktiv`, "Habits", [
       h("button", { type: "button", class: "btn btn--outline", title: "Mit Einladungscode beitreten", onclick: () => joinSheet(load) }, "Mit Code beitreten"),
       h("button", { type: "button", class: "btn btn--accent", title: "Neues Habit anlegen", onclick: () => openEditor(null, { onSaved: load }) }, "+ Habit")]),
     h("div", { class: "stack" },
+      h("div", { class: "pin-bar", role: "group", "aria-label": "Oben anzeigen" }, h("span", { class: "meta-label" }, "Oben anzeigen"),
+        toggle("Ziele", "pinGoals"), toggle("Kategorien", "pinCats"), toggle("Tagestypen", "pinTypes")),
+      pinned.length ? h("div", { class: "pin-area" }, pinned) : null,
       h("div", { class: "page-grid page-grid--2" }, groups),
-      h("div", { class: "page-grid page-grid--2" },
-        h("section", { class: "panel", id: "goals-panel" },
-          h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
-            h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
-          goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon. Mit Start- und Zielwert wird daraus ein messbarer Fortschritt, etwa Abnehmen von 90 auf 85 kg bis Sommer.")),
-        h("section", { class: "panel", id: "period-panel" },
-          h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Monats- und Jahresziele"),
-            h("button", { type: "button", class: "btn btn--sm", onclick: () => periodSheet(habits, load) }, "Neues Ziel")),
-          periodList.length ? periodList : h("p", { class: "hint" }, "Zum Beispiel 20 Mal Sport pro Monat oder 100 Bücherseiten-Tage pro Jahr.")),
-        h("section", { class: "panel" }, h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Kategorien"),
-          h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie")),
-          cats.length ? h("p", { class: "hint" }, "Tippe oben bei einer Kategorie auf Ändern.") : h("p", { class: "hint" }, "Kategorien ordnen deine Habits, etwa Gesundheit oder Arbeit."))),
       archived.length ? h("details", {}, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
     ));
+  };
+  await loadTypes();
+  paint();
   if (params.get("uebernehmen")) {
     const uid = params.get("uebernehmen");
     history.replaceState(null, "", "#/habits");

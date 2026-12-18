@@ -94,4 +94,37 @@ test.describe('Habits verwalten', () => {
     await expect(page.getByLabel('Tagesziel')).toBeVisible();
     await expect(page.getByLabel('Mindestwert')).toBeVisible();
   });
+
+  test('Ziele und Kategorien sind oben angepinnt und lassen sich ausblenden (Zustand bleibt)', async ({ page }) => {
+    await page.goto('/#/habits');
+    await expect(page.locator('#pin-goals')).toBeVisible();
+    await expect(page.locator('#pin-cats')).toBeVisible();
+    await expect(page.locator('#pin-types')).toHaveCount(0);
+    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Ziele' }).click();
+    await expect(page.locator('#pin-goals')).toHaveCount(0);
+    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Kategorien' }).click();
+    await expect(page.locator('#pin-cats')).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('#pin-goals')).toHaveCount(0);
+    await expect(page.locator('#pin-cats')).toHaveCount(0);
+    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Ziele' }).click();
+    await expect(page.locator('#pin-goals')).toBeVisible();
+  });
+
+  test('Tagestypen in der Habitübersicht einblenden: Woche und Zeitfenster am Habit', async ({ page, request }) => {
+    const { by } = await dayTypes(request);
+    await mkHabit(request, { title: 'Büro-Habit', windows: [{ day_type_id: by.Arbeitstag.id, from: '18:00', to: '19:00' }] });
+    await page.goto('/#/habits');
+    await expect(page.getByText('Büro-Habit')).toBeVisible();
+    await expect(page.locator('#pin-types')).toHaveCount(0);
+    await expect(page.locator('.hb-types')).toHaveCount(0);
+    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Tagestypen' }).click();
+    await expect(page.locator('#pin-types .dt-day')).toHaveCount(7);
+    await expect(page.locator('.hb-types')).toContainText('Arbeitstag 18:00 bis 19:00');
+    await page.reload();
+    await expect(page.locator('#pin-types')).toBeVisible();
+    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Tagestypen' }).click();
+    await expect(page.locator('#pin-types')).toHaveCount(0);
+    await expect(page.locator('.hb-types')).toHaveCount(0);
+  });
 });

@@ -843,8 +843,21 @@ async fn custom_day_types_calendar_and_strict_windows() {
     assert_eq!(dt["types"][0]["weekdays"], 27, "Mittwoch gehört nur noch einem Typ");
     let (st, _) = call(&app, Method::POST, "/api/day-types", Some(json!({"name": "homeoffice"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "Namen sind eindeutig");
-    let (st, _) = call(&app, Method::POST, "/api/day-types", Some(json!({"name": "X", "color": "pink"}))).await;
+    let (st, _) = call(&app, Method::POST, "/api/day-types", Some(json!({"name": "X", "color": "neon"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Reihenfolge ändern: Homeoffice an den Anfang, unvollständige Listen werden abgelehnt.
+    let ids: Vec<i64> = dt["types"].as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect();
+    let mut flipped = ids.clone();
+    flipped.reverse();
+    let (st, ord) = call(&app, Method::PUT, "/api/day-types/order", Some(json!({"ids": flipped}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(ord["types"][0]["id"].as_i64().unwrap(), *flipped.first().unwrap());
+    let (st, _) = call(&app, Method::PUT, "/api/day-types/order", Some(json!({"ids": [ids[0]]}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::PUT, "/api/day-types/order", Some(json!({"ids": ids.iter().map(|_| ids[0]).collect::<Vec<_>>()}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    call(&app, Method::PUT, "/api/day-types/order", Some(json!({"ids": ids}))).await;
 
     let mk = |title: &str, windows: Value| json!({ "title": title, "windows": windows });
     call(&app, Method::POST, "/api/habits", Some(mk("Büro", json!([{"day_type_id": work, "from": "18:00"}])))).await;

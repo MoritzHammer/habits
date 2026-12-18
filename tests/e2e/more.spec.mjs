@@ -81,12 +81,21 @@ test.describe('Einrichtung und Tour', () => {
   });
 });
 
+const KEY = 'wgt_' + 'c0ffee12'.repeat(8);
+const BAD = 'wgt_' + 'deadbeef'.repeat(8);
+
 /** Kleine Nachbildung der Bibliothek: nur der lesende Endpunkt /api/widget. */
 function mockLibrary() {
-  const state = { month: 100, today: undefined, key: 'wgt_geheim', hits: 0 };
+  const state = { month: 100, today: undefined, key: KEY, hits: 0, mode: 'ok' };
   const server = http.createServer((req, res) => {
     state.hits++;
+    if (req.url === '/anmelden') { res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Login</html>'); return; }
     if (req.url !== '/api/widget') { res.writeHead(404).end(); return; }
+    // Wie ein Authelia vor der Bibliothek: Umleitung, 401 mit Inhalt oder Anmeldeseite.
+    if (state.mode === 'redirect') { res.writeHead(302, { location: '/anmelden' }).end(); return; }
+    if (state.mode === 'proxy401') { res.writeHead(401, { 'content-type': 'application/json' }).end('{"status":"Unauthorized"}'); return; }
+    if (state.mode === 'html') { res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Login</html>'); return; }
+    if (state.mode === 'limited') { res.writeHead(429).end(); return; }
     if (req.headers.authorization !== `Bearer ${state.key}`) { res.writeHead(401).end(); return; }
     const body = { aktuell: { titel: 'Dune', seite: 10, seiten: 600, prozent: 2 }, seiten_monat: state.month, bestand: 3 };
     if (state.today !== undefined) body.seiten_heute = state.today;
@@ -106,7 +115,7 @@ test.describe('Bibliothek verknüpfen', () => {
     const other = await mkHabit(request, { title: 'Sport' });
     const linked = await (await request.put('/api/library', { data: { base_url: lib.url, widget_key: lib.state.key } })).json();
     expect(linked).toMatchObject({ linked: true, error: null, pages_today: 0, book: 'Dune' });
-    expect(JSON.stringify(linked)).not.toContain('wgt_geheim');
+    expect(JSON.stringify(linked)).not.toContain(KEY);
     for (const [id, min] of [[check.id, 5], [count.id, 1]]) {
       expect((await request.put('/api/library/habit', { data: { habit_id: id, enabled: true, min_pages: min } })).ok()).toBeTruthy();
     }
@@ -140,11 +149,26 @@ test.describe('Bibliothek verknüpfen', () => {
   });
 
   test('Falscher Schlüssel und falsche Adresse zeigen eine Fehlermeldung', async ({ request }) => {
-    const wrong = await (await request.put('/api/library', { data: { base_url: lib.url, widget_key: 'wgt_falsch' } })).json();
-    expect(wrong.error).toContain('Schlüssel abgelehnt');
-    const dead = await (await request.put('/api/library', { data: { base_url: 'http://127.0.0.1:9', widget_key: 'wgt_x' } })).json();
+    const wrong = await (await request.put('/api/library', { data: { base_url: lib.url, widget_key: BAD } })).json();
+    expect(wrong.error).toContain('lehnt den Schlüssel ab');
+    // Eingefügt wie aus einer Anleitung: der Schlüssel wird herausgelöst.
+    const pasted = await (await request.put('/api/library', { data: { base_url: lib.url, widget_key: ` Authorization: Bearer ${KEY}\n` } })).json();
+    expect(pasted.error).toBeNull();
+    // Kein Schlüssel im richtigen Format: sofort abgelehnt, mit Erklärung.
+    const junk = await request.put('/api/library', { data: { base_url: lib.url, widget_key: 'SCHLÜSSEL' } });
+    expect(junk.status()).toBe(400);
+    expect(await junk.text()).toContain('wgt_');
+    // Proxy davor (Authelia): klare Hinweise statt "Schlüssel abgelehnt".
+    for (const [mode, text] of [['redirect', 'umgeleitet'], ['proxy401', 'Proxy vor der Bibliothek'], ['html', 'Anmeldeseite'], ['limited', 'bremst']]) {
+      lib.state.mode = mode;
+      const r = await (await request.post('/api/library/sync')).json();
+      expect(r.error, mode).toContain(text);
+    }
+    lib.state.mode = 'ok';
+    expect((await (await request.post('/api/library/sync')).json()).error).toBeNull();
+    const dead = await (await request.put('/api/library', { data: { base_url: 'http://127.0.0.1:9', widget_key: KEY } })).json();
     expect(dead.error).toContain('nicht erreichbar');
-    expect((await request.put('/api/library', { data: { base_url: 'ftp://x', widget_key: 'wgt_x' } })).status()).toBe(400);
+    expect((await request.put('/api/library', { data: { base_url: 'ftp://x', widget_key: KEY } })).status()).toBe(400);
   });
 
   test('Einstellungen: verknüpfen, Status sehen, Habit schalten, trennen', async ({ page, request }) => {

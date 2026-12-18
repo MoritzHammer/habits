@@ -58,7 +58,9 @@ export function flame() {
 }
 
 export const COLORS = ["red", "blue", "yellow", "green", "ink"];
-export const colorVar = (c) => `var(--${COLORS.includes(c) ? c : "blue"})`;
+/** Zusätzliche Farben, nur für Tagestypen. */
+export const DT_COLORS = [...COLORS, "orange", "purple", "teal", "pink", "brown", "gray"];
+export const colorVar = (c) => `var(--${DT_COLORS.includes(c) ? c : "blue"})`;
 export const DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const DAY_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];

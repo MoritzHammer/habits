@@ -18,6 +18,13 @@ export const prefs = {
     if (v) delete document.documentElement.dataset.sidebar;
     else document.documentElement.dataset.sidebar = "off";
   },
+  // Habits-Ansicht: was oben angepinnt ist. Ziele und Kategorien standardmäßig an, Tagestypen aus.
+  get pinGoals() { return get("pinGoals", "on") === "on"; },
+  set pinGoals(v) { set("pinGoals", v ? "on" : "off"); },
+  get pinCats() { return get("pinCats", "on") === "on"; },
+  set pinCats(v) { set("pinCats", v ? "on" : "off"); },
+  get pinTypes() { return get("pinTypes", "off") === "on"; },
+  set pinTypes(v) { set("pinTypes", v ? "on" : "off"); },
   get motion() { return get("motion", "on") === "on"; },
   set motion(v) {
     set("motion", v ? "on" : "off");

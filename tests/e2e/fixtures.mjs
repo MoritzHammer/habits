@@ -16,9 +16,9 @@ export async function resetData(request) {
   const list = async () => (await (await request.get('/api/day-types')).json()).types;
   const body = (t, b) => ({ data: { name: t.name, color: t.color, cal_words: '', pauses: false, weekdays: 0, ...b } });
   let types = await list();
-  const work = types.find((t) => !t.pauses);
+  const work = types.find((t) => t.name === 'Arbeitstag' && !t.pauses) || types.find((t) => !t.pauses);
   const sick = types.find((t) => t.pauses);
-  let free = types.find((t) => !t.pauses && t.id !== work.id);
+  let free = types.find((t) => t.name === 'Frei' && !t.pauses && t.id !== work.id) || types.find((t) => !t.pauses && t.id !== work.id);
   for (const t of types.filter((t) => ![work.id, sick?.id, free?.id].includes(t.id))) await ok(request.delete(`/api/day-types/${t.id}`));
   if (!free) free = (await (await request.post('/api/day-types', { data: { name: 'Frei', color: 'yellow', weekdays: 0 } })).json()).types.find((t) => t.name === 'Frei');
   if (!sick) await ok(request.post('/api/day-types', { data: { name: 'Krank', color: 'red', pauses: true } }));
@@ -33,6 +33,7 @@ export async function resetData(request) {
   }
   const krank = types.find((t) => t.pauses);
   await ok(request.put(`/api/day-types/${krank.id}`, body(krank, { name: 'Krank', color: 'red', pauses: true })));
+  await ok(request.put('/api/day-types/order', { data: { ids: [work.id, free.id, krank.id] } }));
   await ok(request.put('/api/day-types/holiday', { data: { type_id: free.id } }));
   await ok(request.put('/api/routine', { data: { nudge_minutes: 60, jokers: 0 } }));
   await ok(request.put('/api/public-settings', { data: { enabled: false, bio: '', badges: false } }));
