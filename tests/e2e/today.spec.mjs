@@ -104,4 +104,33 @@ test.describe('Heute', () => {
     expect(sizes.length).toBeGreaterThan(3);
     for (const s of sizes) expect(s).toBeGreaterThanOrEqual(44);
   });
+
+  test('X pro Woche (Gym 4x) lässt sich heute abhaken und im Wochenstreifen nachtragen, auch mit Zeitfenster für einen anderen Tagestyp', async ({ page, request }) => {
+    const { types } = await dayTypes(request);
+    const cal = await (await request.get(`/api/day-types/calendar?month=${ymd().slice(0, 7)}`)).json();
+    const today = cal.days.find((d) => d.date === ymd()).type;
+    const other = types.find((t) => !t.pauses && t.id !== today.id);
+    // Zeitfenster gilt nur für den anderen Tagestyp, das Habit ist trotzdem flexibel.
+    await mkHabit(request, { title: 'Gym', freq: 'weekly', per_week: 4, windows: [{ day_type_id: other.id, from: '18:00' }] });
+    await mkHabit(request, { title: 'Fitness', freq: 'weekly', per_week: 4 });
+    await page.goto('/#/');
+    for (const title of ['Gym', 'Fitness']) await expect(row(page, title), `${title} sichtbar`).toBeVisible();
+    const week = async (title) => (await (await request.get('/api/today')).json()).items.find((i) => i.habit.title === title).week_done;
+    // Heute abhaken.
+    await tap(page, 'Gym');
+    await expect(row(page, 'Gym').locator('.habit-main')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => week('Gym')).toBe(1);
+    // Im Wochenstreifen einen anderen, nicht zukünftigen Tag nachtragen.
+    const cells = page.getByRole('group', { name: 'Woche: Gym', exact: true }).locator('button:not([disabled])');
+    const free = cells.filter({ hasNot: page.locator('.never') });
+    const count = await free.count();
+    let added = false;
+    for (let i = 0; i < count && !added; i++) {
+      const cell = free.nth(i);
+      if (!(await cell.getAttribute('class')).includes('is-sel')) { await cell.click(); added = true; }
+    }
+    if (added) await expect.poll(() => week('Gym')).toBe(2);
+    else test.info().annotations.push({ type: 'hinweis', description: 'Heute ist Montag, kein früherer Tag in der Woche' });
+  });
+
 });
