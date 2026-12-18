@@ -51,7 +51,7 @@ export async function guard(fn) {
   try {
     return await fn();
   } catch (e) {
-    toast(e.message || "Das hat nicht geklappt.");
+    toast(e.message || "Das hat nicht geklappt.", { kind: "error" });
     return undefined;
   }
 }

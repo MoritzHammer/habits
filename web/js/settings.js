@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, clear, pageHead, todayStr, addDays, DAY_LABELS } from "./util.js";
+import { h, errorBox, clear, pageHead, todayStr, addDays, DAY_LABELS } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
@@ -19,12 +19,12 @@ function toggle(label, hint, checked, onChange) {
   return h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, label), hint ? h("br") : null, hint ? h("span", { class: "meta-label" }, hint) : null), input);
 }
 
-export async function renderSettings(root) {
+export async function renderSettings(root, params = new URLSearchParams()) {
   let me, st;
   try {
     [me, st] = await Promise.all([api.get("/api/me"), api.get("/api/settings")]);
   } catch (e) {
-    clear(root).append(h("p", { class: "hint" }, e.message));
+    errorBox(root, e, () => renderSettings(root, params));
     return;
   }
 
@@ -257,7 +257,7 @@ export async function renderSettings(root) {
   };
   paintKey(st.widget_key);
 
-  clear(root).append(pageHead("Konto und Einstellungen", "Mehr"), h("div", { class: "page-grid page-grid--2" },
+  const sections = [
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       h("p", { class: "meta-label" }, "Breite am Desktop"),
@@ -315,5 +315,29 @@ export async function renderSettings(root) {
         ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
         : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),
       h("p", { class: "hint" }, "Tipp: Im Browser „Zum Home-Bildschirm“ wählen. Ein langer Druck auf das App-Symbol bietet Schnellaktionen wie „Alle erledigt“.")),
-  ));
+  ];
+  const secTitle = (el) => el.querySelector("h2")?.textContent;
+  const bySec = (names) => names.map((n) => sections.find((x) => secTitle(x) === n)).filter(Boolean);
+  const THEME = { auto: "System", day: "Tag", night: "Nacht" };
+  const PAGES = [
+    ["konto", "Konto", me.display_name || me.username, ["Konto"]],
+    ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung"]],
+    ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagesroutine", "Pause und Urlaub"]],
+    ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
+    ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender (Radicale)"]],
+    ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
+  ];
+  const wanted = params.get("s");
+  const current = PAGES.find((x) => x[0] === wanted);
+  const desktopPage = current || PAGES[0];
+  const list = h("nav", { class: "settings-list", "aria-label": "Einstellungen" }, PAGES.map(([id, title, value]) =>
+    h("a", { class: "settings-row", href: `#/mehr?s=${id}`, title, "aria-current": current && current[0] === id ? "true" : null },
+      h("span", { class: "panel-title" }, title),
+      h("span", { class: "meta-label" }, value),
+      h("span", { class: "chev", "aria-hidden": "true" }))));
+  const pageEl = h("div", { class: "settings-page stack" },
+    h("a", { class: "back-link", href: "#/mehr", title: "Zurück zu Mehr" }, h("span", { "aria-hidden": "true" }, "←"), " Mehr"),
+    bySec(desktopPage[3]));
+  root.replaceChildren();
+  clear(root).append(pageHead("", "Mehr"), h("div", { class: `settings-layout${current ? " has-page" : ""}` }, list, pageEl));
 }

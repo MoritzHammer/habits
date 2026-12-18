@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, s, clear, pageHead, flame, icon, colorVar, longDate, addDays, todayStr, plural, rhythmLabel, parseYmd, DAY_LABELS } from "./util.js";
+import { h, errorBox, s, clear, pageHead, flame, icon, colorVar, longDate, addDays, todayStr, plural, rhythmLabel, parseYmd, DAY_LABELS } from "./util.js";
 import { haptics } from "./haptics.js";
 import { burst, confetti, pop } from "./fx.js";
 import { pressable } from "./longpress.js";
@@ -78,7 +78,7 @@ export async function renderToday(root, params) {
       isToday ? api.get("/api/review").catch(() => null) : null,
     ]);
   } catch (e) {
-    clear(root).append(h("p", { class: "hint" }, e.message));
+    errorBox(root, e, () => renderToday(root, params));
     return;
   }
   await flushQueue();
@@ -189,7 +189,7 @@ export async function renderToday(root, params) {
     else if (item.strength >= 0.05) parts.push(`Stärke ${Math.round(item.strength * 100)} %`);
     if (item.note) parts.push("Notiz");
     if (item.members > 1) parts.push(`${item.members} Personen`);
-    return parts.join(" · ");
+    return parts.join(", ");
   }
 
   function baseMeta(item) {
@@ -439,7 +439,7 @@ export async function renderToday(root, params) {
         toast("Offline gespeichert, wird später gesendet");
         return undefined;
       }
-      toast(e.message || "Das hat nicht geklappt.");
+      toast(e.message || "Das hat nicht geklappt.", { kind: "error" });
       return undefined;
     }
     absorb(fresh);

@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { h, clear, pageHead, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
+import { h, errorBox, clear, pageHead, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
 import { calendarSection } from "./calendar.js";
 import { openReview } from "./review.js";
 import { renderWidget, heatGrid, legend } from "/widget/render.js";
@@ -24,7 +24,7 @@ export async function renderStats(root, params) {
       api.get(`/api/stats?${query}`), api.get("/api/widget-data"), api.get("/api/categories"), api.get("/api/goals"), api.get("/api/habits"),
     ]);
   } catch (e) {
-    clear(root).append(h("p", { class: "hint" }, e.message));
+    errorBox(root, e, () => renderStats(root, params));
     return;
   }
   const [ach, moodStats, review] = await Promise.all([

@@ -1,6 +1,6 @@
 // Gruppen-Tab: alle gemeinsamen Habits mit Gruppenserie, Mitgliedern und Anfeuern.
 import { api, guard } from "./api.js";
-import { h, clear, colorVar, plural, rhythmLabel } from "./util.js";
+import { h, errorBox, clear, colorVar, plural, rhythmLabel } from "./util.js";
 import { openSheet, toast } from "./ui.js";
 import { cheerRow } from "./cheer.js";
 import { joinSheet } from "./habits.js";
@@ -61,7 +61,7 @@ export async function renderGroups(root, params) {
   try {
     habits = await api.get("/api/habits");
   } catch (e) {
-    clear(root).append(h("p", { class: "hint" }, e.message));
+    errorBox(root, e, () => renderGroups(root, new URLSearchParams()));
     return;
   }
   const shared = habits.filter((x) => !x.archived && x.share_code);

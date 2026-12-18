@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
+import { h, errorBox, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
 import { openEditor, colorPicker } from "./habit-editor.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 
@@ -38,7 +38,7 @@ export async function renderHabits(root, params) {
   try {
     [habits, cats, goals] = await Promise.all([api.get("/api/habits"), api.get("/api/categories"), api.get("/api/goals")]);
   } catch (e) {
-    clear(root).append(h("p", { class: "hint" }, e.message));
+    errorBox(root, e, () => renderHabits(root, new URLSearchParams()));
     return;
   }
   const active = habits.filter((x) => !x.archived);
