@@ -251,3 +251,8 @@ html[data-theme="night"] .toast button { color: var(--blue); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+
+/* Übersprungene Einträge und Zahlen-Habits */
+.habit.is-skipped .check { border-style: dotted; opacity: .6; }
+.habit.is-skipped .habit-title { color: var(--muted); }
+textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }

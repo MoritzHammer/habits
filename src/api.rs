@@ -77,8 +77,8 @@ async fn create_habit(State(s): State<AppState>, Extension(u): Extension<Current
     let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
-            reminder_time, reminder_days, start_date, archived, sort, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING id",
+            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?) RETURNING id",
     )
     .bind(u.id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -95,6 +95,9 @@ async fn create_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(habits::fmt(habits::today()))
     .bind(input.archived)
     .bind(sort)
+    .bind(&input.kind)
+    .bind(input.target)
+    .bind(&input.unit)
     .fetch_one(&s.db)
     .await?;
     spawn_sync(&s, &u, vec![id]);
@@ -107,7 +110,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -121,6 +124,9 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.reminder_time)
     .bind(input.reminder_days)
     .bind(input.archived)
+    .bind(&input.kind)
+    .bind(input.target)
+    .bind(&input.unit)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)
@@ -162,13 +168,18 @@ async fn order_habits(State(s): State<AppState>, Extension(u): Extension<Current
 #[derive(Deserialize)]
 struct CheckBody {
     date: Option<String>,
+    #[serde(default)]
     done: bool,
+    #[serde(default)]
+    skip: bool,
+    value: Option<f64>,
+    note: Option<String>,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
-    habits::get_habit(&s.db, u.id, id).await?;
-    habits::set_check(&s.db, id, date, b.done).await?;
+    let habit = habits::get_habit(&s.db, u.id, id).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note }).await?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 
@@ -177,7 +188,7 @@ async fn check_all(State(s): State<AppState>, Extension(u): Extension<CurrentUse
     let date = habits::checked_day(b.date.as_deref())?;
     let view = habits::today_view(&s.db, u.id, date).await?;
     for item in view.items.iter().filter(|i| i.open) {
-        habits::set_check(&s.db, item.habit.id, date, true).await?;
+        habits::set_check(&s.db, &item.habit, date, true).await?;
     }
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }

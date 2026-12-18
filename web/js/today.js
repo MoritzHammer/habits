@@ -24,7 +24,7 @@ export async function flushQueue() {
   saveQueue([]);
   const failed = [];
   for (const job of q) {
-    try { await api.put(`/api/habits/${job.id}/check`, { date: job.date, done: job.done }); } catch (e) { if (e.offline) failed.push(job); }
+    try { await api.put(`/api/habits/${job.id}/check`, { date: job.date, done: job.done, ...(job.extra || {}) }); } catch (e) { if (e.offline) failed.push(job); }
   }
   if (failed.length) saveQueue(failed);
   else toast(`${plural(q.length, "Eintrag", "Einträge")} synchronisiert`);
@@ -74,7 +74,21 @@ export async function renderToday(root, params) {
     }
   }
 
+  const fmtNum = (n) => String(Math.round(n * 100) / 100).replace(".", ",");
+
   function meta(item) {
+    const hb = item.habit;
+    const parts = [];
+    if (item.skipped) parts.push("Übersprungen");
+    else if (hb.kind === "count") parts.push(`${fmtNum(item.value ?? 0)} von ${fmtNum(hb.target)}${hb.unit ? ` ${hb.unit}` : ""}`);
+    else parts.push(baseMeta(item));
+    if (item.open && item.overdue > 1.001) parts.push(`${Math.round(item.overdue * 100)} % überfällig`);
+    else if (item.strength >= 0.05) parts.push(`Stärke ${Math.round(item.strength * 100)} %`);
+    if (item.note) parts.push("Notiz");
+    return parts.join(" · ");
+  }
+
+  function baseMeta(item) {
     if (item.week_target) return `${item.week_done} von ${item.week_target} diese Woche`;
     if (item.streak >= 2) return `${item.streak} ${item.streak === 1 ? "Tag" : "Tage"} in Folge`;
     return rhythmLabel(item.habit);
@@ -100,6 +114,7 @@ export async function renderToday(root, params) {
     r.item = item;
     r.li.classList.toggle("is-done", item.done);
     r.li.classList.toggle("is-complete", item.complete);
+    r.li.classList.toggle("is-skipped", !!item.skipped);
     r.main.setAttribute("aria-pressed", String(item.done));
     r.main.querySelector(".habit-meta").textContent = meta(item);
     const st = r.main.querySelector(".streak");
@@ -122,6 +137,8 @@ export async function renderToday(root, params) {
   // Lokale Vorhersage, bis der Server antwortet.
   function applyLocal(item, done) {
     item.done = done;
+    item.skipped = false;
+    if (item.habit.kind === "count") item.value = done ? item.habit.target : null;
     if (item.week_target) item.week_done = Math.max(0, item.week_done + (done ? 1 : -1));
     const metWeekly = item.week_target && item.week_done >= item.week_target;
     item.open = !done && !metWeekly;
@@ -214,6 +231,43 @@ export async function renderToday(root, params) {
     }, open.length * 90 + 150);
   }
 
+  /** Speichert Wert, Überspringen oder Notiz und übernimmt die Antwort des Servers. */
+  async function setEntry(id, body) {
+    const fresh = await guard(() => api.put(`/api/habits/${id}/check`, { date, ...body }));
+    if (fresh) absorb(fresh);
+    return fresh;
+  }
+
+  function valueSheet(item) {
+    const hb = item.habit;
+    const input = h("input", { class: "input", type: "number", inputMode: "decimal", step: "any", min: 0, value: item.value ?? "", "aria-label": `Wert${hb.unit ? ` in ${hb.unit}` : ""}` });
+    const close = openSheet(hb.title, [
+      h("div", { class: "field" }, h("label", {}, `Wert${hb.unit ? ` (${hb.unit})` : ""}, Ziel ${fmtNum(hb.target)}`), input),
+      h("div", { class: "sheet-actions" },
+        h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
+          const v = Number(String(input.value).replace(",", "."));
+          if (input.value === "" || !Number.isFinite(v) || v < 0) { toast("Bitte eine Zahl eingeben"); return; }
+          close();
+          const done = v >= hb.target;
+          const fresh = await setEntry(hb.id, { value: v, done });
+          if (fresh && done) { haptics.success(); burst(rows.get(hb.id).main.querySelector(".check"), hb.color); }
+        } }, "Speichern"),
+      ),
+    ]);
+  }
+
+  function noteSheet(item) {
+    const hb = item.habit;
+    const area = h("textarea", { class: "input", rows: 4, maxLength: 500, "aria-label": "Notiz", placeholder: "Wie war es heute?" });
+    area.value = item.note || "";
+    const close = openSheet(`Notiz: ${hb.title}`, [
+      h("div", { class: "field" }, h("label", {}, longDate(date)), area),
+      h("div", { class: "sheet-actions" },
+        h("button", { type: "button", class: "btn btn--primary", onclick: async () => { close(); await setEntry(hb.id, { done: item.done, skip: item.skipped, value: item.value ?? undefined, note: area.value }); } }, "Speichern"),
+      ),
+    ]);
+  }
+
   function openMenu(id) {
     const { item } = rows.get(id);
     const hb = item.habit;
@@ -221,6 +275,13 @@ export async function renderToday(root, params) {
       h("p", { class: "hint" }, `${rhythmLabel(hb)}${item.streak ? `, Serie ${item.streak}, Rekord ${item.best}` : ""}`),
       h("div", { class: "sheet-actions" },
         h("button", { type: "button", class: "btn", onclick: () => { close(); toggle(id); } }, item.done ? "Als offen markieren" : "Als erledigt markieren"),
+        hb.kind === "count" && h("button", { type: "button", class: "btn", onclick: () => { close(); valueSheet(item); } }, "Wert eintragen"),
+        h("button", { type: "button", class: "btn", onclick: async () => {
+          close();
+          await setEntry(id, item.skipped ? { done: false } : { skip: true });
+          if (!item.skipped) toast("Übersprungen, die Serie bleibt erhalten");
+        } }, item.skipped ? "Überspringen aufheben" : "Überspringen"),
+        h("button", { type: "button", class: "btn", onclick: () => { close(); noteSheet(item); } }, item.note ? "Notiz bearbeiten" : "Notiz hinzufügen"),
         isToday && h("button", { type: "button", class: "btn", onclick: async () => {
           close();
           await guard(() => api.put(`/api/habits/${id}/check`, { date: addDays(date, -1), done: true }));
