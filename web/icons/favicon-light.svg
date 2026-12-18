@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="128" fill="#F5F3ED" />
+  <g id="habit-mark">
+    <polygon points="125,215 215,270 200,385" fill="#121212" />
+    <polygon points="200,385 215,270 248,308" fill="#FBBF00" />
+    <polygon points="215,270 395,115 248,308" fill="#E6231C" />
+    <polygon points="200,385 248,308 395,115 245,375" fill="#0A58EA" />
+  </g>
+</svg>
