@@ -29,6 +29,11 @@ pub struct Config {
     pub caldav_password: Option<String>,
     /// Allowed embedders of /widget/* (CSP frame-ancestors).
     pub widget_frame_ancestors: String,
+    /// ntfy-Server (Basis-URL) und Zugriffstoken zum Senden. Ohne NTFY_URL ist der Weg aus.
+    pub ntfy_url: Option<String>,
+    pub ntfy_token: Option<String>,
+    /// Öffentliche Adresse der App, für den Link und den Knopf Erledigt in ntfy-Nachrichten.
+    pub public_url: Option<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -61,6 +66,12 @@ impl Config {
             "authelia" => AuthMode::Authelia,
             other => anyhow::bail!("AUTH_MODE '{other}' unbekannt (authelia oder none)"),
         };
+        for (name, value) in [("NTFY_URL", var("NTFY_URL")), ("PUBLIC_URL", var("PUBLIC_URL"))] {
+            if let Some(v) = value {
+                let ok = url::Url::parse(&v).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some());
+                anyhow::ensure!(ok, "{name} muss eine http(s)-Adresse sein");
+            }
+        }
         Ok(Self {
             bind_addr: var("BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8080".into()),
             data_dir: PathBuf::from(var("DATA_DIR").unwrap_or_else(|| "./data".into())),
@@ -75,6 +86,9 @@ impl Config {
             caldav_user: var("CALDAV_USER"),
             caldav_password: var("CALDAV_PASSWORD"),
             widget_frame_ancestors: var("WIDGET_FRAME_ANCESTORS").unwrap_or_else(|| "'self'".into()),
+            ntfy_url: var("NTFY_URL").map(|u| u.trim_end_matches('/').to_string()),
+            ntfy_token: var("NTFY_TOKEN"),
+            public_url: var("PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
         })
     }
 
@@ -93,6 +107,9 @@ impl Config {
             caldav_user: None,
             caldav_password: None,
             widget_frame_ancestors: "'self'".into(),
+            ntfy_url: None,
+            ntfy_token: None,
+            public_url: None,
         }
     }
 }

@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, hooks, mood, pauses, portability, public, push, review, routine, sharing,
+    achievements, hooks, mood, ntfy, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -43,6 +43,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/achievements", get(achievements::list))
         .route("/api/achievements/seen", post(achievements::seen))
         .route("/api/review", get(review::review))
+        .route("/api/ntfy", get(ntfy::get).put(ntfy::put))
+        .route("/api/ntfy/test", post(ntfy::test))
         .route("/api/push/key", get(push::key))
         .route("/api/push/subscribe", post(push::subscribe))
         .route("/api/push/unsubscribe", post(push::unsubscribe))
@@ -69,6 +71,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/widget", get(widget::widget_json))
+        .route("/api/ntfy/done/{token}", post(ntfy::done))
         .route("/api/public/u/{username}", get(public::profile))
         .route("/u/{username}", get(public::page))
         .route("/api/hook", get(hooks::hook_list).post(hooks::hook_check))

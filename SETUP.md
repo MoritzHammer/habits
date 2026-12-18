@@ -14,7 +14,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 `deploy/nginx-authelia.conf` in den Tab "Advanced" des Nginx Proxy Managers einfügen und die Authelia-URLs anpassen. Die Domain muss in Authelias `access_control.rules` und `session.cookies` stehen.
 
 - `TRUSTED_PROXIES` auf die **/32-Adresse des Proxys** setzen. Nur von dort werden `Remote-User` und `Remote-Name` akzeptiert (fail closed). Niemals breite Netze eintragen.
-- Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*`, `/u/<name>` (öffentliche Profile) sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
+- Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*`, `/u/<name>` (öffentliche Profile), `/api/ntfy/done/*` sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
 - Jeder Authelia-Benutzer bekommt automatisch eigene, getrennte Daten.
 
 ## 3. Radicale
@@ -61,3 +61,58 @@ Unter **Mehr, Benachrichtigungen** pro Gerät einschalten. Die App schickt die E
 ## 8. Als App installieren
 
 Seite im Browser öffnen, "Zum Home-Bildschirm" (iOS) bzw. "App installieren" (Android). Haptik: Android vibriert, iOS ab 17.4 gibt Taptic-Impulse.
+
+## 9. Benachrichtigungen mit ntfy (selbst gehostet)
+
+[ntfy](https://ntfy.sh) ist ein einfacher Benachrichtigungsdienst. Die App schickt Erinnerungen, die Nachfrage der Tagesroutine, Anfeuern aus Gruppen und den Wochenrückblick zusätzlich an ein ntfy-Thema. Auf dem Handy erscheinen sie in der ntfy-App (Android, iOS) mit einem Knopf "Erledigt". Das geht auch ohne Browser und ohne https auf dem Gerät und ist unabhängig von Web-Push.
+
+So bleibt es sicher: Du betreibst den ntfy-Server selbst und sperrst ihn standardmäßig. Die App darf nur schreiben, jede Person nur ihr eigenes Thema lesen. In den Nachrichten steht kein Zugangsschlüssel.
+
+### 9.1 ntfy-Server starten
+
+1. Den Ordner `deploy/ntfy/` verwenden (Compose und `server.yml`). In `server.yml` `base-url` auf deine Adresse setzen, z. B. `https://ntfy.example.com`. iPhone-Nutzer entfernen dort das Kommentarzeichen bei `upstream-base-url`.
+2. In `deploy/ntfy/docker-compose.yml` den Netznamen eintragen (Umgebungsvariable `HABITS_NETWORK`, das gemeinsame Docker-Netz mit dem habits-Container). Dann starten:
+
+```bash
+cd deploy/ntfy && docker compose up -d
+```
+
+Die Konfiguration sperrt alles (`auth-default-access: deny-all`), schaltet Selbstregistrierung ab und erlaubt keine Anhänge.
+
+### 9.2 Benutzer und Zugriffsrechte
+
+Es gibt zwei Arten von Benutzern. Die App braucht einen, der nur schreiben darf. Jede Person, die Nachrichten empfängt, braucht einen eigenen, der nur ihr Thema lesen darf.
+
+```bash
+# Verwaltung (einmalig, merk dir das Passwort)
+docker exec -it ntfy ntfy user add --role=admin admin
+
+# Benutzer für die App: darf auf alle Themen habits-* nur schreiben
+docker exec -it ntfy ntfy user add habits
+docker exec -it ntfy ntfy access habits 'habits-*' write-only
+docker exec -it ntfy ntfy token add habits          # gibt tk_... aus, das ist NTFY_TOKEN
+
+# Eine Person, die empfangen soll (Thema selbst wählen: habits- plus langer Zufallsteil)
+docker exec -it ntfy ntfy user add moritz
+docker exec -it ntfy ntfy access moritz habits-moritz-9f3a7c21d4e8b650 read-only
+```
+
+Das Thema ist nicht das Geheimnis, die Zugriffsrechte sind es. Trotzdem ein langes, zufälliges Thema nehmen (die App erzeugt unter Mehr einen Vorschlag). Weitere Personen bekommen je einen eigenen Benutzer und ein eigenes Thema. Rechte prüfen mit `docker exec ntfy ntfy access`.
+
+### 9.3 Reverse Proxy
+
+- Eigener Proxy Host, z. B. `ntfy.example.com`, Ziel `ntfy:80` (oder `127.0.0.1:8087`), **Websockets Support** an, SSL-Zertifikat anfordern, https erzwingen. Die Inhalte für das Tab "Advanced" stehen in `deploy/ntfy/nginx-ntfy.conf`.
+- Dieser Host liegt **nicht** hinter Authelia. Die ntfy-Apps können keine Authelia-Anmeldung durchlaufen. Er ist durch ntfy selbst geschützt: alles gesperrt, Anmeldung nötig, Rechte pro Thema. Deshalb ist `auth-default-access: deny-all` Pflicht. Prüfen: `curl -i https://ntfy.example.com/habits-test/json` muss mit 401 oder 403 antworten.
+- Den Port von ntfy nicht ins Internet freigeben, nur der Proxy spricht mit ihm.
+
+### 9.4 Mit der App verbinden
+
+1. Im habits-Stack setzen (siehe `docker-compose.yml`) und neu starten:
+   - `NTFY_URL=http://ntfy:80` (interne Adresse, bleibt im Docker-Netz)
+   - `NTFY_TOKEN=tk_...` (der Token des Benutzers `habits`, nur als Secret oder Umgebungsvariable des Stacks, nie ins Repo)
+   - `PUBLIC_URL=https://habits.example.com` (für den Knopf "Erledigt" und den Link in der Nachricht)
+2. Im habits-Reverse-Proxy die Ausnahme für `/api/ntfy/done/` ergänzen (steht in `deploy/nginx-authelia.conf`). Der Knopf "Erledigt" ruft diese Adresse vom Handy aus auf. Der Link ist für genau ein Habit und einen Tag signiert und gilt höchstens zwei Tage, mehr kann er nicht. Der Schlüssel dafür liegt in `/data/ntfy.key` und gehört mit zum Backup. Wird er gelöscht, funktionieren nur bereits verschickte Knöpfe nicht mehr.
+3. In der App unter **Mehr, Benachrichtigungen, ntfy** das Thema eintragen (Vorschlag erzeugen, dasselbe Thema wie in 9.2) und **Testnachricht** senden.
+4. In der ntfy-App: Server `https://ntfy.example.com` hinzufügen (Anmelden mit dem Benutzer aus 9.2), dann das Thema abonnieren. Auf Android die Option "Sofort zustellen" aktivieren, damit sie auch bei gesperrtem Gerät sofort ankommen.
+
+Wenn etwas nicht ankommt: `docker logs habits` zeigt "ntfy abgelehnt" mit dem Statuscode (401/403 = Token oder Rechte falsch, 404 = falsche Adresse). Wer `NTFY_URL` leer lässt, schaltet ntfy komplett ab, Web-Push läuft unabhängig davon weiter.

@@ -1,0 +1,36 @@
+# ntfy-Server für die Habits-App (Portainer: Stacks -> Add stack).
+# Läuft im selben Docker-Netz wie habits, damit die App ihn intern unter http://ntfy:80 erreicht.
+# Anleitung: SETUP.md, Abschnitt 9.
+services:
+  ntfy:
+    image: binwiederhall/ntfy:latest
+    container_name: ntfy
+    command: serve
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    mem_limit: 128m
+    pids_limit: 64
+    environment:
+      - TZ=Europe/Berlin
+    volumes:
+      - ./server.yml:/etc/ntfy/server.yml:ro
+      - ntfy_cache:/var/cache/ntfy
+      - ntfy_data:/var/lib/ntfy
+    ports:
+      # Nur lokal binden, der Reverse Proxy spricht mit 127.0.0.1:8087.
+      - "127.0.0.1:8087:80"
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    # Gemeinsames Netz mit dem habits-Container (Name anpassen oder entfernen).
+    external: true
+    name: ${HABITS_NETWORK:-proxy}
+
+volumes:
+  ntfy_cache:
+  ntfy_data:
