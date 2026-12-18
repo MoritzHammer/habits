@@ -6,6 +6,18 @@ export const prefs = {
   set theme(v) { set("theme", v); applyTheme(); },
   get haptics() { return get("haptics", "on") === "on"; },
   set haptics(v) { set("haptics", v ? "on" : "off"); },
+  get width() { return get("width", "full"); },
+  set width(v) {
+    set("width", v);
+    if (v === "full") delete document.documentElement.dataset.width;
+    else document.documentElement.dataset.width = v;
+  },
+  get sidebar() { return get("sidebar", "on") === "on"; },
+  set sidebar(v) {
+    set("sidebar", v ? "on" : "off");
+    if (v) delete document.documentElement.dataset.sidebar;
+    else document.documentElement.dataset.sidebar = "off";
+  },
   get motion() { return get("motion", "on") === "on"; },
   set motion(v) {
     set("motion", v ? "on" : "off");
@@ -23,7 +35,7 @@ export function applyTheme() {
   const dark = t === "night" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "night" : "day";
   const fav = document.getElementById("favicon-svg");
-  if (fav) fav.setAttribute("href", `/icons/icon-${dark ? "dark" : "light"}.svg?v=6`);
+  if (fav) fav.setAttribute("href", `/icons/favicon-${dark ? "dark" : "light"}.svg?v=7`);
 }
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);

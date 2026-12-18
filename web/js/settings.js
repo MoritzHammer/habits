@@ -1,8 +1,9 @@
 import { api, guard } from "./api.js";
-import { h, clear, todayStr, addDays, DAY_LABELS } from "./util.js";
+import { h, errorBox, clear, pageHead, todayStr, addDays, DAY_LABELS } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
+import { performLogout } from "./session.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
 function seg(options, value, onChange) {
@@ -18,12 +19,12 @@ function toggle(label, hint, checked, onChange) {
   return h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, label), hint ? h("br") : null, hint ? h("span", { class: "meta-label" }, hint) : null), input);
 }
 
-export async function renderSettings(root) {
+export async function renderSettings(root, params = new URLSearchParams()) {
   let me, st;
   try {
     [me, st] = await Promise.all([api.get("/api/me"), api.get("/api/settings")]);
   } catch (e) {
-    clear(root).append(h("p", { class: "hint" }, e.message));
+    errorBox(root, e, () => renderSettings(root, params));
     return;
   }
 
@@ -69,7 +70,7 @@ export async function renderSettings(root) {
       }));
     if (lockEnabled()) {
       lockBox.append(h("span", { class: "label" }, "Sperren nach"),
-        seg([["0", "Sofort"], ["60", "1 Minute"], ["300", "5 Minuten"]], String(lockDelay()), (v) => setLockDelay(Number(v))));
+        seg([["0", "Sofort"], ["60", "1 Min"], ["300", "5 Min"], ["900", "15 Min"], ["3600", "1 Std"]], String(lockDelay()), (v) => setLockDelay(Number(v))));
     }
     lockBox.append(h("p", { class: "hint" }, "Die Sperre gilt nur auf diesem Gerät und schützt vor fremdem Zugriff. Die Anmeldung am Server bleibt davon unberührt."));
   };
@@ -87,9 +88,13 @@ export async function renderSettings(root) {
     const note = h("input", { class: "input", maxLength: 80, placeholder: "z. B. Urlaub, krank", "aria-label": "Grund" });
     pauseBox.append(
       list.length ? h("div", {}, list.map((p) => h("div", { class: "stat-row" },
-        h("span", { class: "panel-title" }, `${p.start_date.split("-").reverse().join(".")} bis ${p.end_date.split("-").reverse().join(".")}`),
+        h("span", { class: "panel-title" }, `${fmtDate(p.start_date)} bis ${fmtDate(p.end_date)}`),
         h("span", { class: "meta-label" }, `${p.habit_title || "Alle Habits"}${p.note ? `, ${p.note}` : ""}`),
-        h("button", { type: "button", class: "btn btn--sm", onclick: async () => { await guard(() => api.del(`/api/pauses/${p.id}`)); paintPauses(); } }, "Beenden")))) : h("p", { class: "hint" }, "Keine Pause eingetragen."),
+        h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
+          if (!(await guard(async () => { await api.del(`/api/pauses/${p.id}`); return true; }))) return;
+          paintPauses();
+          toast("Pause beendet.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/pauses", { habit_id: p.habit_id ?? null, start_date: p.start_date, end_date: p.end_date, note: p.note || "" })); paintPauses(); } });
+        } }, "Beenden")))) : h("p", { class: "hint" }, "Keine Pause eingetragen."),
       h("div", { class: "field" }, h("label", { for: "pause-from" }, "Von"), from),
       h("div", { class: "field" }, h("label", { for: "pause-to" }, "Bis"), to),
       h("div", { class: "field" }, h("label", {}, "Für"), which),
@@ -256,21 +261,22 @@ export async function renderSettings(root) {
   };
   paintKey(st.widget_key);
 
-  clear(root).append(h("div", { class: "stack" },
-    h("h1", { class: "section-title" }, "Mehr"),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
+  const sections = [
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
+      h("p", { class: "meta-label" }, "Breite am Desktop"),
+      seg([["960", "960"], ["1360", "1360"], ["1600", "1600"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
         h("p", { class: "hint" }, "Wird beim Anlegen vorausgefüllt. Leer lassen, wenn neue Habits keine Erinnerung bekommen sollen.")),
@@ -292,7 +298,7 @@ export async function renderSettings(root) {
           const bad = list.filter((x) => x.sync_status === "error" || x.sync_status === "nocal").length;
           toast(bad ? `${bad} Erinnerungen nicht gesendet` : "Erinnerungen aktualisiert");
         } }, "Erinnerungen neu schreiben"))),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Daten sichern"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Daten sichern"),
       h("p", { class: "hint" }, "Export enthält Habits, Einträge, Werte und Notizen. JSON lässt sich wieder importieren, CSV öffnet sich in jeder Tabellenkalkulation."),
       h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
         h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
@@ -300,14 +306,42 @@ export async function renderSettings(root) {
         h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Aus JSON importieren")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
       h("button", { type: "button", class: "btn", onclick: () => {
         const make = async () => { const r = await guard(() => api.post("/api/settings/widget-key")); if (r) paintKey(r.widget_key); };
         if (st.widget_key) confirmSheet("Neuen Schlüssel erzeugen?", "Bisher eingebettete Widgets zeigen dann nichts mehr an.", "Neu erzeugen", make); else make();
       } }, st.widget_key ? "Schlüssel erneuern" : "Schlüssel erzeugen")),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Konto"),
-      h("p", {}, me.display_name),
-      me.logout_url ? h("a", { class: "btn", href: me.logout_url }, "Abmelden") : null,
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Konto"),
+      h("div", { class: "account-row" },
+        h("span", { class: "user-initial", "aria-hidden": "true" }, (me.display_name || "?").trim()[0].toUpperCase()),
+        h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}`))),
+      me.auth_mode === "none"
+        ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
+        : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),
       h("p", { class: "hint" }, "Tipp: Im Browser „Zum Home-Bildschirm“ wählen. Ein langer Druck auf das App-Symbol bietet Schnellaktionen wie „Alle erledigt“.")),
-  ));
+  ];
+  const secTitle = (el) => el.querySelector("h2")?.textContent;
+  const bySec = (names) => names.map((n) => sections.find((x) => secTitle(x) === n)).filter(Boolean);
+  const THEME = { auto: "System", day: "Tag", night: "Nacht" };
+  const PAGES = [
+    ["konto", "Konto", me.display_name || me.username, ["Konto"]],
+    ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung"]],
+    ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagesroutine", "Pause und Urlaub"]],
+    ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
+    ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender (Radicale)"]],
+    ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
+  ];
+  const wanted = params.get("s");
+  const current = PAGES.find((x) => x[0] === wanted);
+  const desktopPage = current || PAGES[0];
+  const list = h("nav", { class: "settings-list", "aria-label": "Einstellungen" }, PAGES.map(([id, title, value]) =>
+    h("a", { class: "settings-row", href: `#/mehr?s=${id}`, title, "aria-current": current && current[0] === id ? "true" : null },
+      h("span", { class: "panel-title" }, title),
+      h("span", { class: "meta-label" }, value),
+      h("span", { class: "chev", "aria-hidden": "true" }))));
+  const pageEl = h("div", { class: "settings-page stack" },
+    h("a", { class: "back-link", href: "#/mehr", title: "Zurück zu Mehr" }, h("span", { "aria-hidden": "true" }, "←"), " Mehr"),
+    bySec(desktopPage[3]));
+  root.replaceChildren();
+  clear(root).append(pageHead("", "Mehr"), h("div", { class: `settings-layout${current ? " has-page" : ""}` }, list, pageEl));
 }

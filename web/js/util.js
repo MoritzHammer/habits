@@ -13,6 +13,7 @@ export function h(tag, props, ...kids) {
     else if (k in el && !k.startsWith("aria") && k !== "list") el[k] = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
+  if ((tag === "button" || tag === "a") && !el.title && el.getAttribute("aria-label")) el.title = el.getAttribute("aria-label");
   append(el, kids);
   return el;
 }
@@ -77,9 +78,14 @@ export function addDays(str, n) {
   return ymd(d);
 }
 export const todayStr = () => ymd(new Date());
+/** Datum als TT/MM/JJJJ (DESIGN.md). */
+export function fmtDate(str) {
+  const [y, m, d] = str.split("-");
+  return `${d}/${m}/${y}`;
+}
 export function longDate(str) {
   const d = parseYmd(str);
-  return `${DAY_LONG[d.getDay()]}, ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+  return `${DAY_LONG[d.getDay()]}, ${fmtDate(str)}`;
 }
 export function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
@@ -91,3 +97,18 @@ export function rhythmLabel(hb) {
 }
 export const pct = (x) => `${Math.round(x * 100)} %`;
 export const pctW = (x) => `${Math.round(x * 100)}%`;
+
+/** Seitenkopf wie in der Bibliothek: Meta-Zeile, Titel (h1) und Aktionen, darunter eine feine Linie. */
+export function pageHead(label, title, actions) {
+  return h("div", { class: "page-head" },
+    h("div", {}, label ? h("span", { class: "meta-label" }, label) : null, h("h1", { class: "section-title" }, title)),
+    actions ? h("div", { class: "page-actions" }, actions) : null);
+}
+
+/** Fehler einer ganzen Ansicht: roter Rahmen, Ursache, Knopf zum erneuten Laden. */
+export function errorBox(root, err, retry) {
+  clear(root).append(h("div", { class: "alert-box", role: "alert" },
+    h("p", { class: "panel-title" }, "Das hat nicht geklappt."),
+    h("p", { class: "hint" }, `Ursache: ${err?.message || err}`),
+    h("button", { type: "button", class: "btn btn--outline", onclick: retry || (() => location.reload()) }, "Erneut versuchen")));
+}

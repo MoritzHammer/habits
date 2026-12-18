@@ -2,11 +2,16 @@ import { applyTheme } from "./prefs.js";
 import { renderToday, flushQueue } from "./today.js";
 import { renderHabits } from "./habits.js";
 import { renderStats } from "./stats.js";
+import { renderGroups } from "./groups.js";
+import { mountSidebar } from "./shell.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
+import { api } from "./api.js";
+import { mountUserPill, initSessionBanner, showAccessProblem } from "./session.js";
 
 const ROUTES = {
   "/": ["today", renderToday],
+  "/groups": ["groups", renderGroups],
   "/stats": ["stats", renderStats],
   "/habits": ["habits", renderHabits],
   "/mehr": ["mehr", renderSettings],
@@ -29,7 +34,6 @@ async function route() {
     if (a.dataset.tab === name) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  main.classList.toggle("wrap--wide", name === "stats");
   await render(main, params);
   if (mine === token) window.scrollTo(0, 0);
 }
@@ -40,10 +44,32 @@ async function route() {
   if (take) history.replaceState(null, "", `/#/habits?uebernehmen=${encodeURIComponent(take)}`);
 }
 window.addEventListener("hashchange", route);
-window.addEventListener("online", flushQueue);
+const offlineBanner = document.getElementById("offline-banner");
+const syncOnline = () => { if (offlineBanner) offlineBanner.hidden = navigator.onLine; };
+window.addEventListener("online", () => { syncOnline(); flushQueue(); });
+window.addEventListener("offline", syncOnline);
+syncOnline();
 applyTheme();
 initLock();
-route();
+initSessionBanner();
+
+/** Zuerst prüfen, wer angemeldet ist. Offline geht es mit dem Cache weiter, 401 und 403 bekommen eine eigene Seite. */
+async function boot() {
+  try {
+    const me = await api.get("/api/me");
+    mountUserPill(me);
+    mountSidebar(me);
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) {
+      showAccessProblem(main, e);
+      return;
+    }
+    mountSidebar(null);
+    // Offline oder Serverfehler: App trotzdem öffnen, die Ansichten zeigen ihre Fehler selbst.
+  }
+  route();
+}
+boot();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
