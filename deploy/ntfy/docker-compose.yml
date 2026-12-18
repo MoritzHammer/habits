@@ -3,7 +3,7 @@
 # Anleitung: SETUP.md, Abschnitt 9. Die Konfiguration steckt in den NTFY_*-Variablen (kein server.yml nötig).
 services:
   ntfy:
-    image: binwiederhall/ntfy:latest
+    image: binwiederhier/ntfy:latest
     container_name: ntfy
     command: serve
     restart: unless-stopped
