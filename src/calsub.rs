@@ -530,9 +530,18 @@ pub async fn discover(State(s): State<AppState>, Extension(u): Extension<Current
     Ok(Json(json!(found.into_iter().map(|(url, name)| json!({ "url": url, "name": name })).collect::<Vec<_>>())))
 }
 
-/// Urlaubstage aus Kalender-Abos, als Pause für alle Habits.
+/// Tage, die alle Habits pausieren: Urlaub aus Kalender-Abos sowie Tage mit einem pausierenden Tagestyp
+/// (zum Beispiel Krank), per Kalender-Suchwort oder von Hand für einen Tag gesetzt.
 pub async fn vacation_days(db: &SqlitePool, user_id: i64) -> AppResult<Vec<NaiveDate>> {
-    let days: Vec<String> = sqlx::query_scalar("SELECT day FROM calendar_days WHERE user_id = ? AND kind = 'vacation'").bind(user_id).fetch_all(db).await?;
+    let days: Vec<String> = sqlx::query_scalar(
+        "SELECT day FROM calendar_days WHERE user_id = ? AND (kind = 'vacation' OR kind IN (SELECT 'type:' || id FROM day_types WHERE user_id = ? AND pauses = 1))
+         UNION SELECT o.day FROM day_overrides o JOIN day_types t ON t.id = o.day_type_id WHERE o.user_id = ? AND t.pauses = 1",
+    )
+    .bind(user_id)
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
     Ok(days.iter().filter_map(|d| habits::parse_day(d).ok()).collect())
 }
 

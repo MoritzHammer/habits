@@ -59,17 +59,27 @@ pub struct Habit {
 }
 
 impl Habit {
+    /// Rhythmus für Serien und Stärke: Wochentage, an denen das Habit wegen seiner Zeitfenster nie dran ist, fallen weg.
     pub fn schedule(&self) -> Schedule {
+        self.schedule_with(self.blocked_days)
+    }
+
+    /// Rhythmus ohne die Zeitfenster-Sperre. Heute entscheidet der Tagestyp des Tages (auch ein von Hand gesetzter).
+    pub fn base_schedule(&self) -> Schedule {
+        self.schedule_with(0)
+    }
+
+    fn schedule_with(&self, blocked: u8) -> Schedule {
         let mut freq = Freq::parse(&self.freq).unwrap_or(Freq::Daily);
         let mut weekdays = (self.weekdays & 127) as u8;
-        if self.blocked_days != 0 {
+        if blocked != 0 {
             // Ein tägliches Habit mit Zeitfenstern nur für manche Tagestypen ist an den übrigen Wochentagen nicht dran.
             if freq == Freq::Daily {
                 freq = Freq::Weekdays;
                 weekdays = 127;
             }
             if freq == Freq::Weekdays {
-                weekdays &= !self.blocked_days;
+                weekdays &= !blocked;
             }
         }
         Schedule { freq, per_week: self.per_week.clamp(1, 7) as u32, weekdays }
@@ -781,7 +791,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         let skipped = entry.status == "skip" || (paused && !done);
         let week_done = schedule::week_count(set, date);
         let week_target = if s.freq == Freq::Weekly { s.per_week } else { 0 };
-        let scheduled = s.scheduled_on(date) && h.applies(&day_type);
+        let scheduled = h.base_schedule().scheduled_on(date) && h.applies(&day_type);
         if !scheduled && !done {
             continue;
         }

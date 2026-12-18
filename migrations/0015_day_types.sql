@@ -8,7 +8,9 @@ CREATE TABLE day_types (
     color TEXT NOT NULL DEFAULT 'blue',
     weekdays INTEGER NOT NULL DEFAULT 0,
     cal_words TEXT,
-    sort INTEGER NOT NULL DEFAULT 0
+    sort INTEGER NOT NULL DEFAULT 0,
+    -- 1 = Tage dieses Typs pausieren alle Habits (zum Beispiel Krank), nur für einzelne Tage oder Kalender-Termine
+    pauses INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX day_types_user ON day_types(user_id, sort);
 
@@ -27,6 +29,7 @@ ALTER TABLE users ADD COLUMN holiday_type_id INTEGER;
 -- Bestehende Einstellungen übernehmen: Arbeitstag und Frei.
 INSERT INTO day_types (user_id, name, color, weekdays, sort) SELECT id, 'Arbeitstag', 'blue', workdays & 127, 0 FROM users;
 INSERT INTO day_types (user_id, name, color, weekdays, sort) SELECT id, 'Frei', 'yellow', 127 & ~workdays, 1 FROM users;
+INSERT INTO day_types (user_id, name, color, weekdays, sort, pauses) SELECT id, 'Krank', 'red', 0, 2, 1 FROM users;
 UPDATE users SET holiday_type_id = (SELECT id FROM day_types t WHERE t.user_id = users.id AND t.name = 'Frei');
 
 INSERT INTO habit_windows (habit_id, day_type_id, from_time, to_time)
@@ -54,3 +57,11 @@ CREATE INDEX calendar_days_user ON calendar_days(user_id, day);
 
 -- Art eines Kalender-Abos: auto (Termine am Titel erkennen), holiday (jeder ganztägige Termin ist ein Feiertag), vacation (jeder ist Urlaub).
 ALTER TABLE calendar_subs ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto';
+
+-- Tagestyp für einen einzelnen Tag überschreiben (spontan Homeoffice, krank ...).
+CREATE TABLE day_overrides (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    day_type_id INTEGER NOT NULL REFERENCES day_types(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, day)
+);

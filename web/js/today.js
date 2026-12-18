@@ -9,6 +9,7 @@ import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
 import { cheerRow } from "./cheer.js";
 import { openReview } from "./review.js";
+import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
@@ -145,7 +146,8 @@ export async function renderToday(root, params) {
       h("button", { type: "button", class: "icon-btn", title: "Vorheriger Tag", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
       h("span", { class: "hint" }, longDate(date)),
       h("button", { type: "button", class: "icon-btn", title: "Nächster Tag", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
-      !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute")));
+      !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute"),
+      h("button", { type: "button", class: "btn btn--sm", title: "Tagestyp nur für diesen Tag ändern", onclick: () => openDayTypeSheet(date, view.day_type, () => renderToday(root, params)) }, view.day_type?.overridden ? "Typ geändert" : "Tagestyp")));
   const reviewCard = review?.has_data && localStorage.getItem(REVIEW_KEY) !== review.week_start
     ? h("div", { class: "review-card" },
       h("button", { type: "button", class: "review-open", onclick: () => { openReview(review); } },

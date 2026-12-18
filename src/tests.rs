@@ -837,7 +837,9 @@ async fn custom_day_types_calendar_and_strict_windows() {
     // Neuer Typ Homeoffice, nimmt Mittwoch (Bit 4) vom Arbeitstag.
     let (st, dt) = call(&app, Method::POST, "/api/day-types", Some(json!({"name": "Homeoffice", "color": "green", "weekdays": 4, "cal_words": "homeoffice, mobiles arbeiten"}))).await;
     assert_eq!(st, StatusCode::CREATED);
-    let home = dt["types"][2]["id"].as_i64().unwrap();
+    let home = dt["types"][3]["id"].as_i64().unwrap();
+    let krank = dt["types"][2]["id"].as_i64().unwrap();
+    assert_eq!((dt["types"][2]["name"].clone(), dt["types"][2]["pauses"].clone()), (json!("Krank"), json!(true)));
     assert_eq!(dt["types"][0]["weekdays"], 27, "Mittwoch gehört nur noch einem Typ");
     let (st, _) = call(&app, Method::POST, "/api/day-types", Some(json!({"name": "homeoffice"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "Namen sind eindeutig");
@@ -905,10 +907,29 @@ async fn custom_day_types_calendar_and_strict_windows() {
     assert_eq!(hb.schedule().weekdays, 0b0011011);
     assert_eq!(hb.blocked_days, 0b1100100);
 
+    // Einzelnen Tag überschreiben: spontan Homeoffice, krank (pausiert die Habits), zurücksetzen.
+    // Ein zweiter Arbeitstag, der nicht schon durch den Kalender-Termin oben Homeoffice ist.
+    let day = cal["days"].as_array().unwrap().iter().filter(|d| d["type"]["name"] == "Arbeitstag").nth(1).map(|d| d["date"].as_str().unwrap().to_string()).unwrap();
+    let (st, info) = call(&app, Method::PUT, &format!("/api/day-overrides/{day}"), Some(json!({"type_id": home}))).await;
+    assert_eq!((st, info["name"].clone(), info["overridden"].clone()), (StatusCode::OK, json!("Homeoffice"), json!(true)));
+    let (_, t) = call(&app, Method::GET, &format!("/api/today?date={day}"), None).await;
+    assert_eq!(titles(&t), ["Zuhause", "Immer"]);
+    let (_, cal) = call(&app, Method::GET, &format!("/api/day-types/calendar?month={month}"), None).await;
+    assert!(cal["days"].as_array().unwrap().iter().any(|d| d["date"] == day.as_str() && d["type"]["overridden"] == true));
+    call(&app, Method::PUT, &format!("/api/day-overrides/{day}"), Some(json!({"type_id": krank}))).await;
+    let (_, t) = call(&app, Method::GET, &format!("/api/today?date={day}"), None).await;
+    assert_eq!((t["day_type"]["system"].clone(), t["items"][0]["paused"].clone()), (json!("pause"), json!(true)));
+    let (st, _) = call(&app, Method::PUT, &format!("/api/day-overrides/{day}"), Some(json!({"type_id": 99999}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::PUT, "/api/day-types/holiday", Some(json!({"type_id": krank}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "Feiertage pausieren nicht");
+    let (st, info) = call(&app, Method::DELETE, &format!("/api/day-overrides/{day}"), None).await;
+    assert_eq!((st, info["name"].clone(), info["overridden"].clone()), (StatusCode::OK, json!("Arbeitstag"), json!(false)));
+
     // Löschen: die Wochentage gehen an den ersten anderen Typ, Fenster verschwinden, ein Typ bleibt immer.
     let (st, dt) = call(&app, Method::DELETE, &format!("/api/day-types/{home}"), None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!((dt["types"].as_array().unwrap().len(), dt["types"][0]["weekdays"].clone()), (2, json!(31)));
+    assert_eq!((dt["types"].as_array().unwrap().len(), dt["types"][0]["weekdays"].clone()), (3, json!(31)));
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habit_windows WHERE day_type_id = ?").bind(home).fetch_one(&db).await.unwrap();
     assert_eq!(n, 0);
     call(&app, Method::DELETE, &format!("/api/day-types/{free}"), None).await;

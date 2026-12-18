@@ -32,6 +32,7 @@ pub struct DayType {
     pub cal_words: Option<String>,
     #[serde(skip)]
     pub sort: i64,
+    pub pauses: bool,
 }
 
 /// Was für ein Tag ist es? `system` ist `vacation` (Urlaub) oder `holiday` (Feiertag), sonst ein eigener Typ.
@@ -40,7 +41,10 @@ pub struct DayInfo {
     pub id: Option<i64>,
     pub name: String,
     pub color: String,
+    /// `vacation`, `holiday` oder `pause` (Typ, der Habits pausiert, etwa Krank).
     pub system: Option<&'static str>,
+    /// Für diesen einen Tag von Hand gesetzt.
+    pub overridden: bool,
 }
 
 /// Legt bei neuen Personen die Standardtypen an: Arbeitstag Mo bis Fr, Frei Sa und So.
@@ -53,6 +57,7 @@ pub async fn ensure(db: &SqlitePool, user_id: i64) -> AppResult<()> {
         return Ok(());
     }
     sqlx::query("INSERT INTO day_types (user_id, name, color, weekdays, sort) VALUES (?, 'Arbeitstag', 'blue', 31, 0)").bind(user_id).execute(db).await?;
+    sqlx::query("INSERT INTO day_types (user_id, name, color, weekdays, sort, pauses) VALUES (?, 'Krank', 'red', 0, 2, 1)").bind(user_id).execute(db).await?;
     let free = sqlx::query("INSERT INTO day_types (user_id, name, color, weekdays, sort) VALUES (?, 'Frei', 'yellow', 96, 1)").bind(user_id).execute(db).await?.last_insert_rowid();
     sqlx::query("UPDATE users SET holiday_type_id = ? WHERE id = ? AND holiday_type_id IS NULL").bind(free).bind(user_id).execute(db).await?;
     Ok(())
@@ -60,15 +65,15 @@ pub async fn ensure(db: &SqlitePool, user_id: i64) -> AppResult<()> {
 
 pub async fn load(db: &SqlitePool, user_id: i64) -> AppResult<Vec<DayType>> {
     ensure(db, user_id).await?;
-    Ok(sqlx::query_as("SELECT id, name, color, weekdays, cal_words, sort FROM day_types WHERE user_id = ? ORDER BY sort, id").bind(user_id).fetch_all(db).await?)
+    Ok(sqlx::query_as("SELECT id, name, color, weekdays, cal_words, sort, pauses FROM day_types WHERE user_id = ? ORDER BY sort, id").bind(user_id).fetch_all(db).await?)
 }
 
 /// Tagestyp pro Wochentag (0 = Montag). Nicht vergebene Wochentage fallen auf den ersten Typ.
 pub fn weekday_map(types: &[DayType]) -> [i64; 7] {
-    let first = types.first().map(|t| t.id).unwrap_or(0);
+    let first = types.iter().find(|t| !t.pauses).or(types.first()).map(|t| t.id).unwrap_or(0);
     let mut map = [first; 7];
     let mut taken = 0i64;
-    for t in types {
+    for t in types.iter().filter(|t| !t.pauses) {
         for (wd, slot) in map.iter_mut().enumerate() {
             let bit = 1i64 << wd;
             if t.weekdays & bit != 0 && taken & bit == 0 {
@@ -82,12 +87,19 @@ pub fn weekday_map(types: &[DayType]) -> [i64; 7] {
 
 async fn holiday_type(db: &SqlitePool, user_id: i64, types: &[DayType]) -> AppResult<Option<i64>> {
     let id: Option<i64> = sqlx::query_scalar("SELECT holiday_type_id FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
-    Ok(id.filter(|i| types.iter().any(|t| t.id == *i)).or_else(|| types.last().map(|t| t.id)))
+    Ok(id.filter(|i| types.iter().any(|t| t.id == *i && !t.pauses)).or_else(|| types.iter().rev().find(|t| !t.pauses).map(|t| t.id)))
 }
 
 fn info_of(types: &[DayType], id: i64) -> DayInfo {
     let t = types.iter().find(|t| t.id == id).or(types.first());
-    DayInfo { id: t.map(|t| t.id), name: t.map(|t| t.name.clone()).unwrap_or_default(), color: t.map(|t| t.color.clone()).unwrap_or_else(|| "blue".into()), system: None }
+    // Ein pausierender Typ hat kein Zeitfenster: die Habits bleiben sichtbar und sind pausiert.
+    DayInfo {
+        id: t.filter(|t| !t.pauses).map(|t| t.id),
+        name: t.map(|t| t.name.clone()).unwrap_or_default(),
+        color: t.map(|t| t.color.clone()).unwrap_or_else(|| "blue".into()),
+        system: t.filter(|t| t.pauses).map(|_| "pause"),
+        overridden: false,
+    }
 }
 
 /// Tagestyp für jeden Tag von `from` bis `to`: Urlaub, dann Feiertag, dann Kalender-Wörter, dann Wochentag.
@@ -102,6 +114,14 @@ pub async fn resolve_range(db: &SqlitePool, user_id: i64, from: NaiveDate, to: N
         .fetch_all(db)
         .await?;
     let cal: Vec<(String, String)> = sqlx::query_as("SELECT day, kind FROM calendar_days WHERE user_id = ? AND day >= ? AND day <= ?").bind(user_id).bind(habits::fmt(from)).bind(habits::fmt(to)).fetch_all(db).await?;
+    let overrides: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT day, day_type_id FROM day_overrides WHERE user_id = ? AND day >= ? AND day <= ?")
+        .bind(user_id)
+        .bind(habits::fmt(from))
+        .bind(habits::fmt(to))
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .collect();
     let mut by_day: HashMap<&str, Vec<&str>> = HashMap::new();
     for (d, k) in &cal {
         by_day.entry(d.as_str()).or_default().push(k.as_str());
@@ -111,11 +131,13 @@ pub async fn resolve_range(db: &SqlitePool, user_id: i64, from: NaiveDate, to: N
     while d <= to {
         let ds = habits::fmt(d);
         let kinds = by_day.get(ds.as_str()).cloned().unwrap_or_default();
-        let info = if kinds.contains(&"vacation") || pauses.iter().any(|(s, e)| s.as_str() <= ds.as_str() && e.as_str() >= ds.as_str()) {
-            DayInfo { id: None, name: "Urlaub".into(), color: "green".into(), system: Some("vacation") }
+        let info = if let Some(t) = overrides.get(&ds) {
+            DayInfo { overridden: true, ..info_of(&types, *t) }
+        } else if kinds.contains(&"vacation") || pauses.iter().any(|(s, e)| s.as_str() <= ds.as_str() && e.as_str() >= ds.as_str()) {
+            DayInfo { id: None, name: "Urlaub".into(), color: "green".into(), system: Some("vacation"), overridden: false }
         } else if kinds.contains(&"holiday") {
             let base = info_of(&types, holiday.unwrap_or(0));
-            DayInfo { id: base.id, name: "Feiertag".into(), color: base.color, system: Some("holiday") }
+            DayInfo { id: base.id, name: "Feiertag".into(), color: base.color, system: Some("holiday"), overridden: false }
         } else if let Some(t) = types.iter().find(|t| kinds.iter().any(|k| *k == format!("type:{}", t.id))) {
             info_of(&types, t.id)
         } else {
@@ -152,6 +174,9 @@ pub struct Input {
     weekdays: i64,
     #[serde(default)]
     cal_words: String,
+    /// Pausiert die Habits an diesen Tagen (Krank). Solche Typen haben keine festen Wochentage.
+    #[serde(default)]
+    pauses: bool,
 }
 
 fn default_color() -> String {
@@ -198,16 +223,17 @@ pub async fn create(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         return Err(AppError::BadRequest("Diesen Namen gibt es schon.".into()));
     }
     let sort = types.iter().map(|t| t.sort).max().unwrap_or(0) + 1;
-    let id = sqlx::query("INSERT INTO day_types (user_id, name, color, weekdays, cal_words, sort) VALUES (?, ?, ?, 0, ?, ?)")
+    let id = sqlx::query("INSERT INTO day_types (user_id, name, color, weekdays, cal_words, sort, pauses) VALUES (?, ?, ?, 0, ?, ?, ?)")
         .bind(u.id)
         .bind(&name)
         .bind(&i.color)
         .bind(&words)
         .bind(sort)
+        .bind(i.pauses)
         .execute(&s.db)
         .await?
         .last_insert_rowid();
-    claim_weekdays(&s.db, u.id, id, i.weekdays).await?;
+    claim_weekdays(&s.db, u.id, id, if i.pauses { 0 } else { i.weekdays }).await?;
     changed(&s, &u, words.is_some()).await;
     Ok((StatusCode::CREATED, Json(overview(&s.db, u.id).await?)))
 }
@@ -227,17 +253,23 @@ pub async fn update(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         return Err(AppError::BadRequest("Diesen Namen gibt es schon.".into()));
     }
     let words_changed = old.cal_words != words;
-    sqlx::query("UPDATE day_types SET name = ?, color = ?, cal_words = ? WHERE id = ? AND user_id = ?").bind(&name).bind(&i.color).bind(&words).bind(id).bind(u.id).execute(&s.db).await?;
-    claim_weekdays(&s.db, u.id, id, i.weekdays).await?;
-    changed(&s, &u, words_changed).await;
+    if old.pauses != i.pauses && types.iter().filter(|t| !t.pauses && t.id != id).count() == 0 {
+        return Err(AppError::BadRequest("Ein normaler Tagestyp muss übrig bleiben.".into()));
+    }
+    sqlx::query("UPDATE day_types SET name = ?, color = ?, cal_words = ?, pauses = ? WHERE id = ? AND user_id = ?").bind(&name).bind(&i.color).bind(&words).bind(i.pauses).bind(id).bind(u.id).execute(&s.db).await?;
+    claim_weekdays(&s.db, u.id, id, if i.pauses { 0 } else { i.weekdays }).await?;
+    if i.pauses {
+        sqlx::query("UPDATE users SET holiday_type_id = NULL WHERE id = ? AND holiday_type_id = ?").bind(u.id).bind(id).execute(&s.db).await?;
+    }
+    changed(&s, &u, words_changed || old.pauses != i.pauses).await;
     Ok(Json(overview(&s.db, u.id).await?))
 }
 
 pub async fn remove(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     let types = load(&s.db, u.id).await?;
     let Some(old) = types.iter().find(|t| t.id == id) else { return Err(AppError::NotFound("Tagestyp nicht gefunden.".into())) };
-    let Some(heir) = types.iter().find(|t| t.id != id) else {
-        return Err(AppError::BadRequest("Ein Tagestyp muss übrig bleiben.".into()));
+    let Some(heir) = types.iter().find(|t| t.id != id && !t.pauses) else {
+        return Err(AppError::BadRequest("Ein normaler Tagestyp muss übrig bleiben.".into()));
     };
     // Die Wochentage des gelöschten Typs gehen an den ersten anderen Typ.
     sqlx::query("UPDATE day_types SET weekdays = weekdays | ? WHERE id = ?").bind(old.weekdays).bind(heir.id).execute(&s.db).await?;
@@ -255,8 +287,8 @@ pub struct HolidayInput {
 
 pub async fn put_holiday(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<HolidayInput>) -> AppResult<Json<Value>> {
     let types = load(&s.db, u.id).await?;
-    if !types.iter().any(|t| t.id == i.type_id) {
-        return Err(AppError::BadRequest("Tagestyp unbekannt.".into()));
+    if !types.iter().any(|t| t.id == i.type_id && !t.pauses) {
+        return Err(AppError::BadRequest("Tagestyp unbekannt oder pausierend.".into()));
     }
     sqlx::query("UPDATE users SET holiday_type_id = ? WHERE id = ?").bind(i.type_id).bind(u.id).execute(&s.db).await?;
     Ok(Json(overview(&s.db, u.id).await?))
@@ -281,4 +313,42 @@ pub async fn calendar(State(s): State<AppState>, Extension(u): Extension<Current
         "today": habits::fmt(habits::today()),
         "days": days.iter().map(|(d, i)| json!({ "date": habits::fmt(*d), "type": i })).collect::<Vec<_>>(),
     })))
+}
+
+#[derive(Deserialize)]
+pub struct OverrideInput {
+    type_id: i64,
+}
+
+fn check_day(day: &str) -> AppResult<NaiveDate> {
+    let d = habits::parse_day(day)?;
+    if (d - habits::today()).num_days().abs() > 800 {
+        return Err(AppError::BadRequest("Das Datum liegt zu weit weg.".into()));
+    }
+    Ok(d)
+}
+
+/// Tagestyp für genau einen Tag setzen (spontan Homeoffice, krank).
+pub async fn put_override(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(day): Path<String>, Json(i): Json<OverrideInput>) -> AppResult<Json<Value>> {
+    let d = check_day(&day)?;
+    let types = load(&s.db, u.id).await?;
+    if !types.iter().any(|t| t.id == i.type_id) {
+        return Err(AppError::BadRequest("Tagestyp unbekannt.".into()));
+    }
+    sqlx::query("INSERT INTO day_overrides (user_id, day, day_type_id) VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET day_type_id = excluded.day_type_id")
+        .bind(u.id)
+        .bind(habits::fmt(d))
+        .bind(i.type_id)
+        .execute(&s.db)
+        .await?;
+    changed(&s, &u, false).await;
+    Ok(Json(json!(day_info(&s.db, u.id, d).await?)))
+}
+
+/// Zurück zum Tagestyp nach den Einstellungen.
+pub async fn delete_override(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(day): Path<String>) -> AppResult<Json<Value>> {
+    let d = check_day(&day)?;
+    sqlx::query("DELETE FROM day_overrides WHERE user_id = ? AND day = ?").bind(u.id).bind(habits::fmt(d)).execute(&s.db).await?;
+    changed(&s, &u, false).await;
+    Ok(Json(json!(day_info(&s.db, u.id, d).await?)))
 }

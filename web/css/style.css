@@ -650,3 +650,7 @@ html[data-bg-kind="svg"] body::before { background: var(--bg-svg, none) center /
 .shortcut-row { display: flex; align-items: center; gap: .75rem; min-height: 2.25rem; }
 .shortcut-key { min-width: 3.5rem; text-align: center; padding: .125rem .5rem; border: 1px solid var(--line-strong); border-bottom-width: 3px; border-radius: 3px; font: 600 .8125rem var(--font-sans); }
 section.is-found { outline: 3px solid var(--yellow); outline-offset: 2px; }
+button.dt-day { font-family: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.dt-day.is-over::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.dt-pick { justify-content: flex-start; border-left: 6px solid var(--dc); width: 100%; }
+.dt-pick[aria-pressed="true"] { background: var(--ink); color: var(--paper); }

@@ -43,6 +43,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/day-types/{id}", axum::routing::put(daytypes::update).delete(daytypes::remove))
         .route("/api/day-types/holiday", axum::routing::put(daytypes::put_holiday))
         .route("/api/day-types/calendar", get(daytypes::calendar))
+        .route("/api/day-overrides/{day}", axum::routing::put(daytypes::put_override).delete(daytypes::delete_override))
         .route("/api/calendar-subs", get(calsub::list).post(calsub::add))
         .route("/api/calendar-subs/{id}", axum::routing::delete(calsub::remove))
         .route("/api/calendar-subs/sync", post(calsub::sync))
