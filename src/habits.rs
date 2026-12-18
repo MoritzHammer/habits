@@ -333,6 +333,46 @@ async fn load_entries(db: &SqlitePool, user_id: i64, day: NaiveDate) -> AppResul
     Ok(rows.into_iter().map(|e| (e.habit_id, e)).collect())
 }
 
+async fn load_week(db: &SqlitePool, user_id: i64, start: NaiveDate) -> AppResult<HashMap<i64, HashMap<String, String>>> {
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT c.habit_id, c.day, c.status FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day >= ? AND c.day <= ?",
+    )
+    .bind(user_id)
+    .bind(fmt(start))
+    .bind(fmt(start + Duration::days(6)))
+    .fetch_all(db)
+    .await?;
+    let mut map: HashMap<i64, HashMap<String, String>> = HashMap::new();
+    for (id, day, status) in rows {
+        map.entry(id).or_default().insert(day, status);
+    }
+    Ok(map)
+}
+
+fn week_cells(h: &Habit, start: NaiveDate, rows: Option<&HashMap<String, String>>) -> Vec<WeekCell> {
+    let s = h.schedule();
+    let now = today();
+    (0..7)
+        .map(|i| {
+            let d = start + Duration::days(i);
+            let key = fmt(d);
+            let status = rows.and_then(|r| r.get(&key)).map(String::as_str);
+            let cell = match status {
+                Some("done") => "done",
+                Some("part") => "part",
+                Some("skip") => "skip",
+                _ if !s.scheduled_on(d) => "off",
+                _ if d < h.start() && d <= now => "none",
+                _ if d > now => "future",
+                _ if s.freq == Freq::Weekly => "none",
+                _ if d == now => "open",
+                _ => "miss",
+            };
+            WeekCell { d: key, s: cell }
+        })
+        .collect()
+}
+
 /// What the client wants to store for one habit and day.
 #[derive(Debug, Default)]
 pub struct CheckChange {
@@ -426,6 +466,15 @@ pub struct Item {
     pub strength: f64,
     /// Days since the last completion relative to the interval (1.2 = 20 percent overdue).
     pub overdue: f64,
+    /// The Monday to Sunday week of the shown day, one cell per day.
+    pub week: Vec<WeekCell>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WeekCell {
+    pub d: String,
+    /// done, part, skip, miss (scheduled and open in the past), open (today), none (flexible weekly), future, off (not scheduled)
+    pub s: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -448,6 +497,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
     let days = load_days(db, user_id).await?;
     let skips = load_skips(db, user_id).await?;
     let entries = load_entries(db, user_id, date).await?;
+    let week_start = schedule::week_start(date);
+    let week_rows = load_week(db, user_id, week_start).await?;
     let empty = BTreeSet::new();
     let mut items = Vec::new();
     for h in habits {
@@ -476,6 +527,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             note: entry.note,
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
+            week: week_cells(&h, week_start, week_rows.get(&h.id)),
             done,
             week_done,
             week_target,
