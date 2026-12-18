@@ -592,3 +592,36 @@ async fn calendar_subscription_marks_holiday_and_vacation() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calendar_days").fetch_one(&db).await.unwrap();
     assert_eq!(n, 0);
 }
+
+#[tokio::test]
+async fn public_fields_are_granular() {
+    let (app, db) = app_with_db().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let id = a["id"].as_i64().unwrap();
+    let uid: String = sqlx::query_scalar("SELECT uid FROM habits WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true}))).await;
+    call(&app, Method::PUT, &format!("/api/habits/{id}/public"), Some(json!({"public": true}))).await;
+    let (_, s) = call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true}))).await;
+    // Standard: Kennzahlen, Raster, Name und Übernehmen an, Level aus.
+    assert_eq!((s["show"]["stats"].clone(), s["show"]["level"].clone(), s["show"]["adopt"].clone()), (json!(true), json!(false), json!(true)));
+    let (_, p) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    assert!(p.get("level").is_none() && p.get("total").is_some() && p.get("days").is_some());
+    assert_eq!(p["habits"][0]["adopt"], true);
+    // Level an, Kennzahlen und Raster aus, nur der Benutzername.
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "show": {"level": true, "stats": false, "heatmap": false, "name": false}}))).await;
+    let (_, p) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    assert_eq!(p["level"]["level"], 1);
+    assert!(p.get("total").is_none() && p.get("best_streak").is_none() && p.get("days").is_none());
+    assert_eq!(p["name"], "tester");
+    // Je Habit: nur Serie, keine Stärke, keine Aktivität, nicht übernehmbar.
+    let (_, f) = call(&app, Method::PUT, &format!("/api/habits/{id}/public"), Some(json!({"fields": {"strength": false, "activity": false, "adopt": false}}))).await;
+    assert_eq!((f["public"].clone(), f["fields"]["streak"].clone(), f["fields"]["strength"].clone()), (json!(true), json!(true), json!(false)));
+    let (_, p) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    let h = &p["habits"][0];
+    assert!(h.get("streak").is_some() && h.get("strength").is_none() && h.get("strip").is_none());
+    assert_eq!(h["adopt"], false);
+    let (st, _) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (_, g) = call(&app, Method::GET, &format!("/api/habits/{id}/public"), None).await;
+    assert_eq!(g["fields"]["adopt"], false);
+}

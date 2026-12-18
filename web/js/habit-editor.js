@@ -106,11 +106,28 @@ export async function openEditor(habit, { onSaved } = {}) {
   const pubBox = h("div", { class: "stack-sm" });
   if (!habit) pubBox.append(h("p", { class: "hint" }, "Nach dem Speichern lässt sich das Habit im öffentlichen Profil zeigen."));
   else {
+    const fieldsBox = h("div", { class: "stack-sm" });
+    const FIELDS = [["streak", "Serie", "Aktuelle und beste Serie"], ["strength", "Stärke", "Wie stabil die Gewohnheit ist"], ["activity", "Aktivität", "Erledigte Tage der letzten 12 Wochen"], ["adopt", "Übernehmen erlauben", "Andere können eine Kopie anlegen"]];
+    const paintFields = async () => {
+      fieldsBox.replaceChildren();
+      if (!habit.is_public) return;
+      const cur = await api.get(`/api/habits/${habit.id}/public`).catch(() => null);
+      if (!cur) return;
+      fieldsBox.append(h("span", { class: "label" }, "Was andere sehen"), FIELDS.map(([k, label, hint]) => {
+        const box = h("input", { type: "checkbox", role: "switch", checked: !!cur.fields[k], onchange: async () => {
+          const r = await guard(() => api.put(`/api/habits/${habit.id}/public`, { fields: { [k]: box.checked } }));
+          if (r) cur.fields = r.fields; else box.checked = !!cur.fields[k];
+        } });
+        return h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, label), h("br"), h("span", { class: "meta-label" }, hint)), box);
+      }), h("p", { class: "hint" }, "Der Titel ist immer sichtbar, solange das Habit freigegeben ist."));
+    };
     const sw = h("input", { type: "checkbox", role: "switch", checked: !!habit.is_public, onchange: async () => {
       const r = await guard(() => api.put(`/api/habits/${habit.id}/public`, { public: sw.checked }));
       if (r) habit.is_public = r.public; else sw.checked = !!habit.is_public;
+      paintFields();
     } });
-    pubBox.append(h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Im öffentlichen Profil zeigen"), h("br"), h("span", { class: "meta-label" }, "Titel, Serie und Aktivität, andere können es übernehmen")), sw));
+    pubBox.append(h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Im öffentlichen Profil zeigen"), h("br"), h("span", { class: "meta-label" }, "Du bestimmst unten, welche Angaben sichtbar sind")), sw), fieldsBox);
+    paintFields();
   }
 
   const time = h("input", { class: "input", type: "time", value: f.reminder_time || "", "aria-label": "Uhrzeit der Erinnerung" });

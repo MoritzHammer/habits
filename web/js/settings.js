@@ -231,8 +231,14 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       toggle("Öffentliches Profil", "Standardmäßig aus", ps.enabled, (v) => save({ enabled: v })));
     if (ps.enabled) {
       pubBox.append(bio,
-        toggle("Abzeichen zeigen", null, ps.badges, (v) => save({ badges: v })),
-        h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Freigeben pro Habit im Editor.`),
+        h("span", { class: "label" }, "Was auf der Seite steht"),
+        toggle("Echter Name", "Aus: nur der Benutzername", ps.show.name, (v) => save({ show: { name: v } })),
+        toggle("Kennzahlen", "Erledigt gesamt und beste Serie", ps.show.stats, (v) => save({ show: { stats: v } })),
+        toggle("Aktivitätsraster", "Alle freigegebenen Habits zusammen", ps.show.heatmap, (v) => save({ show: { heatmap: v } })),
+        toggle("Level", "Level und Erfahrungspunkte", ps.show.level, (v) => save({ show: { level: v } })),
+        toggle("Abzeichen", null, ps.badges, (v) => save({ badges: v })),
+        toggle("Übernehmen erlauben", "Aus: kein Habit lässt sich übernehmen", ps.show.adopt, (v) => save({ show: { adopt: v } })),
+        h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Welche Angaben pro Habit sichtbar sind, stellst du im Editor ein.`),
         h("div", { class: "token-box" }, url),
         h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
           h("a", { class: "btn", href: `/u/${ps.username}`, target: "_blank", rel: "noopener" }, "Ansehen"),

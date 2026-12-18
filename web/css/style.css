@@ -487,3 +487,4 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 }
 .offline-banner { background: var(--surface); border-bottom: 1px solid var(--line); font-size: .875rem; font-weight: 600; }
 .offline-banner .wrap { width: 100%; max-width: none; padding-block: .625rem; }
+.stack-sm > .label { font-size: .8125rem; font-weight: 600; margin-top: .5rem; }

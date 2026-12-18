@@ -27,6 +27,35 @@ const MAX_HITS: u32 = 240;
 const STRIP_DAYS: i64 = 84;
 const BIO_MAX: usize = 160;
 
+// Profil-Optionen (users.public_opts)
+const O_LEVEL: i64 = 1;
+const O_STATS: i64 = 2;
+const O_HEATMAP: i64 = 4;
+const O_NAME: i64 = 8;
+const O_ADOPT: i64 = 16;
+// Felder je Habit (habits.public_fields)
+const F_STREAK: i64 = 1;
+const F_STRENGTH: i64 = 2;
+const F_ACTIVITY: i64 = 4;
+const F_ADOPT: i64 = 8;
+
+const OPT_KEYS: [(&str, i64); 5] = [("level", O_LEVEL), ("stats", O_STATS), ("heatmap", O_HEATMAP), ("name", O_NAME), ("adopt", O_ADOPT)];
+const FIELD_KEYS: [(&str, i64); 4] = [("streak", F_STREAK), ("strength", F_STRENGTH), ("activity", F_ACTIVITY), ("adopt", F_ADOPT)];
+
+fn mask_json(mask: i64, keys: &[(&str, i64)]) -> Value {
+    Value::Object(keys.iter().map(|(k, bit)| (k.to_string(), json!(mask & bit != 0))).collect())
+}
+
+/// Wendet die in `patch` genannten Schalter auf die Maske an, der Rest bleibt.
+fn apply_mask(mut mask: i64, patch: &std::collections::HashMap<String, bool>, keys: &[(&str, i64)]) -> i64 {
+    for (k, bit) in keys {
+        if let Some(on) = patch.get(*k) {
+            if *on { mask |= bit } else { mask &= !bit }
+        }
+    }
+    mask
+}
+
 /// Grobe Begrenzung für den ungeschützten Endpunkt: höchstens 240 Anfragen pro Minute insgesamt.
 pub(crate) fn allow(s: &AppState) -> bool {
     let mut g = s.public_hits.lock().unwrap_or_else(|e| e.into_inner());
@@ -47,13 +76,13 @@ pub async fn profile(State(s): State<AppState>, Path(username): Path<String>) ->
         return Err(AppError::BadRequest("Zu viele Anfragen. Bitte gleich nochmal versuchen.".into()));
     }
     let not_found = || AppError::NotFound("Dieses Profil gibt es nicht oder es ist nicht öffentlich.".into());
-    let row: Option<(i64, String, Option<String>, String, i64)> = sqlx::query_as(
-        "SELECT id, username, display_name, public_bio, public_badges FROM users WHERE lower(username) = ? AND public_profile = 1",
+    let row: Option<(i64, String, Option<String>, String, i64, i64)> = sqlx::query_as(
+        "SELECT id, username, display_name, public_bio, public_badges, public_opts FROM users WHERE lower(username) = ? AND public_profile = 1",
     )
     .bind(username.trim().to_lowercase())
     .fetch_optional(&s.db)
     .await?;
-    let Some((uid, uname, dname, bio, show_badges)) = row else { return Err(not_found()) };
+    let Some((uid, uname, dname, bio, show_badges, opts)) = row else { return Err(not_found()) };
 
     let now = habits::today();
     let all = habits::list_habits(&s.db, uid, false).await?;
@@ -84,10 +113,21 @@ pub async fn profile(State(s): State<AppState>, Path(username): Path<String>) ->
                 strip.push('0');
             }
         }
-        out.push(json!({
-            "uid": h.uid, "title": h.title, "icon": h.icon, "color": h.color, "freq": h.freq,
-            "streak": cur, "best": top, "strength": (strength * 100.0).round() as i64, "strip": strip,
-        }));
+        // Je Habit nur die freigegebenen Felder, der Rest fehlt in der Antwort.
+        let f = h.public_fields;
+        let mut item = json!({ "uid": h.uid, "title": h.title, "icon": h.icon, "color": h.color, "freq": h.freq });
+        if f & F_STREAK != 0 {
+            item["streak"] = json!(cur);
+            item["best"] = json!(top);
+        }
+        if f & F_STRENGTH != 0 {
+            item["strength"] = json!((strength * 100.0).round() as i64);
+        }
+        if f & F_ACTIVITY != 0 {
+            item["strip"] = json!(strip);
+        }
+        item["adopt"] = json!(f & F_ADOPT != 0 && opts & O_ADOPT != 0);
+        out.push(item);
     }
     let badges: Vec<Value> = if show_badges != 0 {
         let keys: Vec<String> = sqlx::query_scalar("SELECT key FROM achievements WHERE user_id = ? ORDER BY unlocked_at").bind(uid).fetch_all(&s.db).await?;
@@ -99,22 +139,37 @@ pub async fn profile(State(s): State<AppState>, Path(username): Path<String>) ->
         Vec::new()
     };
     let max = per_day.values().copied().max().unwrap_or(0);
-    Ok(Json(json!({
-        "username": uname,
-        "name": dname.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| uname.clone()),
-        "bio": bio, "today": habits::fmt(now), "from": habits::fmt(from),
-        "habits": out, "badges": badges, "days": per_day, "max": max,
-        "total": total, "best_streak": best,
-    })))
+    let name = if opts & O_NAME != 0 { dname.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| uname.clone()) } else { uname.clone() };
+    let mut res = json!({
+        "username": uname, "name": name, "bio": bio, "today": habits::fmt(now), "from": habits::fmt(from),
+        "habits": out, "badges": badges,
+    });
+    if opts & O_HEATMAP != 0 {
+        res["days"] = json!(per_day);
+        res["max"] = json!(max);
+    }
+    if opts & O_STATS != 0 {
+        res["total"] = json!(total);
+        res["best_streak"] = json!(best);
+    }
+    if opts & O_LEVEL != 0 {
+        let all_done: usize = days.values().map(|s| s.len()).sum();
+        let top = all.iter().map(|h| schedule::streaks(&h.schedule(), h.start(), days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), now).1).max().unwrap_or(0) as i64;
+        let unlocked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM achievements WHERE user_id = ?").bind(uid).fetch_one(&s.db).await?;
+        let xp = all_done as i64 * 10 + top * 20 + unlocked * 50;
+        let (level, start, next) = crate::achievements::level_for(xp);
+        res["level"] = json!({ "level": level, "xp": xp, "xp_start": start, "xp_next": next });
+    }
+    Ok(Json(res))
 }
 
 pub async fn get_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
-    let (on, bio, badges): (i64, String, i64) = sqlx::query_as("SELECT public_profile, public_bio, public_badges FROM users WHERE id = ?")
+    let (on, bio, badges, opts): (i64, String, i64, i64) = sqlx::query_as("SELECT public_profile, public_bio, public_badges, public_opts FROM users WHERE id = ?")
         .bind(u.id)
         .fetch_one(&s.db)
         .await?;
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE user_id = ? AND is_public = 1 AND archived = 0").bind(u.id).fetch_one(&s.db).await?;
-    Ok(Json(json!({ "enabled": on != 0, "bio": bio, "badges": badges != 0, "username": u.username, "public_habits": n })))
+    Ok(Json(json!({ "enabled": on != 0, "bio": bio, "badges": badges != 0, "show": mask_json(opts, &OPT_KEYS), "username": u.username, "public_habits": n })))
 }
 
 #[derive(Deserialize)]
@@ -124,6 +179,9 @@ pub struct SettingsInput {
     bio: String,
     #[serde(default)]
     badges: bool,
+    /// Einzelne Schalter: level, stats, heatmap, name, adopt. Fehlende bleiben unverändert.
+    #[serde(default)]
+    show: std::collections::HashMap<String, bool>,
 }
 
 pub async fn put_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<SettingsInput>) -> AppResult<Json<Value>> {
@@ -131,10 +189,12 @@ pub async fn put_settings(State(s): State<AppState>, Extension(u): Extension<Cur
     if bio.chars().count() > BIO_MAX {
         return Err(AppError::BadRequest(format!("Die Kurzbeschreibung darf höchstens {BIO_MAX} Zeichen haben.")));
     }
-    sqlx::query("UPDATE users SET public_profile = ?, public_bio = ?, public_badges = ? WHERE id = ?")
+    let current: i64 = sqlx::query_scalar("SELECT public_opts FROM users WHERE id = ?").bind(u.id).fetch_one(&s.db).await?;
+    sqlx::query("UPDATE users SET public_profile = ?, public_bio = ?, public_badges = ?, public_opts = ? WHERE id = ?")
         .bind(i.enabled)
         .bind(bio)
         .bind(i.badges)
+        .bind(apply_mask(current, &i.show, &OPT_KEYS))
         .bind(u.id)
         .execute(&s.db)
         .await?;
@@ -143,19 +203,29 @@ pub async fn put_settings(State(s): State<AppState>, Extension(u): Extension<Cur
 
 #[derive(Deserialize)]
 pub struct PublicInput {
-    public: bool,
+    public: Option<bool>,
+    /// Felder: streak, strength, activity, adopt. Fehlende bleiben unverändert.
+    #[serde(default)]
+    fields: std::collections::HashMap<String, bool>,
+}
+
+pub async fn get_habit_public(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    let h = habits::get_habit(&s.db, u.id, id).await?;
+    Ok(Json(json!({ "public": h.is_public, "fields": mask_json(h.public_fields, &FIELD_KEYS) })))
 }
 
 pub async fn set_habit_public(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(i): Json<PublicInput>) -> AppResult<Json<Value>> {
     let h = habits::get_habit(&s.db, u.id, id).await?;
-    sqlx::query("UPDATE habits SET is_public = ? WHERE id = ?").bind(i.public).bind(h.id).execute(&s.db).await?;
-    Ok(Json(json!({ "public": i.public })))
+    let public = i.public.unwrap_or(h.is_public);
+    let fields = apply_mask(h.public_fields, &i.fields, &FIELD_KEYS);
+    sqlx::query("UPDATE habits SET is_public = ?, public_fields = ? WHERE id = ?").bind(public).bind(fields).bind(h.id).execute(&s.db).await?;
+    Ok(Json(json!({ "public": public, "fields": mask_json(fields, &FIELD_KEYS) })))
 }
 
 /// Vorlage eines freigegebenen Habits. Nur für Angemeldete, nur wenn Profil und Habit freigegeben sind.
 async fn template_of(s: &AppState, uid: &str) -> AppResult<(habits::Habit, String)> {
     let sql = format!(
-        "SELECT {} FROM habits WHERE uid = ? AND is_public = 1 AND archived = 0 AND user_id IN (SELECT id FROM users WHERE public_profile = 1)",
+        "SELECT {} FROM habits WHERE uid = ? AND is_public = 1 AND archived = 0 AND (public_fields & 8) != 0 AND user_id IN (SELECT id FROM users WHERE public_profile = 1 AND (public_opts & 16) != 0)",
         habits::HABIT_COLS
     );
     let h: Option<habits::Habit> = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(uid.trim().to_lowercase()).fetch_optional(&s.db).await?;

@@ -135,3 +135,7 @@ Unter **Mehr, Kalender, Kalender-Abos** lassen sich Kalender abonnieren, zum Bei
 - **Wirkung:** Ein Urlaubstag pausiert alle Habits (Serie und Stärke bleiben) und zeigt im Tagesplan "Urlaub". Ein Feiertag zählt als freier Tag (Zeitfenster "frei").
 - **Radicale:** **Aus Radicale wählen** listet die Kalender des Kontos, das unter Kalender (Radicale) eingetragen ist. Die Zugangsdaten gehen nur an denselben Server, nie an fremde Adressen.
 - **Abgleich:** beim Abonnieren, alle sechs Stunden im Hintergrund und über **Jetzt abgleichen**. Unterstützt werden einfache Wiederholungen (täglich, wöchentlich, monatlich, jährlich mit COUNT und UNTIL). BYDAY und Ausnahmen werden nicht ausgewertet. Höchstens 10 Abos je Person, 4 MB je Kalender.
+
+### 10.1 Was öffentlich ist, feiner einstellen
+
+Das öffentliche Profil ist weiter opt-in. Unter **Mehr, Öffentlich und Sicherheit** schaltest du einzeln: echter Name (sonst nur der Benutzername), Kennzahlen, Aktivitätsraster, Level, Abzeichen und ob sich Habits übernehmen lassen. Pro Habit stellst du im Editor ein, ob Serie, Stärke, Aktivität und Übernehmen sichtbar sind. Was ausgeschaltet ist, verlässt den Server nicht (es fehlt in der Antwort von `/api/public/u/<name>`).
