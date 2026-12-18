@@ -557,3 +557,38 @@ async fn me_reports_user_and_auth_mode() {
     assert_eq!(me["username"], "tester");
     assert_eq!(me["auth_mode"], "none");
 }
+
+#[tokio::test]
+async fn calendar_subscription_marks_holiday_and_vacation() {
+    let (app, db) = app_with_db().await;
+    call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    sqlx::query("UPDATE habits SET start_date = ?").bind(day(-10)).execute(&db).await.unwrap();
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users LIMIT 1").fetch_one(&db).await.unwrap();
+    let sub = sqlx::query("INSERT INTO calendar_subs (user_id, url) VALUES (?, 'https://x.example/a.ics')").bind(uid).execute(&db).await.unwrap().last_insert_rowid();
+    let ymd = |o: i64| (crate::habits::today() + chrono::Duration::days(o)).format("%Y%m%d").to_string();
+    let ics = format!(
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:{}\r\nSUMMARY:Feiertag Test\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:{}\r\nDTEND;VALUE=DATE:{}\r\nSUMMARY:Urlaub Meer\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        ymd(0), ymd(-5), ymd(-3));
+    let (h, v) = crate::calsub::apply_ics(&db, uid, sub, &ics).await.unwrap();
+    assert_eq!((h, v), (1, 2));
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["day_type"], "holiday");
+    let (_, t) = call(&app, Method::GET, &format!("/api/today?date={}", day(-4)), None).await;
+    assert_eq!(t["day_type"], "vacation");
+    // Urlaub aus dem Kalender pausiert die Habits an diesem Tag.
+    assert_eq!(t["items"][0]["paused"], true);
+    // Übersicht zeigt Anzahlen, keine Termine.
+    let (st, o) = call(&app, Method::GET, "/api/calendar-subs", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((o["subs"][0]["holidays"].clone(), o["subs"][0]["vacation"].clone()), (json!(1), json!(2)));
+    assert!(o["subs"][0].get("title").is_none());
+    // Eigene Suchwörter, ungültige Adresse, Abo entfernen.
+    let (st, _) = call(&app, Method::PUT, "/api/calendar-subs/words", Some(json!({"holiday_words": "freier tag", "vacation_words": ""}))).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&app, Method::POST, "/api/calendar-subs", Some(json!({"url": "ftp://x/y"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/calendar-subs/{sub}"), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calendar_days").fetch_one(&db).await.unwrap();
+    assert_eq!(n, 0);
+}

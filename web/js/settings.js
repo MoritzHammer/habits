@@ -241,6 +241,51 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   };
   paintPub();
 
+  // Kalender-Abos: nur auswerten, nicht anzeigen
+  const subBox = h("div", { class: "stack-sm" });
+  const paintSubs = async (data) => {
+    const d = data || await api.get("/api/calendar-subs").catch(() => null);
+    if (!d) { subBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
+    const add = async (urlValue, label) => {
+      const r = await guard(() => api.post("/api/calendar-subs", { url: urlValue, label }));
+      if (r) { haptics.success(); const s = r.subs[r.subs.length - 1]; toast(s?.error ? `Abo angelegt, aber: ${s.error}.` : "Kalender abonniert.", { kind: s?.error ? "error" : "ok" }); paintSubs(r); }
+    };
+    const manual = h("input", { class: "input", id: "sub-url", type: "url", placeholder: "https://… .ics oder Radicale-Kalender", autocomplete: "off", "aria-label": "Adresse des Kalenders" });
+    const found = h("div", { class: "stack-sm" });
+    const hw = h("input", { class: "input", id: "sub-hw", value: d.holiday_words, placeholder: d.default_holiday_words, "aria-label": "Suchwörter für Feiertage" });
+    const vw = h("input", { class: "input", id: "sub-vw", value: d.vacation_words, placeholder: d.default_vacation_words, "aria-label": "Suchwörter für Urlaub" });
+    subBox.replaceChildren(
+      h("p", { class: "hint" }, "Abonnierte Kalender werden nur gelesen und nicht angezeigt. Aus den Terminen erkennt die App Feiertage und Urlaubstage am Titel. Urlaub pausiert alle Habits, ein Feiertag zählt als freier Tag im Tagesplan."),
+      d.subs.length ? h("div", {}, d.subs.map((sub) => h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, sub.label || sub.url.replace(/^https?:\/\//, "")),
+        h("button", { type: "button", class: "btn btn--sm", title: "Abo entfernen", onclick: async () => {
+          if (!(await guard(async () => { await api.del(`/api/calendar-subs/${sub.id}`); return true; }))) return;
+          paintSubs();
+          toast("Abo entfernt.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/calendar-subs", { url: sub.url, label: sub.label })); paintSubs(); } });
+        } }, "Entfernen"),
+        h("span", { class: "meta-label" }, sub.error ? `Fehler: ${sub.error}` : sub.synced_at ? `${sub.holidays} ${sub.holidays === 1 ? "Feiertag" : "Feiertage"}, ${sub.vacation} ${sub.vacation === 1 ? "Urlaubstag" : "Urlaubstage"} erkannt` : "Wird abgeglichen"))))
+        : h("p", { class: "hint" }, "Noch kein Kalender abonniert."),
+      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+        h("button", { type: "button", class: "btn", onclick: async () => {
+          const list = await guard(() => api.get("/api/calendar-subs/discover"));
+          if (!list) return;
+          const fresh = list.filter((c) => !d.subs.some((x) => x.url === c.url));
+          found.replaceChildren(fresh.length ? fresh.map((c) => h("div", { class: "row row--between" }, h("span", { class: "panel-title" }, c.name),
+            h("button", { type: "button", class: "btn btn--sm", title: `${c.name} abonnieren`, onclick: () => add(c.url, c.name) }, "Abonnieren")))
+            : h("p", { class: "hint" }, "Keine weiteren Kalender auf dem Radicale-Konto gefunden."));
+        } }, "Aus Radicale wählen"),
+        d.subs.length ? h("button", { type: "button", class: "btn", onclick: async () => { const r = await guard(() => api.post("/api/calendar-subs/sync")); if (r) { toast("Kalender abgeglichen.", { kind: "ok" }); paintSubs(r); } } }, "Jetzt abgleichen") : null),
+      found,
+      h("div", { class: "field" }, h("label", { for: "sub-url" }, "Oder Adresse eintragen"), manual),
+      h("button", { type: "button", class: "btn btn--primary", onclick: () => { if (manual.value.trim()) add(manual.value.trim(), ""); else toast("Bitte eine Adresse eintragen."); } }, "Abonnieren"),
+      h("details", { class: "stack-sm" }, h("summary", { class: "panel-title" }, "Suchwörter anpassen"),
+        h("p", { class: "hint" }, "Kommagetrennt, Groß und Klein egal. Leer heißt Standardliste. Urlaub zählt nur bei Terminen über ganze Tage."),
+        h("div", { class: "field" }, h("label", { for: "sub-hw" }, "Feiertag"), hw),
+        h("div", { class: "field" }, h("label", { for: "sub-vw" }, "Urlaub"), vw),
+        h("button", { type: "button", class: "btn", onclick: async () => { const r = await guard(() => api.put("/api/calendar-subs/words", { holiday_words: hw.value, vacation_words: vw.value })); if (r) { toast("Gespeichert.", { kind: "ok" }); paintSubs(r); } } }, "Suchwörter speichern")));
+  };
+  paintSubs();
+
   const keyBox = h("div", { class: "stack-sm" });
   const paintKey = (key) => {
     clear(keyBox);
@@ -276,6 +321,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender-Abos"), subBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
@@ -328,7 +374,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung"]],
     ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagesroutine", "Pause und Urlaub"]],
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
-    ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender (Radicale)"]],
+    ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
     ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
   ];
   const wanted = params.get("s");

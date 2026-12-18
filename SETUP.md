@@ -126,3 +126,12 @@ Das Thema ist nicht das Geheimnis, die Zugriffsrechte sind es. Trotzdem ein lang
 4. In der ntfy-App: Server `https://ntfy.example.com` hinzufügen (Anmelden mit dem Benutzer aus 9.2), dann das Thema abonnieren. Auf Android die Option "Sofort zustellen" aktivieren, damit sie auch bei gesperrtem Gerät sofort ankommen.
 
 Wenn etwas nicht ankommt: `docker logs habits` zeigt "ntfy abgelehnt" mit dem Statuscode (401/403 = Token oder Rechte falsch, 404 = falsche Adresse). Wer `NTFY_URL` leer lässt, schaltet ntfy komplett ab, Web-Push läuft unabhängig davon weiter.
+
+## 10. Kalender-Abos: Feiertage und Urlaub erkennen
+
+Unter **Mehr, Kalender, Kalender-Abos** lassen sich Kalender abonnieren, zum Beispiel ein Feiertags- oder Urlaubskalender aus Radicale oder eine öffentliche `.ics`-Adresse. Die Termine werden nur gelesen und **nicht angezeigt**. Gespeichert wird je Tag nur die Art (Feiertag oder Urlaub), nie der Titel.
+
+- **Erkennung:** am Titel des Termins, ohne Groß- und Kleinschreibung. Standard für Feiertage: Feiertag, Neujahr, Karfreitag, Ostermontag, Pfingstmontag, Weihnachtsfeiertag und weitere. Für Urlaub: Urlaub, Ferien, Vacation, Out of Office, Abwesenheit, Brückentag. Eigene Suchwörter stehen unter **Suchwörter anpassen**. Urlaub zählt nur bei Terminen über ganze Tage.
+- **Wirkung:** Ein Urlaubstag pausiert alle Habits (Serie und Stärke bleiben) und zeigt im Tagesplan "Urlaub". Ein Feiertag zählt als freier Tag (Zeitfenster "frei").
+- **Radicale:** **Aus Radicale wählen** listet die Kalender des Kontos, das unter Kalender (Radicale) eingetragen ist. Die Zugangsdaten gehen nur an denselben Server, nie an fremde Adressen.
+- **Abgleich:** beim Abonnieren, alle sechs Stunden im Hintergrund und über **Jetzt abgleichen**. Unterstützt werden einfache Wiederholungen (täglich, wöchentlich, monatlich, jährlich mit COUNT und UNTIL). BYDAY und Ausnahmen werden nicht ausgewertet. Höchstens 10 Abos je Person, 4 MB je Kalender.

@@ -32,7 +32,7 @@ impl Habit {
     }
 }
 
-/// `work`, `free` (Wochenende) oder `vacation` (eine Pause für alle Habits läuft).
+/// `work`, `free` (Wochenende), `holiday` (Feiertag aus einem Kalender-Abo) oder `vacation` (Pause für alle Habits oder Urlaub im Kalender).
 pub async fn day_type(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppResult<&'static str> {
     let d = habits::fmt(date);
     let vacation: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pauses WHERE user_id = ? AND habit_id IS NULL AND start_date <= ? AND end_date >= ?")
@@ -43,6 +43,11 @@ pub async fn day_type(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppResu
         .await?;
     if vacation > 0 {
         return Ok("vacation");
+    }
+    match crate::calsub::kind_on(db, user_id, &d).await? {
+        Some("vacation") => return Ok("vacation"),
+        Some(_) => return Ok("holiday"),
+        None => {}
     }
     let workdays: i64 = sqlx::query_scalar("SELECT workdays FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
     Ok(if workdays & (1 << date.weekday().num_days_from_monday()) != 0 { "work" } else { "free" })

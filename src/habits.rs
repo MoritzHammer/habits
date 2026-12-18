@@ -375,7 +375,8 @@ pub async fn load_skips(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64,
 /// Days covered by a pause (all habits or one), expanded per habit.
 pub async fn pause_days(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, BTreeSet<NaiveDate>>> {
     let pauses: Vec<(Option<i64>, String, String)> = sqlx::query_as("SELECT habit_id, start_date, end_date FROM pauses WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
-    if pauses.is_empty() {
+    let cal = crate::calsub::vacation_days(db, user_id).await?;
+    if pauses.is_empty() && cal.is_empty() {
         return Ok(HashMap::new());
     }
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
@@ -394,6 +395,14 @@ pub async fn pause_days(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64,
             }
             d += Duration::days(1);
             n += 1;
+        }
+    }
+    // Urlaub aus Kalender-Abos pausiert alle Habits.
+    for d in cal {
+        if d <= today() + Duration::days(1) {
+            for id in &ids {
+                map.entry(*id).or_default().insert(d);
+            }
         }
     }
     Ok(map)
