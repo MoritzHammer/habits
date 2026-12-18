@@ -29,10 +29,14 @@ export async function renderSettings(root) {
   const url = h("input", { class: "input", id: "cal-url", value: st.caldav_url, placeholder: st.caldav_default_url || "https://radicale.example.com/benutzer/habits/", autocomplete: "off" });
   const user = h("input", { class: "input", id: "cal-user", value: st.caldav_user, autocomplete: "username" });
   const pass = h("input", { class: "input", id: "cal-pass", type: "password", placeholder: st.has_password ? "Gespeichert, leer lassen zum Behalten" : "", autocomplete: "current-password" });
+  const defTime = h("input", { class: "input", id: "def-time", type: "time", value: st.default_reminder_time || "" });
+  const defLead = h("select", { class: "input", id: "def-lead", "aria-label": "Standard-Vorlaufzeit" },
+    ...[[0, "Zur Uhrzeit"], [5, "5 Minuten vorher"], [10, "10 Minuten vorher"], [15, "15 Minuten vorher"], [30, "30 Minuten vorher"], [60, "1 Stunde vorher"]]
+      .map(([v, l]) => h("option", { value: String(v), selected: v === st.default_reminder_lead }, l)));
   const status = h("p", { class: "hint", role: "status" }, st.caldav_configured ? "Kalender ist eingerichtet." : "Noch kein Kalender eingetragen.");
 
   const saveCal = async () => {
-    const body = { caldav_url: url.value, caldav_user: user.value };
+    const body = { caldav_url: url.value, caldav_user: user.value, default_reminder_time: defTime.value || null, default_reminder_lead: Number(defLead.value) };
     if (pass.value) body.password = pass.value;
     const res = await guard(() => api.put("/api/settings", body));
     if (res) { pass.value = ""; status.textContent = res.caldav_configured ? "Gespeichert. Erinnerungen werden geschrieben." : "Gespeichert."; haptics.success(); }
@@ -67,6 +71,9 @@ export async function renderSettings(root) {
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
+      h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
+        h("p", { class: "hint" }, "Wird beim Anlegen vorausgefüllt. Leer lassen, wenn neue Habits keine Erinnerung bekommen sollen.")),
+      h("div", { class: "field" }, h("label", { for: "def-lead" }, "Standard-Vorlaufzeit"), defLead),
       h("div", { class: "field" }, h("label", { for: "cal-url" }, "Kalender-URL"), url),
       h("div", { class: "field" }, h("label", { for: "cal-user" }, "Benutzer"), user),
       h("div", { class: "field" }, h("label", { for: "cal-pass" }, "Passwort"), pass),

@@ -152,3 +152,27 @@ async fn counting_skip_and_notes() {
     assert_eq!(t["items"][1]["done"], true);
     assert!(t["items"][1]["strength"].as_f64().unwrap() > 0.0);
 }
+
+#[tokio::test]
+async fn reminder_options() {
+    let app = app().await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "reminder_time": "07:30", "reminder_extra": "20:00, 12:00,07:30,20:00", "reminder_lead": 10}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(h["reminder_extra"], "12:00,20:00");
+    assert_eq!(h["reminder_lead"], 10);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_time": "07:30", "reminder_extra": "1:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_time": "07:30", "reminder_extra": "08:00,09:00,10:00,11:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_lead": 500}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Ohne Hauptzeit keine Zusatzzeiten
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "y", "reminder_extra": "08:00"}))).await;
+    assert_eq!(h["reminder_extra"], "");
+
+    let (st, s) = call(&app, Method::PUT, "/api/settings", Some(json!({"caldav_url": "", "caldav_user": "", "default_reminder_time": "08:15", "default_reminder_lead": 5}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(s["default_reminder_time"], "08:15");
+    let (st, _) = call(&app, Method::PUT, "/api/settings", Some(json!({"caldav_url": "", "caldav_user": "", "default_reminder_time": "99:99"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}

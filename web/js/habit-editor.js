@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, COLORS, colorVar, DAY_LABELS } from "./util.js";
+import { h, icon as svgIcon, COLORS, colorVar, DAY_LABELS } from "./util.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 import { haptics } from "./haptics.js";
 
@@ -37,10 +37,10 @@ export function colorPicker(value, onChange) {
 
 /** Neues Habit (habit = null) oder bestehendes bearbeiten. */
 export async function openEditor(habit, { onSaved } = {}) {
-  const [cats, goals] = await Promise.all([api.get("/api/categories"), api.get("/api/goals")]);
+  const [cats, goals, st] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings")]);
   const f = habit
     ? { ...habit }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "" };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0 };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -76,8 +76,24 @@ export async function openEditor(habit, { onSaved } = {}) {
   goalSel.addEventListener("change", () => { goalNew.hidden = goalSel.value !== NEW; if (!goalNew.hidden) goalNew.focus(); });
 
   const time = h("input", { class: "input", type: "time", value: f.reminder_time || "", "aria-label": "Uhrzeit der Erinnerung" });
+  let extras = (f.reminder_extra || "").split(",").filter(Boolean);
+  const extraBox = h("div", { class: "stack-sm" });
+  const paintExtras = () => {
+    extraBox.replaceChildren();
+    extras.forEach((t, i) => extraBox.append(h("div", { class: "row" },
+      h("input", { class: "input", type: "time", value: t, "aria-label": `Zusätzliche Zeit ${i + 1}`, oninput: (e) => { extras[i] = e.target.value; } }),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Zeit entfernen", onclick: () => { extras.splice(i, 1); paintExtras(); } }, svgIcon("close")))));
+    if (extras.length < 3) extraBox.append(h("button", { type: "button", class: "btn btn--sm", onclick: () => { extras.push("12:00"); paintExtras(); } }, "Weitere Zeit hinzufügen"));
+  };
+  paintExtras();
+  const lead = h("select", { class: "input", "aria-label": "Vorlaufzeit", onchange: () => { f.reminder_lead = Number(lead.value); } },
+    ...[[0, "Zur Uhrzeit"], [5, "5 Minuten vorher"], [10, "10 Minuten vorher"], [15, "15 Minuten vorher"], [30, "30 Minuten vorher"], [60, "1 Stunde vorher"]]
+      .map(([v, l]) => h("option", { value: String(v), selected: v === f.reminder_lead }, l)));
+  const remMore = h("div", { class: "stack-sm", hidden: !f.reminder_time },
+    h("div", { class: "field" }, h("label", {}, "Wann genau erinnern?"), lead),
+    h("div", { class: "field" }, h("span", { class: "label" }, "Weitere Zeiten am Tag"), extraBox));
   const remDays = h("div", { class: "field", hidden: !f.reminder_time }, h("span", { class: "label" }, "Erinnern an"), dayPicker(f.reminder_days, (m) => { f.reminder_days = m; }));
-  time.addEventListener("input", () => { remDays.hidden = !time.value; });
+  time.addEventListener("input", () => { remDays.hidden = !time.value; remMore.hidden = !time.value; });
 
   const body = [
     h("div", { class: "field" }, h("label", { for: "f-title" }, "Name"), title),
@@ -91,6 +107,7 @@ export async function openEditor(habit, { onSaved } = {}) {
     h("div", { class: "field" }, h("label", {}, "Größeres Ziel"), goalSel, goalNew),
     h("div", { class: "field" }, h("label", {}, "Erinnerung im Radicale-Kalender"), time,
       h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
+    remMore,
     remDays,
   ];
   paintDetail();
@@ -102,7 +119,7 @@ export async function openEditor(habit, { onSaved } = {}) {
       let goal_id = goalSel.value === NEW ? null : goalSel.value ? Number(goalSel.value) : null;
       if (catSel.value === NEW && catNew.value.trim()) category_id = (await api.post("/api/categories", { name: catNew.value, color: f.color })).id;
       if (goalSel.value === NEW && goalNew.value.trim()) goal_id = (await api.post("/api/goals", { title: goalNew.value, color: f.color })).id;
-      const payload = { ...f, title: title.value, icon: icon.value, category_id, goal_id, reminder_time: time.value || null };
+      const payload = { ...f, title: title.value, icon: icon.value, category_id, goal_id, reminder_time: time.value || null, reminder_extra: extras.filter(Boolean).join(",") };
       if (habit) await api.put(`/api/habits/${habit.id}`, payload);
       else await api.post("/api/habits", payload);
       return true;
