@@ -117,7 +117,7 @@ fn parse(endpoint: &str, p256dh: &str, auth: &str) -> anyhow::Result<WebPushBuil
 }
 
 /// Sends one message to every device of the user. Returns the number of devices reached.
-async fn send_to_user(s: &AppState, user_id: i64, payload: &Value) -> usize {
+pub(crate) async fn send_to_user(s: &AppState, user_id: i64, payload: &Value) -> usize {
     let Ok(subs) = sqlx::query_as::<_, (i64, String, String, String)>("SELECT id, endpoint, p256dh, auth FROM push_subs WHERE user_id = ?").bind(user_id).fetch_all(&s.db).await else { return 0 };
     let Ok(pair) = key_pair(s) else { return 0 };
     let body = payload.to_string();

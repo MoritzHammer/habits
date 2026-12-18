@@ -471,3 +471,47 @@ async fn templates_only_for_shared_habits_and_copy_without_reminders() {
     assert!(c["reminder_time"].is_null());
     assert_ne!(c["id"], a["id"]);
 }
+
+#[tokio::test]
+async fn group_cheers_and_group_streak() {
+    let (app, db) = app_with_db().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "color": "red"}))).await;
+    let id = a["id"].as_i64().unwrap();
+    let (_, s) = call(&app, Method::POST, &format!("/api/habits/{id}/share"), None).await;
+    let code = s["code"].as_str().unwrap().to_string();
+    let anna: i64 = sqlx::query_scalar("INSERT INTO users (username, display_name) VALUES ('anna', 'Anna') RETURNING id").fetch_one(&db).await.unwrap();
+    let hid: i64 = sqlx::query_scalar("INSERT INTO habits (user_id, uid, title, start_date, share_code) VALUES (?, 'u2', 'Laufen', ?, ?) RETURNING id")
+        .bind(anna).bind(day(-5)).bind(&code).fetch_one(&db).await.unwrap();
+    // Anna war gestern und vorgestern dran, ich auch: Gruppenserie 2, heute noch offen.
+    for off in [-1, -2] {
+        sqlx::query("INSERT INTO checks (habit_id, day) VALUES (?, ?)").bind(hid).bind(day(off)).execute(&db).await.unwrap();
+        call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true, "date": day(off)}))).await;
+    }
+    let (_, g) = call(&app, Method::GET, &format!("/api/habits/{id}/group"), None).await;
+    assert_eq!((g["streak"].clone(), g["members"].clone(), g["all_today"].clone()), (json!(2), json!(2), json!(false)));
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true}))).await;
+    let (_, g) = call(&app, Method::GET, &format!("/api/habits/{id}/group"), None).await;
+    assert_eq!(g["streak"], 2, "Anna fehlt heute");
+    sqlx::query("INSERT INTO checks (habit_id, day) VALUES (?, ?)").bind(hid).bind(day(0)).execute(&db).await.unwrap();
+    let (_, g) = call(&app, Method::GET, &format!("/api/habits/{id}/group"), None).await;
+    assert_eq!((g["streak"].clone(), g["all_today"].clone()), (json!(3), json!(true)));
+
+    // Anfeuern: nur Mitglieder, nicht sich selbst, einmal pro Tag, nur bekannte Arten.
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/cheer"), Some(json!({"to": "anna", "kind": "bogus"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/cheer"), Some(json!({"to": "tester", "kind": "fire"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/cheer"), Some(json!({"to": "fremd", "kind": "fire"}))).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/cheer"), Some(json!({"to": "anna", "kind": "fire"}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/cheer"), Some(json!({"to": "anna", "kind": "clap"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, m) = call(&app, Method::GET, &format!("/api/habits/{id}/members"), None).await;
+    assert_eq!(m.as_array().unwrap().iter().find(|x| x["username"] == "anna").unwrap()["cheered"], true);
+    // Meine eigene Liste bleibt leer, die von Anna hat einen Eintrag.
+    let (_, mine) = call(&app, Method::GET, "/api/cheers", None).await;
+    assert!(mine.as_array().unwrap().is_empty());
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cheers WHERE to_user = ? AND seen = 0").bind(anna).fetch_one(&db).await.unwrap();
+    assert_eq!(n, 1);
+}

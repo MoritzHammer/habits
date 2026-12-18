@@ -333,3 +333,11 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .pub-strip i.on { background: var(--c); }
 .pub-strip i.skip { background: var(--line-strong); }
 .pill { padding: .125rem .5rem; border: 1px solid var(--line-strong); border-radius: 999px; font: 600 .75rem var(--font-sans); white-space: nowrap; }
+
+/* Gruppen */
+.group-streak { display: flex; align-items: baseline; gap: .75rem; padding: .75rem; border: 1px solid var(--line-strong); border-left: 6px solid var(--yellow); }
+.group-streak .num { font-size: 2.25rem; line-height: 1; }
+.member { padding-block: .5rem; border-bottom: 1px solid var(--line); }
+.cheer-row { display: flex; gap: .5rem; }
+.cheer-btn { min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--paper); font-size: 1.25rem; cursor: pointer; }
+.cheer-btn:disabled { opacity: .4; cursor: default; }
