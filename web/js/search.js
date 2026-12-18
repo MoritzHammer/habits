@@ -8,7 +8,8 @@ const LIMIT = 8;
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 const PAGES = [
-  { label: "Heute", hash: "#/", kw: "tag erledigt abhaken plan" },
+  { label: "Übersicht", hash: "#/", kw: "heute tag erledigt abhaken plan" },
+  { label: "Timer", hash: "#/timer", kw: "stoppuhr zeit messen minuten start stopp" },
   { label: "Habits", hash: "#/habits", kw: "gewohnheiten liste rhythmus ziele kategorien" },
   { label: "Gruppen", hash: "#/groups", kw: "gemeinsam freunde anfeuern" },
   { label: "Statistik", hash: "#/stats", kw: "auswertung heatmap serie rückblick" },

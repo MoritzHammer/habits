@@ -68,6 +68,20 @@ export async function checkCheers() {
 
 const REVIEW_KEY = "habits.review";
 
+/** Zusammenhänge: Habits mit dem größten Unterschied bei Stimmung oder Energie (mindestens je drei Tage mit und ohne). */
+function insightsCard(m) {
+  const f = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
+  const top = (m?.habits || []).map((x) => ({ ...x, diff: x.with - x.without })).filter((x) => Math.abs(x.diff) >= 0.2)
+    .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 3);
+  if (!top.length) return null;
+  return h("div", { class: "panel today-insights stack-sm" },
+    h("h3", { class: "shelf-title" }, "Zusammenhänge"),
+    ...top.map((x) => h("div", { class: "stat-row" },
+      h("span", { class: "panel-title" }, `${x.icon ? `${x.icon} ` : ""}${x.title}`),
+      h("span", { class: "meta-label" }, `${x.metric === "mood" ? "Stimmung" : "Energie"} Ø ${f(x.with)} mit, ${f(x.without)} ohne (${x.diff >= 0 ? "+" : ""}${f(x.diff)})`))),
+    h("a", { class: "btn btn--outline btn--sm", href: "#/stats" }, "Mehr in der Statistik"));
+}
+
 export async function renderToday(root, params) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get("d") || "") ? params.get("d") : todayStr();
   const isToday = date === todayStr();
@@ -76,12 +90,14 @@ export async function renderToday(root, params) {
   let review = null;
   let periods = [];
   let bigGoals = [];
+  let links = null;
   try {
-    [view, cats, review, periods, bigGoals] = await Promise.all([
+    [view, cats, review, periods, bigGoals, links] = await Promise.all([
       api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => []),
       isToday ? api.get("/api/review").catch(() => null) : null,
       isToday ? api.get("/api/period-goals").catch(() => []) : [],
       isToday ? api.get("/api/goals").catch(() => []) : [],
+      isToday ? api.get("/api/mood/stats").catch(() => null) : null,
     ]);
     bigGoals = bigGoals.filter((g) => !g.archived && g.progress != null);
   } catch (e) {
@@ -175,7 +191,7 @@ export async function renderToday(root, params) {
       paintList();
     } }, label)));
 
-  const head = pageHead(view.day_type?.name || "", isToday ? "Heute" : "Tag",
+  const head = pageHead(view.day_type?.name || "", isToday ? "Übersicht" : "Tag",
     h("div", { class: "daynav" },
       h("button", { type: "button", class: "icon-btn", title: "Vorheriger Tag", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
       h("span", { class: "hint" }, longDate(date)),
@@ -198,6 +214,7 @@ export async function renderToday(root, params) {
       view.items.length ? h("div", { class: "panel today-summary" }, ringHost, bar) : null,
       reviewCard,
       view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null,
+      insightsCard(links),
       periods.length || bigGoals.length ? h("div", { class: "panel today-goals" },
         h("h3", { class: "shelf-title" }, "Ziele"),
         periods.map((p) => periodRow(p)),

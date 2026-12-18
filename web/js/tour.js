@@ -13,7 +13,7 @@ const GAP = 14;
 // Datenliste der Tour. `sel` darf mehrere Selektoren mit Komma enthalten (erster sichtbarer gewinnt).
 export const TOUR_STEPS = [
   { route: "#/", sel: "#sidebar", title: "Seitenleiste", text: "Hier liegen Aktionen, Darstellung (Modus und Breite) und dein Konto. In Mehr, Darstellung wählst du auch Hintergrund und ob sie links oder rechts steht.", desktopOnly: true },
-  { route: "#/", sel: ".nav", title: "Untere Leiste", text: "Vier Ziele plus Mehr: Heute, Habits, Gruppen und Statistik. Unter Mehr liegen Einstellungen, Kalender, Daten und dein öffentliches Profil.", mobileOnly: true },
+  { route: "#/", sel: ".nav", title: "Untere Leiste", text: "Fünf Ziele: Übersicht, Habits, Gruppen, Timer und Statistik. Einstellungen, Kalender, Daten und dein öffentliches Profil erreichst du über den Knopf oben.", mobileOnly: true },
   { route: "#/", sel: ".today-summary", title: "Tagesring", text: "Der Ring zeigt, wie viele Habits heute erledigt sind. Mit \"Alle erledigt\" hakst du den Rest auf einmal ab." },
   { route: "#/", sel: ".habit-list > *", title: "Abhaken", text: "Ein Tipp auf das Feld hakt ein Habit ab. Mit der rechten Maustaste öffnest du das Menü für Notiz, Wert, Überspringen und Minimalversion.", mobileText: "Ein Tipp auf das Feld hakt ein Habit ab. Lang drücken öffnet das Menü für Notiz, Wert, Überspringen und Minimalversion." },
   { route: "#/", sel: ".today-mood", title: "Stimmung und Energie", text: "Trage ein, wie der Tag war. In der Statistik siehst du, welche Habits mit guten Tagen zusammenhängen." },
@@ -23,7 +23,7 @@ export const TOUR_STEPS = [
   { route: "#/groups", sel: ".page-head", title: "Gruppen", text: "Starte ein Habit gemeinsam mit anderen. Die Gruppe hat eine gemeinsame Serie, und ihr könnt euch anfeuern." },
   { route: "#/stats", sel: ".dash", title: "Statistik", text: "Aktivitätsraster, Serien, Stärke und Rückblicke pro Woche, Monat und Jahr. Die Filter oben begrenzen auf ein Habit, eine Kategorie oder ein Ziel." },
   { route: "#/mehr?s=darstellung", sel: "#bg-int", title: "Hintergrund", text: "Verläufe, Muster und Szenen aus der Bibliothek, mit Stärke und Mustergröße. Gilt nur auf diesem Gerät." },
-  { route: "#/mehr?s=privat", sel: ".settings-page", title: "Öffentlich und Sicherheit", text: "Die öffentliche Seite ist aus, bis du sie aktivierst, und zeigt nur, was du freigibst. Hier stellst du auch die Sperre per Fingerabdruck oder Face ID ein." },
+  { route: "#/mehr?s=privat", sel: ".settings-page", title: "Öffentlich", text: "Die öffentliche Seite ist aus, bis du sie aktivierst, und zeigt nur, was du freigibst. Hier stellst du auch die Sperre per Fingerabdruck oder Face ID ein." },
   { route: "#/mehr?s=hilfe", sel: "#sec-einrichtung", title: "Hilfe", text: "Die Einrichtung und diese Tour startest du jederzeit wieder." },
 ];
 

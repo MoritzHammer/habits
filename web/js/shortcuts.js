@@ -25,17 +25,18 @@ function toggleTheme() {
 }
 
 export const SHORTCUTS = [
-  { keys: "g t", desc: "Heute", sel: '.nav [data-tab="today"]', run: () => go("#/") },
+  { keys: "g t", desc: "Übersicht", sel: '.nav [data-tab="today"]', run: () => go("#/") },
   { keys: "g h", desc: "Habits", sel: '.nav [data-tab="habits"]', run: () => go("#/habits") },
   { keys: "g g", desc: "Gruppen", sel: '.nav [data-tab="groups"]', run: () => go("#/groups") },
+  { keys: "g z", desc: "Timer", sel: '.nav [data-tab="timer"]', run: () => go("#/timer") },
   { keys: "g s", desc: "Statistik", sel: '.nav [data-tab="stats"]', run: () => go("#/stats") },
   { keys: "g e", desc: "Einstellungen", sel: '.settings-link', run: () => go("#/mehr") },
   { keys: "/", desc: "Suche (auch Strg+K)", sel: "#gs-input", run: null },
   { keys: "n", desc: "Neues Habit", sel: ".add-btn", run: () => go("#/habits?neu=1") },
   { keys: "m", desc: "Seitenleiste ein- oder ausblenden", sel: "#sidebar-toggle", run: () => clickVisible(["#sidebar-toggle"]) },
   { keys: "d", desc: "Tag oder Nacht", sel: null, run: toggleTheme },
-  { keys: "ArrowLeft", label: "←", desc: "Vorheriger Tag (Heute)", sel: null, run: () => clickVisible(['[aria-label="Vorheriger Tag"]']) },
-  { keys: "ArrowRight", label: "→", desc: "Nächster Tag (Heute)", sel: null, run: () => clickVisible(['[aria-label="Nächster Tag"]']) },
+  { keys: "ArrowLeft", label: "←", desc: "Vorheriger Tag (Übersicht)", sel: null, run: () => clickVisible(['[aria-label="Vorheriger Tag"]']) },
+  { keys: "ArrowRight", label: "→", desc: "Nächster Tag (Übersicht)", sel: null, run: () => clickVisible(['[aria-label="Nächster Tag"]']) },
   { keys: "?", desc: "Diese Übersicht", sel: null, run: () => openShortcutsDialog() },
 ];
 

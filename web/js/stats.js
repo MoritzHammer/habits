@@ -107,7 +107,7 @@ function levelSection(a) {
 
 function moodSection(m) {
   if (!m) return null;
-  if (!m.tracked) return h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Stimmung"), h("p", { class: "hint" }, "Trag unter Heute Stimmung und Energie ein. Hier siehst du dann, welche Habits zu besseren Tagen passen."));
+  if (!m.tracked) return h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Stimmung"), h("p", { class: "hint" }, "Trag in der Übersicht Stimmung und Energie ein. Hier siehst du dann, welche Habits zu besseren Tagen passen."));
   const f = (v) => (v == null ? "" : String(Math.round(v * 10) / 10).replace(".", ","));
   const bars = h("div", { class: "bars", "aria-hidden": "true" }, m.series.slice(-30).map((d) =>
     h("div", { class: "col" }, h("i", { style: { height: `${Math.max(3, ((d.mood || 0) / 5) * 100)}%` }, title: `${d.day}: ${d.mood ?? "-"}` }))));

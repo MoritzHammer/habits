@@ -210,7 +210,7 @@ export async function openEditor(habit, { onSaved } = {}) {
       seg([["daily", "Täglich"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => { f.freq = v; paintDetail(); }), detail),
     h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),
     h("div", { class: "field" }, h("label", {}, "Kommt nach (Kette)"), chainSel,
-      h("p", { class: "hint" }, "In der Heute-Ansicht steht das Habit direkt unter dem davor, nach dem Abhaken kommt ein Hinweis auf den nächsten Schritt.")),
+      h("p", { class: "hint" }, "In der Übersicht steht das Habit direkt unter dem davor, nach dem Abhaken kommt ein Hinweis auf den nächsten Schritt.")),
     h("div", { class: "field" }, h("label", {}, "Größeres Ziel"), goalSel, goalNew),
     h("div", { class: "field" }, h("label", {}, "Erinnerung im Radicale-Kalender"), time,
       h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
