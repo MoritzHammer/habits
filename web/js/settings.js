@@ -40,9 +40,15 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ...[[0, "Zur Uhrzeit"], [5, "5 Minuten vorher"], [10, "10 Minuten vorher"], [15, "15 Minuten vorher"], [30, "30 Minuten vorher"], [60, "1 Stunde vorher"]]
       .map(([v, l]) => h("option", { value: String(v), selected: v === st.default_reminder_lead }, l)));
   const status = h("p", { class: "hint", role: "status" }, st.caldav_configured ? "Kalender ist eingerichtet." : "Noch kein Kalender eingetragen.");
+  const cal = { mode: st.caldav_mode || "event", color: st.caldav_color || "#144DB3" };
+  const COLLECTION_COLORS = ["#144DB3", "#C42222", "#F2B705", "#196A3B", "#111111", "#D4570C", "#6B3FA0", "#0E7C86", "#C2337A", "#7A4B2A"];
+  const swatchBox = h("div", { class: "swatches", role: "group", "aria-label": "Farbe der Sammlung" });
+  const paintSwatches = () => swatchBox.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === cal.color)));
+  COLLECTION_COLORS.forEach((c) => swatchBox.append(h("button", { type: "button", class: "swatch", dataset: { v: c }, "aria-label": `Farbe ${c}`, style: { "--sw": c }, onclick: () => { cal.color = c; paintSwatches(); } })));
+  paintSwatches();
 
   const saveCal = async () => {
-    const body = { caldav_url: url.value, caldav_user: user.value, default_reminder_time: defTime.value || null, default_reminder_lead: Number(defLead.value) };
+    const body = { caldav_url: url.value, caldav_user: user.value, default_reminder_time: defTime.value || null, default_reminder_lead: Number(defLead.value), caldav_mode: cal.mode, caldav_color: cal.color };
     if (pass.value) body.password = pass.value;
     const res = await guard(() => api.put("/api/settings", body));
     if (res) { pass.value = ""; status.textContent = res.caldav_configured ? "Gespeichert. Erinnerungen werden geschrieben." : "Gespeichert."; haptics.success(); }
@@ -382,7 +388,11 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
         h("p", { class: "hint" }, "Wird beim Anlegen vorausgefüllt. Leer lassen, wenn neue Habits keine Erinnerung bekommen sollen.")),
       h("div", { class: "field" }, h("label", { for: "def-lead" }, "Standard-Vorlaufzeit"), defLead),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Darstellung in Radicale"),
+        seg([["event", "Termine"], ["todo", "Erinnerungen"]], cal.mode, (v) => { cal.mode = v; }),
+        h("p", { class: "hint" }, "Termine: ein kurzer Eintrag (5 Minuten, zeigt dich als frei) pro Habit im Kalender. Erinnerungen: das Habit erscheint in Apple Erinnerungen mit Fälligkeit und Alarm. Hakst du es dort ab, wird es hier für heute abgehakt (alle fünf Minuten abgeglichen). Für Erinnerungen brauchst du eine eigene Sammlung, siehe unten.")),
       h("div", { class: "field" }, h("label", { for: "cal-url" }, "Kalender-URL"), url),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Farbe der eigenen Sammlung"), swatchBox),
       h("div", { class: "field" }, h("label", { for: "cal-user" }, "Benutzer"), user),
       h("div", { class: "field" }, h("label", { for: "cal-pass" }, "Passwort"), pass),
       status,
@@ -393,6 +403,11 @@ export async function renderSettings(root, params = new URLSearchParams()) {
           try { await api.post("/api/settings/caldav-test"); status.textContent = "Verbindung steht."; toast("Radicale erreichbar"); }
           catch (e) { status.textContent = e.message; haptics.warn(); }
         } }, "Verbindung testen"),
+        h("button", { type: "button", class: "btn", onclick: () => confirmSheet("Eigene Sammlung „Habits“ anlegen?", "Neben dem eingetragenen Kalender entsteht eine neue Sammlung in der gewählten Farbe. Die Adresse wird darauf umgestellt, bisherige Habit-Einträge werden im alten Kalender entfernt und neu geschrieben.", "Anlegen", async () => {
+          await saveCal();
+          const r = await guard(() => api.post("/api/settings/caldav-collection", { mode: cal.mode, color: cal.color }));
+          if (r) { url.value = r.caldav_url; status.textContent = "Sammlung „Habits“ angelegt, Erinnerungen geschrieben."; toast("Sammlung angelegt", { kind: "ok" }); haptics.success(); }
+        }) }, "Eigene Sammlung anlegen"),
         h("button", { type: "button", class: "btn", onclick: async () => {
           const list = await guard(() => api.post("/api/sync"));
           if (!list) return;

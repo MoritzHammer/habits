@@ -88,6 +88,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/widget-data", get(widget_data))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/settings/caldav-test", post(caldav_test))
+        .route("/api/settings/caldav-collection", post(caldav_collection))
         .route("/api/settings/widget-key", post(rotate_widget_key))
         .route("/api/sync", post(sync_all))
         .route_layer(middleware::from_fn_with_state(state, require_user));
@@ -190,7 +191,7 @@ async fn delete_habit(State(s): State<AppState>, Extension(u): Extension<Current
     let h = habits::get_habit(&s.db, u.id, id).await?;
     sqlx::query("DELETE FROM habits WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
     // Remove the calendar event of the deleted habit in the background.
-    let reminder = ReminderHabit { uid: h.uid, title: h.title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true };
+    let reminder = ReminderHabit { uid: h.uid, title: h.title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
     let (state, user) = (s.clone(), u.clone());
     tokio::spawn(async move {
         if let Ok(Some(t)) = target_for(&state, &user).await {
@@ -431,10 +432,12 @@ struct UserRow {
     widget_key: Option<String>,
     default_reminder_time: Option<String>,
     default_reminder_lead: i64,
+    caldav_mode: String,
+    caldav_color: String,
 }
 
 async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
-    Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key, default_reminder_time, default_reminder_lead FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
+    Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key, default_reminder_time, default_reminder_lead, caldav_mode, caldav_color FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
 }
 
 async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
@@ -455,6 +458,8 @@ async fn get_settings(State(s): State<AppState>, Extension(u): Extension<Current
         "widget_key": r.widget_key,
         "default_reminder_time": r.default_reminder_time,
         "default_reminder_lead": r.default_reminder_lead,
+        "caldav_mode": r.caldav_mode,
+        "caldav_color": r.caldav_color,
     })))
 }
 
@@ -469,6 +474,15 @@ struct SettingsInput {
     default_reminder_time: Option<String>,
     #[serde(default)]
     default_reminder_lead: i64,
+    /// "event" (Termine) oder "todo" (Erinnerungen). Fehlt das Feld, bleibt es unverändert.
+    #[serde(default)]
+    caldav_mode: Option<String>,
+    #[serde(default)]
+    caldav_color: Option<String>,
+}
+
+fn valid_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
 }
 
 async fn put_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<SettingsInput>) -> AppResult<Json<Value>> {
@@ -485,6 +499,18 @@ async fn put_settings(State(s): State<AppState>, Extension(u): Extension<Current
     }
     if !(0..=180).contains(&i.default_reminder_lead) {
         return Err(AppError::BadRequest("Die Vorlaufzeit liegt zwischen 0 und 180 Minuten.".into()));
+    }
+    if let Some(m) = i.caldav_mode.as_deref() {
+        if m != "event" && m != "todo" {
+            return Err(AppError::BadRequest("Darstellung: event oder todo erwartet.".into()));
+        }
+        sqlx::query("UPDATE users SET caldav_mode = ? WHERE id = ?").bind(m).bind(u.id).execute(&s.db).await?;
+    }
+    if let Some(c) = i.caldav_color.as_deref() {
+        if !valid_color(c) {
+            return Err(AppError::BadRequest("Farbe als #RRGGBB erwartet.".into()));
+        }
+        sqlx::query("UPDATE users SET caldav_color = ? WHERE id = ?").bind(c).bind(u.id).execute(&s.db).await?;
     }
     sqlx::query("UPDATE users SET default_reminder_time = ?, default_reminder_lead = ? WHERE id = ?")
         .bind(dtime)
@@ -514,6 +540,42 @@ async fn caldav_test(State(s): State<AppState>, Extension(u): Extension<CurrentU
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct CollectionInput {
+    /// "event" oder "todo": bestimmt Name der Adresse und Art der Sammlung.
+    mode: String,
+    color: String,
+}
+
+/// Legt eine eigene Sammlung "Habits" neben der bisherigen an, stellt die Verbindung darauf um,
+/// räumt die alten Einträge ab und schreibt alle Erinnerungen neu.
+async fn caldav_collection(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<CollectionInput>) -> AppResult<Json<Value>> {
+    if i.mode != "event" && i.mode != "todo" {
+        return Err(AppError::BadRequest("Darstellung: event oder todo erwartet.".into()));
+    }
+    if !valid_color(&i.color) {
+        return Err(AppError::BadRequest("Farbe als #RRGGBB erwartet.".into()));
+    }
+    let Some(old) = target_for(&s, &u).await? else {
+        return Err(AppError::BadRequest("Erst die Adresse eines vorhandenen Kalenders eintragen, die neue Sammlung entsteht daneben.".into()));
+    };
+    let todo = i.mode == "todo";
+    let slug = if todo { "habits-erinnerungen" } else { "habits-termine" };
+    let url = caldav::create_collection(&s, &old, slug, "Habits", &i.color, todo).await.map_err(|e| AppError::BadRequest(format!("{e:#}")))?;
+    // Alte Einträge in der bisherigen Sammlung entfernen, bevor wir umziehen.
+    if old.url != url {
+        let uids: Vec<(String,)> = sqlx::query_as("SELECT uid FROM habits WHERE user_id = ? AND reminder_time IS NOT NULL").bind(u.id).fetch_all(&s.db).await?;
+        for (uid,) in uids {
+            let gone = ReminderHabit { uid, title: String::new(), reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
+            let _ = caldav::sync_habit(&s, &old, &gone, habits::today()).await;
+        }
+    }
+    sqlx::query("UPDATE users SET caldav_url = ?, caldav_mode = ?, caldav_color = ? WHERE id = ?").bind(&url).bind(&i.mode).bind(&i.color).bind(u.id).execute(&s.db).await?;
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?;
+    sync_habits(&s, &u, &ids).await;
+    get_settings(State(s), Extension(u)).await
+}
+
 async fn rotate_widget_key(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
     let key = widget::new_key()?;
     sqlx::query("UPDATE users SET widget_key = ? WHERE id = ?").bind(&key).bind(u.id).execute(&s.db).await?;
@@ -540,6 +602,7 @@ async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
             return;
         }
     };
+    let todo = sqlx::query_scalar::<_, String>("SELECT caldav_mode FROM users WHERE id = ?").bind(u.id).fetch_one(&s.db).await.map(|m| m == "todo").unwrap_or(false);
     for id in ids {
         let Ok(h) = habits::get_habit(&s.db, u.id, *id).await else { continue };
         let (status, error) = match (&target, h.reminder_time.is_some() || h.archived) {
@@ -557,6 +620,8 @@ async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
                     extra_times: h.reminder_extra.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
                     lead_minutes: h.reminder_lead,
                     archived: h.archived,
+                    icon: h.icon.clone(),
+                    todo,
                 };
                 match caldav::sync_habit(s, t, &rh, habits::today()).await {
                     Ok(()) if h.reminder_time.is_none() || h.archived => ("off", None),

@@ -12,6 +12,7 @@ export async function resetData(request) {
   for (const p of await (await request.get('/api/pauses')).json()) await ok(request.delete(`/api/pauses/${p.id}`));
   for (const s of (await (await request.get('/api/calendar-subs')).json()).subs) await ok(request.delete(`/api/calendar-subs/${s.id}`));
   await ok(request.delete('/api/library'));
+  await ok(request.put('/api/settings', { data: { caldav_url: '', caldav_user: '', password: '', caldav_mode: 'event', caldav_color: '#144DB3' } }));
   // Tagestypen auf Arbeitstag, Frei und Krank zurückbauen (auch wenn ein Test umbenannt oder gelöscht hat).
   const list = async () => (await (await request.get('/api/day-types')).json()).types;
   const body = (t, b) => ({ data: { name: t.name, color: t.color, cal_words: '', pauses: false, weekdays: 0, ...b } });
