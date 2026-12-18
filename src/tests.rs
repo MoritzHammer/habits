@@ -1078,3 +1078,107 @@ async fn fetching_internal_addresses_is_refused_without_leaking_them() {
     assert!(!ok.contains("169.254"));
     assert!(crate::netguard::check_str(&state.allow, "http://127.0.0.1:5232/").await.is_err());
 }
+
+#[tokio::test]
+async fn group_owner_can_manage_members_and_rotate_code() {
+    let (app, db) = app_with_db().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen"}))).await;
+    let id = a["id"].as_i64().unwrap();
+    let (_, s) = call(&app, Method::POST, &format!("/api/habits/{id}/share"), None).await;
+    let code = s["code"].as_str().unwrap().to_string();
+    let anna: i64 = sqlx::query_scalar("INSERT INTO users (username, display_name) VALUES ('anna', 'Anna') RETURNING id").fetch_one(&db).await.unwrap();
+    let hid: i64 = sqlx::query_scalar("INSERT INTO habits (user_id, uid, title, start_date, share_code) VALUES (?, 'u2', 'Laufen', ?, ?) RETURNING id")
+        .bind(anna).bind(day(-5)).bind(&code).fetch_one(&db).await.unwrap();
+    sqlx::query("INSERT INTO checks (habit_id, day) VALUES (?, ?)").bind(hid).bind(day(0)).execute(&db).await.unwrap();
+
+    let (st, m) = call(&app, Method::GET, &format!("/api/habits/{id}/manage"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(m["is_owner"], true);
+    assert_eq!(m["code"].as_str().unwrap(), code);
+    assert_eq!(m["summary"]["members"], 2);
+    assert_eq!(m["summary"]["done_today"], 1);
+    assert_eq!(m["members"][1]["username"], "anna");
+    assert_eq!(m["members"][1]["total"], 1);
+
+    // Sich selbst und Unbekannte entfernt man nicht.
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/habits/{id}/members/tester"), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/habits/{id}/members/fremd"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Neuer Code: alle bleiben beisammen, der alte Code ist ungültig.
+    let (st, r) = call(&app, Method::POST, &format!("/api/habits/{id}/share/rotate"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let new = r["code"].as_str().unwrap().to_string();
+    assert_ne!(new, code);
+    let (_, m) = call(&app, Method::GET, &format!("/api/habits/{id}/manage"), None).await;
+    assert_eq!(m["summary"]["members"], 2);
+    let (st, _) = call(&app, Method::POST, "/api/share/join", Some(json!({"code": code}))).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Anna wird entfernt: sie behält ihr Habit samt Eintrag, ist aber nicht mehr in der Gruppe.
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/habits/{id}/members/anna"), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, m) = call(&app, Method::GET, &format!("/api/habits/{id}/manage"), None).await;
+    assert_eq!(m["summary"]["members"], 1);
+    let left: (Option<String>, i64) = sqlx::query_as("SELECT share_code, (SELECT COUNT(*) FROM checks WHERE habit_id = habits.id) FROM habits WHERE id = ?").bind(hid).fetch_one(&db).await.unwrap();
+    assert_eq!(left, (None, 1));
+
+    // Gehört die Gruppe jemand anderem, darf ich nichts verwalten.
+    sqlx::query("UPDATE habits SET share_code = ? WHERE id = ?").bind(&new).bind(hid).execute(&db).await.unwrap();
+    sqlx::query("UPDATE habit_groups SET owner_id = ? WHERE code = ?").bind(anna).bind(&new).execute(&db).await.unwrap();
+    let (_, m) = call(&app, Method::GET, &format!("/api/habits/{id}/manage"), None).await;
+    assert_eq!((m["is_owner"].clone(), m["code"].clone()), (json!(false), json!(null)));
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/habits/{id}/members/anna"), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/share/rotate"), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+async fn body_text(app: &Router, uri: &str, headers: &[(&str, &str)]) -> (StatusCode, String) {
+    let mut req = Request::builder().uri(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let res = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+    let st = res.status();
+    (st, String::from_utf8_lossy(&res.into_body().collect().await.unwrap().to_bytes()).into_owned())
+}
+
+#[tokio::test]
+async fn home_is_the_app_for_signed_in_and_the_overview_for_everyone_else() {
+    // Ohne Anmeldung (lokal): die App.
+    let local = app().await;
+    assert!(body_text(&local, "/", &[]).await.1.contains("/js/app.js"));
+    // Hinter Authelia ohne vertrauenswürdigen Proxy oder Benutzer-Header: die öffentliche Übersicht.
+    let dir = std::env::temp_dir().join(format!("habits-test-{}", ulid::Ulid::new()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = open_db(&format!("sqlite://{}", dir.join("t.sqlite").display())).await.unwrap();
+    let mut cfg = Config::test();
+    cfg.auth_mode = crate::config::AuthMode::Authelia;
+    let anon = build_app(AppState::new(db, cfg));
+    let (st, html) = body_text(&anon, "/", &[("remote-user", "mallory")]).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(html.contains("/js/public.js") && !html.contains("/js/app.js"), "ein gefälschter Header ohne vertrauenswürdigen Proxy zählt nicht");
+    assert!(body_text(&local, "/start", &[]).await.1.contains("/js/public.js"), "/start ist immer die Übersicht");
+}
+
+#[tokio::test]
+async fn public_directory_lists_only_those_who_opted_in() {
+    let app = app().await;
+    let (_, empty) = call(&app, Method::GET, "/api/public/users", None).await;
+    assert_eq!(empty["users"], json!([]));
+    // Öffentliches Profil allein reicht nicht, das Auflisten ist ein eigener Schalter.
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "Hallo"}))).await;
+    let (_, d) = call(&app, Method::GET, "/api/public/users", None).await;
+    assert_eq!(d["users"], json!([]));
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "show": {"list": true}}))).await;
+    let (_, d) = call(&app, Method::GET, "/api/public/users", None).await;
+    assert_eq!(d["users"][0]["username"], "tester");
+    assert_eq!(d["users"][0]["habits"], 0);
+    // Profil wieder aus: verschwindet auch aus der Übersicht.
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": false}))).await;
+    let (_, d) = call(&app, Method::GET, "/api/public/users", None).await;
+    assert_eq!(d["users"], json!([]));
+}
+

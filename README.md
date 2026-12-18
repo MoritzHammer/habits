@@ -18,6 +18,10 @@ Dunkel und am Desktop (1440 x 900):
 
 ![Tagestypen in den Einstellungen](docs/screenshots/tagestypen-desktop.png)
 
+Öffentliche Übersicht für Besucher ohne Anmeldung:
+
+![Öffentliche Übersicht](docs/screenshots/oeffentlich-desktop.png)
+
 Die Bilder entstehen mit Demo-Daten per `node tests/e2e/screenshots.mjs` (vorher `cargo build`).
 
 ## Funktionen

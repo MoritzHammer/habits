@@ -43,6 +43,7 @@ pub async fn share(State(s): State<AppState>, Extension(u): Extension<CurrentUse
         None => {
             let c = crate::widget::new_key()?[..16].to_string();
             sqlx::query("UPDATE habits SET share_code = ? WHERE id = ? AND user_id = ?").bind(&c).bind(id).bind(u.id).execute(&s.db).await?;
+            sqlx::query("INSERT OR IGNORE INTO habit_groups (code, owner_id) VALUES (?, ?)").bind(&c).bind(u.id).execute(&s.db).await?;
             c
         }
     };
@@ -238,4 +239,120 @@ pub async fn group(State(s): State<AppState>, Extension(u): Extension<CurrentUse
         day -= chrono::Duration::days(1);
     }
     Ok(Json(serde_json::json!({ "streak": streak, "members": ids.len(), "all_today": all_today })))
+}
+
+/// Wer die Gruppe verwaltet: der eingetragene Ersteller, solange er noch dabei ist, sonst das älteste Mitglied.
+async fn owner_of(db: &SqlitePool, code: &str) -> AppResult<Option<i64>> {
+    let stored: Option<i64> = sqlx::query_scalar("SELECT owner_id FROM habit_groups WHERE code = ?").bind(code).fetch_optional(db).await?;
+    if let Some(o) = stored {
+        let still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE share_code = ? AND user_id = ?").bind(code).bind(o).fetch_one(db).await?;
+        if still > 0 {
+            return Ok(Some(o));
+        }
+    }
+    let oldest: Option<i64> = sqlx::query_scalar("SELECT user_id FROM habits WHERE share_code = ? ORDER BY id LIMIT 1").bind(code).fetch_optional(db).await?;
+    if let Some(o) = oldest {
+        sqlx::query("INSERT INTO habit_groups (code, owner_id) VALUES (?, ?) ON CONFLICT(code) DO UPDATE SET owner_id = excluded.owner_id").bind(code).bind(o).execute(db).await?;
+    }
+    Ok(oldest)
+}
+
+struct Managed {
+    code: String,
+    habit: Habit,
+}
+
+/// Das Habit des Aufrufers und seine Gruppe, nur für den Ersteller.
+async fn managed(s: &AppState, u: &CurrentUser, id: i64) -> AppResult<Managed> {
+    let habit = habits::get_habit(&s.db, u.id, id).await?;
+    let Some(code) = habit.share_code.clone() else { return Err(AppError::BadRequest("Das Habit ist nicht gemeinsam.".into())) };
+    if owner_of(&s.db, &code).await? != Some(u.id) {
+        return Err(AppError::Forbidden("Nur wer die Gruppe gestartet hat, kann sie verwalten.".into()));
+    }
+    Ok(Managed { code, habit })
+}
+
+/// Übersicht für die Verwaltung: Mitglieder mit Fortschritt, dazu Kennzahlen der ganzen Gruppe.
+pub async fn manage(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<serde_json::Value>> {
+    let habit = habits::get_habit(&s.db, u.id, id).await?;
+    let Some(code) = habit.share_code.clone() else { return Ok(Json(serde_json::json!({ "is_owner": false, "members": [] }))) };
+    let owner = owner_of(&s.db, &code).await?;
+    let is_owner = owner == Some(u.id);
+    let rows: Vec<(i64, i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT h.id, h.user_id, h.start_date, u.display_name, u.username FROM habits h JOIN users u ON u.id = h.user_id WHERE h.share_code = ? ORDER BY h.id",
+    )
+    .bind(&code)
+    .fetch_all(&s.db)
+    .await?;
+    let now = habits::today();
+    let sched = habit.schedule();
+    let mut members = Vec::new();
+    let (mut sum_rate, mut done_today, mut total_all) = (0.0, 0u32, 0u32);
+    for (hid, uid, start, display, username) in &rows {
+        let days: Vec<(String,)> = sqlx::query_as("SELECT day FROM checks WHERE habit_id = ? AND status = 'done'").bind(hid).fetch_all(&s.db).await?;
+        let set: BTreeSet<_> = days.iter().filter_map(|d| habits::parse_day(&d.0).ok()).collect();
+        let skips = BTreeSet::new();
+        let start_d = habits::parse_day(start).unwrap_or(now);
+        let (streak, best) = schedule::streaks(&sched, start_d, &set, &skips, now);
+        let from = (now - chrono::Duration::days(29)).max(start_d);
+        let expected = sched.expected(from, now);
+        let rate30 = if expected > 0.0 { (set.range(from..=now).count() as f64 / expected).min(1.0) } else { 0.0 };
+        sum_rate += rate30;
+        if set.contains(&now) {
+            done_today += 1;
+        }
+        total_all += set.len() as u32;
+        members.push(serde_json::json!({
+            "username": username,
+            "name": display.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| username.clone()),
+            "me": *uid == u.id,
+            "owner": Some(*uid) == owner,
+            "joined": start,
+            "total": set.len(),
+            "last_done": set.iter().next_back().map(|d| habits::fmt(*d)),
+            "streak": streak,
+            "best": best,
+            "rate30": rate30,
+            "strength": schedule::strength(&sched, start_d, &set, &skips, now),
+            "done_today": set.contains(&now),
+        }));
+    }
+    let n = rows.len().max(1) as f64;
+    Ok(Json(serde_json::json!({
+        "is_owner": is_owner,
+        "code": if is_owner { Some(code.clone()) } else { None },
+        "goal": { "title": habit.title, "kind": habit.kind, "target": habit.target, "unit": habit.unit, "freq": habit.freq, "per_week": habit.per_week },
+        "summary": { "members": rows.len(), "done_today": done_today, "avg_rate30": sum_rate / n, "total": total_all, "max_members": MAX_MEMBERS },
+        "members": members,
+    })))
+}
+
+/// Der Ersteller entfernt eine Person. Sie behält ihr eigenes Habit samt Einträgen, nur die Gruppe ist weg.
+pub async fn remove_member(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path((id, username)): Path<(i64, String)>) -> AppResult<StatusCode> {
+    let m = managed(&s, &u, id).await?;
+    let target: Option<(i64, i64)> = sqlx::query_as("SELECT h.id, h.user_id FROM habits h JOIN users x ON x.id = h.user_id WHERE h.share_code = ? AND x.username = ?")
+        .bind(&m.code)
+        .bind(&username)
+        .fetch_optional(&s.db)
+        .await?;
+    let Some((hid, uid)) = target else { return Err(AppError::NotFound("Diese Person ist nicht in der Gruppe.".into())) };
+    if uid == u.id {
+        return Err(AppError::BadRequest("Dich selbst entfernst du über Gruppe verlassen.".into()));
+    }
+    sqlx::query("UPDATE habits SET share_code = NULL WHERE id = ?").bind(hid).execute(&s.db).await?;
+    sqlx::query("DELETE FROM cheers WHERE code = ? AND (from_user = ? OR to_user = ?)").bind(&m.code).bind(uid).bind(uid).execute(&s.db).await?;
+    let _ = &m.habit;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Neuer Einladungscode für alle Mitglieder. Der alte Code funktioniert danach nicht mehr.
+pub async fn rotate_code(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<serde_json::Value>> {
+    let m = managed(&s, &u, id).await?;
+    let new = crate::widget::new_key()?[..16].to_string();
+    let mut tx = s.db.begin().await?;
+    sqlx::query("UPDATE habits SET share_code = ? WHERE share_code = ?").bind(&new).bind(&m.code).execute(&mut *tx).await?;
+    sqlx::query("UPDATE habit_groups SET code = ? WHERE code = ?").bind(&new).bind(&m.code).execute(&mut *tx).await?;
+    sqlx::query("UPDATE cheers SET code = ? WHERE code = ?").bind(&new).bind(&m.code).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "code": new })))
 }

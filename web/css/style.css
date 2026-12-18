@@ -709,3 +709,20 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
   .logo { min-height: 2.75rem; }
   .days { gap: .375rem; }
 }
+
+/* Öffentliche Übersicht */
+.header-inner { gap: .75rem; }
+.pub-login { margin-left: auto; }
+.pub-hero { display: flex; align-items: center; gap: 2rem; flex-wrap: wrap; padding-block: 1.5rem; }
+.pub-mark-wrap { flex: none; color: var(--ink); line-height: 0; }
+.pub-mark { width: clamp(9rem, 28vw, 15rem); height: auto; display: block; }
+.pub-title { font: 800 clamp(2.5rem, 8vw, 4.5rem)/1 var(--font-display, var(--font-sans)); text-transform: uppercase; letter-spacing: .01em; }
+.pub-lead { font-size: 1.125rem; max-width: 32rem; color: var(--muted); }
+.pub-users { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); margin-top: 1rem; }
+.pub-user { display: flex; align-items: center; gap: .875rem; padding: .875rem; border: 1px solid var(--line-strong); border-left: 6px solid var(--c); border-radius: var(--radius-sm); background: var(--surface); text-decoration: none; color: var(--ink); min-height: 4rem; }
+.pub-user:hover { background: var(--surface-2); }
+.pub-user:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.pub-user-initial { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; background: var(--c); color: var(--paper); font-weight: 800; font-size: 1.25rem; }
+.pub-user-text { display: grid; gap: .125rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pub-switch { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.pub-switch select { max-width: 16rem; }

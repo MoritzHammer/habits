@@ -3,7 +3,69 @@ import { h, clear, colorVar, parseYmd, ymd, plural } from "./util.js";
 import { heatGrid } from "/widget/render.js";
 
 const main = document.getElementById("main");
-const username = decodeURIComponent(location.pathname.split("/")[2] || "");
+const currentName = () => (location.pathname.startsWith("/u/") ? decodeURIComponent(location.pathname.split("/")[2] || "") : "");
+
+// Das große Raster-Zeichen der Übersicht: neun Kacheln im Bauhaus-Stil, statisch und ohne Nutzerdaten.
+const MARK_3X3 = `<svg class="pub-mark" viewBox="0 0 300 300" role="img" aria-label="Habits" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="92" height="92" fill="#0A58EA"/>
+  <circle cx="150" cy="46" r="34" fill="none" stroke="#FBBF00" stroke-width="24"/>
+  <rect x="231" y="0" width="46" height="92" fill="#E6231C"/>
+  <path d="M 18 152 L 44 178 L 82 124" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="square"/>
+  <circle cx="150" cy="150" r="34" fill="none" stroke="#0A58EA" stroke-width="24"/>
+  <path d="M 300 104 A 92 92 0 0 0 208 196 H 300 Z" fill="#E6231C"/>
+  <rect x="0" y="254" width="92" height="46" fill="#FBBF00"/>
+  <polygon points="104,208 196,208 150,300" fill="#E6231C"/>
+  <path d="M 208 208 H 232 V 276 H 300 V 300 H 208 Z" fill="currentColor"/>
+</svg>`;
+
+function markNode() {
+  const d = document.createElement("div");
+  d.className = "pub-mark-wrap";
+  d.innerHTML = MARK_3X3;
+  return d;
+}
+
+let directory = null;
+async function loadDirectory() {
+  if (directory) return directory;
+  const res = await fetch("/api/public/users", { credentials: "omit" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Die Übersicht ist gerade nicht erreichbar.");
+  directory = data.users || [];
+  return directory;
+}
+
+function goTo(path) {
+  history.pushState(null, "", path);
+  route();
+}
+
+const accent = (str) => ["red", "blue", "yellow", "ink"][[...str].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 0) % 4];
+
+function renderPicker(users) {
+  const list = h("div", { class: "pub-users" });
+  const search = h("input", { class: "input", type: "search", id: "pub-search", placeholder: "Person suchen", "aria-label": "Person suchen", autocomplete: "off" });
+  const paint = () => {
+    const q = search.value.trim().toLowerCase();
+    const shown = users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
+    list.replaceChildren(...(shown.length ? shown.map((u) => h("a", { class: "pub-user", href: `/u/${encodeURIComponent(u.username)}`, style: { "--c": colorVar(accent(u.username)) },
+      onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goTo(`/u/${encodeURIComponent(u.username)}`); } },
+      h("span", { class: "pub-user-initial", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
+      h("span", { class: "pub-user-text" }, h("strong", {}, u.name), h("span", { class: "meta-label" }, `@${u.username}`), u.bio ? h("span", { class: "hint" }, u.bio) : null),
+      h("span", { class: "pill" }, plural(u.habits, "Habit", "Habits"))))
+      : [h("p", { class: "hint" }, users.length ? "Niemand gefunden." : "Noch hat niemand sein Profil in der Übersicht freigegeben.")]));
+  };
+  search.addEventListener("input", paint);
+  paint();
+  document.title = "Habits";
+  main.replaceChildren(
+    h("section", { class: "pub-hero" }, markNode(),
+      h("div", { class: "stack-sm" },
+        h("h1", { class: "pub-title" }, "Habits"),
+        h("p", { class: "pub-lead" }, "Wähle eine Person und sieh, welche Habits sie freigegeben hat."))),
+    users.length ? h("div", { class: "field" }, h("label", { for: "pub-search", class: "meta-label" }, "Person"), search) : null,
+    list);
+}
 
 function mondayOnOrBefore(str) {
   const d = parseYmd(str);
@@ -31,10 +93,15 @@ function habitCard(habit) {
 
 function render(p) {
   document.title = `${p.name} | Habits`;
+  const switcher = h("div", { class: "pub-switch" },
+    h("a", { class: "btn btn--sm", href: "/start", onclick: (e) => { e.preventDefault(); goTo("/start"); } }, "Alle Personen"),
+    directory && directory.length > 1 ? h("select", { class: "input", "aria-label": "Person wechseln", onchange: (e) => goTo(`/u/${encodeURIComponent(e.target.value)}`) },
+      ...directory.map((u) => h("option", { value: u.username, selected: u.username === p.username }, u.name))) : null);
   const kpi = (n, label) => h("div", { class: "kpi" }, h("span", { class: "num" }, String(n)), h("span", { class: "meta-label" }, label));
   const from = mondayOnOrBefore(p.from);
   const weeks = Math.ceil(((parseYmd(p.today) - parseYmd(from)) / 86400000 + 1) / 7);
   main.replaceChildren(...[
+    switcher,
     h("section", { class: "pub-head" },
       h("a", { class: "pub-logo", href: "/", title: "Zur Habit-App" },
         h("img", { src: `/icons/icon-${document.documentElement.dataset.theme === "night" ? "dark" : "light"}.svg`, width: 112, height: 112, alt: "Habits" })),
@@ -56,13 +123,23 @@ function render(p) {
       : null].filter(Boolean));
 }
 
-(async () => {
+async function route() {
+  const username = currentName();
   try {
+    if (!username) {
+      renderPicker(await loadDirectory());
+      return;
+    }
+    // Die Liste für den Wechsel-Knopf ist nur eine Zugabe, ihr Fehlen stört die Seite nicht.
+    await loadDirectory().catch(() => null);
     const res = await fetch(`/api/public/u/${encodeURIComponent(username)}`, { credentials: "omit" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Nicht gefunden.");
     render(data);
   } catch (e) {
-    clear(main).append(h("p", { class: "hint" }, e.message));
+    clear(main).append(h("p", { class: "hint" }, e.message), h("a", { class: "btn", href: "/start" }, "Zur Übersicht"));
   }
-})();
+}
+
+window.addEventListener("popstate", route);
+route();

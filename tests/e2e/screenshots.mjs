@@ -40,6 +40,8 @@ for (let d = 120; d >= 1; d--) {
     if (rnd() < 0.72) await api.put(`/api/habits/${h.id}/check`, { data: h.kind === 'count' ? { date: ymd(-d), value: Math.round(h.target * (0.6 + rnd() * 0.7)) } : { date: ymd(-d), done: true } });
   }
 }
+for (const x of habits.slice(0, 3)) await api.put(`/api/habits/${x.id}/public`, { data: { public: true, fields: { streak: true, strength: true, activity: true } } });
+await api.put('/api/public-settings', { data: { enabled: true, bio: 'Läuft, liest und meditiert.', show: { list: true, stats: true, heatmap: true } } });
 await api.put(`/api/habits/${habits[2].id}/check`, { data: { done: true } });
 await api.put(`/api/habits/${habits[1].id}/check`, { data: { value: 12 } });
 
@@ -47,6 +49,7 @@ const browser = await chromium.launch();
 const shots = [
   ['heute', '#/'], ['habits', '#/habits'], ['statistik', '#/stats'],
   ['tagestypen', '#/mehr?s=benachrichtigungen&sec=Tagestypen'], ['einstellungen', '#/mehr'],
+  ['oeffentlich', '/start'],
 ];
 for (const [name, ctxOpts] of [['mobil', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }], ['desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }]]) {
   for (const scheme of ['light', 'dark']) {
@@ -54,9 +57,9 @@ for (const [name, ctxOpts] of [['mobil', { viewport: { width: 390, height: 844 }
     const page = await ctx.newPage();
     for (const [n, hash] of shots) {
       if (scheme === 'dark' && !['heute', 'statistik'].includes(n)) continue;
-      await page.goto('/' + hash);
+      await page.goto(hash.startsWith('/') ? hash : '/' + hash);
       await page.reload();
-      await page.waitForSelector('h1');
+      await page.waitForSelector('h1, .pub-user');
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(out, `${n}-${name}${scheme === 'dark' ? '-dunkel' : ''}.png`) });
     }
