@@ -15,7 +15,7 @@ const port = process.env.PORT || '4173';
 const data = mkdtempSync(join(tmpdir(), 'habits-e2e-'));
 const child = spawn(bin, [], {
   stdio: 'inherit',
-  env: { ...process.env, DATA_DIR: data, AUTH_MODE: 'none', BIND_ADDR: `127.0.0.1:${port}`, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', RUST_LOG: 'warn' },
+  env: { ...process.env, DATA_DIR: data, AUTH_MODE: 'none', OUTBOUND_ALLOW: '127.0.0.1,localhost', BIND_ADDR: `127.0.0.1:${port}`, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', RUST_LOG: 'warn' },
 });
 const stop = () => { child.kill('SIGTERM'); try { rmSync(data, { recursive: true, force: true }); } catch { /* egal */ } };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(0); });
