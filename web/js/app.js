@@ -2,6 +2,7 @@ import { applyTheme } from "./prefs.js";
 import { renderToday, flushQueue } from "./today.js";
 import { renderHabits } from "./habits.js";
 import { renderStats } from "./stats.js";
+import { renderTimer } from "./timer.js";
 import { renderGroups } from "./groups.js";
 import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
@@ -19,6 +20,7 @@ const ROUTES = {
   "/stats": ["stats", renderStats],
   "/habits": ["habits", renderHabits],
   "/mehr": ["mehr", renderSettings],
+  "/timer": ["timer", renderTimer],
   "/suche": ["suche", renderSearchPage],
 };
 

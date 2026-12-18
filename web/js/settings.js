@@ -7,6 +7,7 @@ import { shortcutList, openShortcutsDialog } from "./shortcuts.js";
 import { libraryPanel } from "./library-link.js";
 import { dayTypesPanel } from "./daytypes.js";
 import { performLogout } from "./session.js";
+import { csvToImport } from "./importers.js";
 import { backgroundPanel, sidebarSide, setSidebarSide } from "./background.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
@@ -55,12 +56,14 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     return res;
   };
 
-  const importInput = h("input", { type: "file", accept: "application/json,.json", hidden: true, "aria-label": "JSON-Datei wählen", onchange: async () => {
+  const importInput = h("input", { type: "file", accept: "application/json,.json,text/csv,.csv", hidden: true, "aria-label": "Datei wählen (JSON oder CSV)", onchange: async () => {
     const file = importInput.files[0];
     importInput.value = "";
     if (!file) return;
     let data;
-    try { data = JSON.parse(await file.text()); } catch { toast("Die Datei ist kein gültiges JSON"); return; }
+    const text = await file.text();
+    try { data = JSON.parse(text); } catch { data = csvToImport(text); }
+    if (!data) { toast("Die Datei ist weder JSON noch eine bekannte CSV (Loop Checkmarks.csv, eigener Export)"); return; }
     const r = await guard(() => api.post("/api/import", data));
     if (r) { haptics.success(); toast(`${r.created} neu, ${r.matched} vorhanden, ${r.checks} Einträge`); }
   } });
@@ -424,7 +427,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
         h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
         h("a", { class: "btn", href: "/api/export?format=csv", download: "" }, "Export als CSV"),
-        h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Aus JSON importieren")),
+        h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Importieren (JSON, Loop-CSV)")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Bibliothek verknüpfen"), libraryPanel()),
@@ -448,11 +451,11 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const PAGES = [
     ["konto", "Konto", me.display_name || me.username, ["Konto"]],
     ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung", "Menüleiste", "Hintergrund"]],
-    ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagestypen", "Tagesroutine", "Pause und Urlaub"]],
-    ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
+    ["benachrichtigungen", "Benachrichtigungen", "", ["Benachrichtigungen", "Tagestypen", "Tagesroutine", "Pause und Urlaub"]],
+    ["privat", "Öffentlich", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
     ["hilfe", "Hilfe", me.onboarding_state === "erledigt" ? "Einrichtung erledigt" : "", ["Einrichtung", "Tastenkürzel", "Version"]],
-    ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Bibliothek verknüpfen", "Widgets einbetten"]],
+    ["daten", "Daten", "", ["Daten sichern", "Automationen", "Bibliothek verknüpfen", "Widgets einbetten"]],
   ];
   const ps0 = await api.get("/api/public-settings").catch(() => null);
   const wanted = params.get("s");

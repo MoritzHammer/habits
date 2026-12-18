@@ -738,3 +738,12 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 .nav { justify-content: center; gap: .25rem; }
 .nav a { max-width: 8rem; }
 @media (min-width: 961px) { .nav a { max-width: none; } }
+
+/* Timer */
+.timer-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .75rem; cursor: default; }
+.timer-clock { font: 800 clamp(3.5rem, 18vw, 6rem)/1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: .02em; text-align: center; margin: .5rem 0; }
+.timer-run { text-align: center; justify-items: center; }
+.timer-run .btn { width: 100%; max-width: 24rem; }
+
+/* Überschriften in den Einstellungen bleiben einzeilig */
+.settings-row .panel-title, .settings-page .shelf-title, .settings-page .section-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

@@ -39,7 +39,7 @@ export function mountSidebar(me) {
       segment("", "Breite", WIDTHS, prefs.width, (v) => { prefs.width = v; })),
     h("section", { class: "sb-section sb-search", "aria-label": "Suche" }, searchBox().wrap),
     h("section", { class: "sb-section", "aria-label": "Ansicht" }, h("span", { class: "meta-label" }, "Ansicht"),
-      segment("mode-switch--ink", "Heute als", VIEWS, localStorage.getItem("habits.view") === "plan" ? "plan" : "list", (v) => {
+      segment("mode-switch--ink", "Übersicht als", VIEWS, localStorage.getItem("habits.view") === "plan" ? "plan" : "list", (v) => {
         localStorage.setItem("habits.view", v);
         if (location.hash === "#/" || location.hash === "") window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = "#/";
       }),

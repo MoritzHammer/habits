@@ -1,8 +1,8 @@
 import { test, expect, mkHabit, isMobile, ymd } from './fixtures.mjs';
 
 const PAGES = [
-  ['konto', 'Konto'], ['darstellung', 'Darstellung'], ['benachrichtigungen', 'Benachrichtigungen und Routine'], ['privat', 'Öffentlich und Sicherheit'],
-  ['kalender', 'Kalender'], ['hilfe', 'Hilfe'], ['daten', 'Daten und Automationen'],
+  ['konto', 'Konto'], ['darstellung', 'Darstellung'], ['benachrichtigungen', 'Benachrichtigungen'], ['privat', 'Öffentlich'],
+  ['kalender', 'Kalender'], ['hilfe', 'Hilfe'], ['daten', 'Daten'],
 ];
 
 test.describe('Einstellungen', () => {

@@ -75,7 +75,7 @@ Felder: `habit` (Name oder Id), optional `date`, `done` (`false` macht rückgän
 - **Gruppen verwalten:** Wer eine Gruppe erstellt hat, sieht im Gruppenkasten den Knopf "Verwalten": Mitglieder mit Serie, Quote und Erledigt-Status, das gemeinsame Ziel, Mitglieder entfernen (sie behalten ihr eigenes Habit, ohne Verbindung) und den Code erneuern (der alte Code gilt danach nicht mehr). Ist der Ersteller nicht mehr dabei, übernimmt das dienstälteste Mitglied.
 - **Habits übernehmen:** Auf der öffentlichen Seite hat jedes freigegebene Habit einen Knopf "Übernehmen". Wer angemeldet ist, bekommt eine eigene Kopie (Titel, Symbol, Rhythmus, Ziel). Erinnerungen, Kategorie, Ziele und Ketten werden nicht kopiert. Anders als beim Code zum Beitreten bleibt keine Verbindung zum Original.
 - **Suche und Tastenkürzel:** Die Suche (Seitenleiste am Desktop, Suchsymbol oben und die Seite Suche am Handy) findet Habits, Ziele, Kategorien, Seiten und Einstellungen und springt direkt zum Treffer. Mit `/` oder Strg+K ist sie sofort offen. Tastenkürzel: `g` dann `t`, `h`, `g`, `s`, `e` springt zu Heute, Habits, Gruppen, Statistik, Einstellungen. `n` neues Habit, `m` Seitenleiste, `d` Tag oder Nacht, Pfeile links und rechts wechseln den Tag, `?` zeigt alle. Die Kürzel wirken nicht in Eingabefeldern und bei offenem Fenster. Einstellungen gibt es auch als Eintrag in der Seitenleiste.
-- **Tagestypen und Tagesroutine:** Unter Mehr, Benachrichtigungen und Routine, Tagestypen legst du frei fest, welche Arten von Tagen es gibt (ab Werk Arbeitstag Mo bis Fr und Frei Sa und So, dazu zum Beispiel Homeoffice oder Dienstreise). Jeder Wochentag gehört zu genau einem Typ, eine Monatsansicht zeigt für jeden Tag den Typ nach den aktuellen Einstellungen. Ein Typ kann Suchwörter haben: Ein ganztägiger Termin in einem Kalender-Abo mit so einem Wort im Titel macht den Tag zu diesem Typ. Feiertage zählen als der Typ, den du dafür wählst. **Einzelne Tage** änderst du auf Heute (Knopf "Tagestyp") oder per Tipp auf einen Tag im Monatskalender, zum Beispiel spontan Homeoffice. Der Typ "Krank" (ab Werk vorhanden, Schalter "Pausiert die Habits") pausiert alle Habits an diesem Tag wie Urlaub: Serie und Stärke bleiben. Im Habit-Editor trägst du Zeitfenster pro Tagestyp ein. **Ist nur für manche Tagestypen eine Zeit eingetragen, ist das Habit nur an diesen Tagen dran, und die Erinnerung (Push, ntfy, Radicale) kommt auch nur dann.** Ganz ohne Zeiten gilt das Habit jeden Tag. Achtung bei Updates: Die bisherigen Arbeitstage und freien Tage werden als Typen Arbeitstag und Frei übernommen, ebenso die Zeitfenster. Habits, die bisher nur ein Arbeitstag-Fenster hatten und am Wochenende erschienen, erscheinen dort nicht mehr: Dafür bei Frei eine Zeit eintragen. Urlaub (Pause für alle Habits) geht immer vor. In der Heute-Ansicht zeigt "Tagesplan" die Habits nach Uhrzeit, überfällige in Rot. Ist ein Habit eine Stunde (einstellbar, auch aus) nach Beginn seines Fensters noch offen, kommt eine Benachrichtigung mit Knopf Erledigt. Das nutzt Web-Push (Abschnitt 7) und läuft unabhängig von den Radicale-Erinnerungen.
+- **Tagestypen und Tagesroutine:** Unter Einstellungen, Benachrichtigungen, Tagestypen legst du frei fest, welche Arten von Tagen es gibt (ab Werk Arbeitstag Mo bis Fr und Frei Sa und So, dazu zum Beispiel Homeoffice oder Dienstreise). Jeder Wochentag gehört zu genau einem Typ, eine Monatsansicht zeigt für jeden Tag den Typ nach den aktuellen Einstellungen. Ein Typ kann Suchwörter haben: Ein ganztägiger Termin in einem Kalender-Abo mit so einem Wort im Titel macht den Tag zu diesem Typ. Feiertage zählen als der Typ, den du dafür wählst. **Einzelne Tage** änderst du auf Heute (Knopf "Tagestyp") oder per Tipp auf einen Tag im Monatskalender, zum Beispiel spontan Homeoffice. Der Typ "Krank" (ab Werk vorhanden, Schalter "Pausiert die Habits") pausiert alle Habits an diesem Tag wie Urlaub: Serie und Stärke bleiben. Im Habit-Editor trägst du Zeitfenster pro Tagestyp ein. **Ist nur für manche Tagestypen eine Zeit eingetragen, ist das Habit nur an diesen Tagen dran, und die Erinnerung (Push, ntfy, Radicale) kommt auch nur dann.** Ganz ohne Zeiten gilt das Habit jeden Tag. Achtung bei Updates: Die bisherigen Arbeitstage und freien Tage werden als Typen Arbeitstag und Frei übernommen, ebenso die Zeitfenster. Habits, die bisher nur ein Arbeitstag-Fenster hatten und am Wochenende erschienen, erscheinen dort nicht mehr: Dafür bei Frei eine Zeit eintragen. Urlaub (Pause für alle Habits) geht immer vor. In der Heute-Ansicht zeigt "Tagesplan" die Habits nach Uhrzeit, überfällige in Rot. Ist ein Habit eine Stunde (einstellbar, auch aus) nach Beginn seines Fensters noch offen, kommt eine Benachrichtigung mit Knopf Erledigt. Das nutzt Web-Push (Abschnitt 7) und läuft unabhängig von den Radicale-Erinnerungen.
 
 ## 7. Benachrichtigungen (Web-Push)
 
@@ -162,14 +162,14 @@ Unter **Mehr, Kalender, Kalender-Abos** lassen sich Kalender abonnieren, zum Bei
 
 ### 10.1 Was öffentlich ist, feiner einstellen
 
-Das öffentliche Profil ist weiter opt-in. Unter **Mehr, Öffentlich und Sicherheit** schaltest du einzeln: echter Name (sonst nur der Benutzername), Kennzahlen, Aktivitätsraster, Level, Abzeichen und ob sich Habits übernehmen lassen. Pro Habit stellst du im Editor ein, ob Serie, Stärke, Aktivität und Übernehmen sichtbar sind. Was ausgeschaltet ist, verlässt den Server nicht (es fehlt in der Antwort von `/api/public/u/<name>`).
+Das öffentliche Profil ist weiter opt-in. Unter **Einstellungen, Öffentlich** schaltest du einzeln: echter Name (sonst nur der Benutzername), Kennzahlen, Aktivitätsraster, Level, Abzeichen und ob sich Habits übernehmen lassen. Pro Habit stellst du im Editor ein, ob Serie, Stärke, Aktivität und Übernehmen sichtbar sind. Was ausgeschaltet ist, verlässt den Server nicht (es fehlt in der Antwort von `/api/public/u/<name>`).
 
 ## 11. Kurzbefehle (iPhone): Habits sehen und eintragen, auch per Siri
 
 Ein Kurzbefehl bleibt angemeldet, weil er einen persönlichen Schlüssel statt der Authelia-Anmeldung benutzt. Der Schlüssel darf nur Habits listen und Einträge schreiben.
 
 **Vorbereitung**
-1. In der App unter **Mehr, Daten und Automationen, Automationen** einen Schlüssel erzeugen (Name z. B. "iPhone Kurzbefehle") und sofort kopieren. Er wird nur einmal gezeigt.
+1. In der App unter **Einstellungen, Daten, Automationen** einen Schlüssel erzeugen (Name z. B. "iPhone Kurzbefehle") und sofort kopieren. Er wird nur einmal gezeigt.
 2. Die Ausnahme für `/api/hook` im Reverse Proxy muss aktiv sein (steht in `deploy/nginx-authelia.conf`, gilt auch für `/api/hook/all`).
 3. Den Schlüssel nur im Kurzbefehl auf dem Gerät speichern. Den Kurzbefehl nicht teilen oder per iCloud-Link veröffentlichen, solange der Schlüssel darin steht.
 
@@ -194,7 +194,7 @@ Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) e
 
 ## 12. Joker-Tage, Abbauen und Minimalversion
 
-- **Joker-Tage (Opt-in):** Mehr, Benachrichtigungen und Routine, Joker-Tage. Aus ist der Standard, dann ist Überspringen unbegrenzt. Mit 1 bis 5 Jokern kostet jeder übersprungene Tag einen Joker pro Habit und Monat. Sind sie verbraucht, lehnt der Server das Überspringen ab. Pausen und Urlaub kosten keine Joker.
+- **Joker-Tage (Opt-in):** Einstellungen, Benachrichtigungen, Joker-Tage. Aus ist der Standard, dann ist Überspringen unbegrenzt. Mit 1 bis 5 Jokern kostet jeder übersprungene Tag einen Joker pro Habit und Monat. Sind sie verbraucht, lehnt der Server das Überspringen ab. Pausen und Urlaub kosten keine Joker.
 - **Abbauen:** Im Habit-Editor Richtung "Abbauen". Du hakst ab, wenn du es heute geschafft hast, die Serie zählt "durchgehalten". Bei Zahl-Habits ist das Ziel eine Obergrenze (0 bis Ziel zählt als geschafft). Ein Tag ohne Eintrag zählt als nicht geschafft, es gibt keinen automatischen Erfolg.
 - **Minimalversion:** Ja/Nein-Habits bekommen einen Text ("Nur 5 Minuten"), Zahl-Habits einen Mindestwert. Das Menü des Habits (langer Druck) bietet "Nur Minimalversion". Sie zählt als erledigt, hält die Serie und wird als "Minimalversion" markiert.
 - **Rückblick:** Statistik, Rückblick: Woche, Monat oder Jahr mit Blättern. `GET /api/review?period=month&at=2026-12-01`.
@@ -223,10 +223,58 @@ Neue Nutzer sehen beim ersten Start einen Einrichtungsassistenten, aufgebaut wie
 Die App kann deine [Bibliothek](https://github.com/MoritzHammer/library) (library) abfragen und ein Lesen-Habit abhaken, sobald du dort gelesen hast. Die Bibliothek wird nur gelesen und nicht verändert, es ist keine Änderung an ihr nötig.
 
 1. In der Bibliothek einen **Widget-Schlüssel** anlegen (Einstellungen, Widgets, beginnt mit `wgt_`).
-2. In Habits unter Mehr, Daten und Automationen, **Bibliothek verknüpfen**: Adresse der Bibliothek (zum Beispiel `https://library.example.org`) und den Schlüssel eintragen. Der Schlüssel wird verschlüsselt gespeichert (Abschnitt Geheimnisse) und nur an diese Adresse geschickt. Er gehört nie ins Repository.
+2. In Habits unter Einstellungen, Daten, **Bibliothek verknüpfen**: Adresse der Bibliothek (zum Beispiel `https://library.example.org`) und den Schlüssel eintragen. Der Schlüssel wird verschlüsselt gespeichert (Abschnitt Geheimnisse) und nur an diese Adresse geschickt. Er gehört nie ins Repository.
 3. Unten die Habits wählen, die abgehakt werden sollen. Bei einem Ja/Nein-Habit stellst du ein, ab wie vielen Seiten es als erledigt gilt (Standard 1). Ein Zahl-Habit (zum Beispiel "Seiten lesen", Ziel 20) bekommt die gelesenen Seiten als Wert.
 
 Der Abgleich läuft alle fünf Minuten und mit "Jetzt abgleichen". Die Bibliothek nennt die Seiten dieses Monats. Die App rechnet daraus den Zuwachs seit dem letzten Abgleich und zählt ihn zum heutigen Tag. Nach dem ersten Verbinden gilt der aktuelle Stand als Ausgangspunkt, vorher Gelesenes hakt also nichts ab. Es wird nie etwas zurückgenommen: Von Hand Abgehaktes oder Übersprungenes bleibt, und ein Zahlwert wird nie kleiner.
 
 **Optional und genauer:** Liefert die Bibliothek in `/api/widget` zusätzlich das Feld `seiten_heute` (Seiten heute, aus den Lesesitzungen des Tages), nutzt die App es direkt und rechnet nicht mehr über den Monatswert. Das ist eine kleine Änderung in der Bibliothek (die Zahl `pages_today` gibt es dort intern schon), die App funktioniert auch ohne.
 
+## 17. Timer, Zusammenhänge und Import
+
+- **Timer** (eigener Tab): Habit wählen, Starten, später Stoppen. Bei Zahl-Habits in Minuten oder Stunden (Einheit `min`, `Min`, `h`, `Std`) wird die gemessene Zeit zum heutigen Wert addiert, ein Ja/Nein-Habit wird beim Stoppen abgehakt. Der Lauf überlebt Neuladen und Tabwechsel (er wird im Browser gemerkt, nicht auf dem Server).
+- **Zusammenhänge:** In der Übersicht zeigt eine Karte bis zu drei Habits mit dem größten Unterschied bei Stimmung oder Energie an Tagen mit und ohne das Habit (je mindestens drei Tage). Das ist ein Zusammenhang, keine Ursache. Mehr steht in der Statistik.
+- **Import aus Loop Habit Tracker:** Einstellungen, Daten, Importieren. Gewählt wird die Datei `Checkmarks.csv` aus dem Loop-Export (Menü, Export als CSV). Jede Spalte wird ein Habit, Einträge mit 1 oder 2 zählen als erledigt, 3 als übersprungen. Zahl-Werte aus Loop werden als erledigt übernommen. Der eigene CSV-Export dieser App lässt sich ebenfalls wieder einlesen. Vorhandene Habits gleichen Namens bleiben, ihre Einträge werden ergänzt. Habo exportiert ein anderes Format, das ist noch nicht eingebaut: eine Beispieldatei genügt, dann kommt ein Import dazu.
+
+## 18. Home Assistant und Apple Health
+
+Beides nutzt denselben persönlichen Schlüssel wie die Kurzbefehle (Abschnitt 11) und die Ausnahme für `/api/hook` im Proxy. Der Schlüssel gehört in die `secrets.yaml` von Home Assistant bzw. in den Kurzbefehl auf deinem Gerät, nie ins Repository.
+
+**Home Assistant: Sensor hakt ab**
+```yaml
+# configuration.yaml
+rest_command:
+  habit_check:
+    url: "https://habits.example.com/api/hook"
+    method: POST
+    headers:
+      Authorization: !secret habits_bearer   # "Bearer hbt_..."
+      Content-Type: application/json
+    payload: '{"habit": "{{ habit }}"{% if value is defined %}, "value": {{ value }}{% endif %}}'
+automation:
+  - alias: Habit Fenster zu gelüftet
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.fenster_bad
+        to: "off"
+    action:
+      - service: rest_command.habit_check
+        data:
+          habit: "Lüften"
+```
+Zahl-Habits bekommen `value` (zum Beispiel Schritte aus einem Sensor). Der Wert ersetzt den Tageswert.
+
+**Home Assistant: offene Habits anzeigen**
+```yaml
+sensor:
+  - platform: rest
+    name: Habits offen
+    resource: "https://habits.example.com/api/hook?open=true"
+    headers:
+      Authorization: !secret habits_bearer
+    value_template: "{{ value_json.open_today }}"
+    json_attributes: [habits]
+    scan_interval: 600
+```
+
+**Apple Health per Kurzbefehl** (Schritte, Training, Schlaf): **Gesundheitsproben finden** (Typ Schritte, Datum heute), **Statistik berechnen** (Summe), dann **Inhalte von URL abrufen** mit POST auf `https://habits.example.com/api/hook`, Header wie in Abschnitt 11 und JSON `{"habit": "Schritte", "value": <Summe>}`. Als **Automation** in der Kurzbefehle-App (Zeit des Tages, zum Beispiel 21:00, "Vor Ausführen fragen" aus) läuft das jeden Abend. Das Habit sollte ein Zahl-Habit mit passendem Ziel sein. Für ein Training reicht ein Ja/Nein-Habit und der Aufruf ohne `value`.

@@ -1,7 +1,7 @@
 import { test, expect, isMobile, mkHabit } from './fixtures.mjs';
 
 const ROUTES = [
-  ['#/', 'Heute'],
+  ['#/', 'Übersicht'],
   ['#/habits', 'Habits'],
   ['#/groups', 'Gruppen'],
   ['#/stats', 'Statistik'],
@@ -32,7 +32,7 @@ test.describe('Start und Navigation', () => {
   test('Hauptnavigation wechselt die Seiten und markiert die aktuelle', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
-    for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Statistik', '#/stats'], ['Heute', '#/']]) {
+    for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Timer', '#/timer'], ['Statistik', '#/stats'], ['Übersicht', '#/']]) {
       await nav.getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`${hash.replace('/', '\\/')}$`));
       await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
