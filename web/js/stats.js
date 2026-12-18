@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { h, clear, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
+import { calendarSection } from "./calendar.js";
 import { renderWidget, heatGrid, legend } from "/widget/render.js";
 
 function mondayOnOrBefore(str) {
@@ -60,6 +61,7 @@ export async function renderStats(root, params) {
     h("div", { class: "kpis" },
       kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
       kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage")),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender"), calendarSection(habits)),
     h("section", { class: "stack-sm" },
       h("div", { class: "row row--between" },
         h("h2", { class: "shelf-title" }, `Heatmap ${year}`),
