@@ -1,7 +1,6 @@
 # Docker Compose Stack: habits (Portainer: Stacks -> Add stack -> Repository)
 services:
   habits:
-    build: .
     image: ghcr.io/moritzhammer/habits:latest
     container_name: habits
     restart: unless-stopped

@@ -4,7 +4,13 @@
 
 ```bash
 cp .env.example .env     # anpassen
-docker compose up -d --build
+docker compose up -d
+```
+
+Das Image kommt fertig gebaut aus `ghcr.io/moritzhammer/habits` (wird bei jedem Release gebaut, das Paket muss in GitHub auf öffentlich stehen). Das gilt auch für Portainer-Stacks, dort wird nichts mehr gebaut. Lokal selbst bauen:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (Volume `habits_data`). Sicherung: Volume kopieren oder `sqlite3 habits.sqlite ".backup out.sqlite"`.
