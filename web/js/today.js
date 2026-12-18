@@ -233,8 +233,19 @@ export async function renderToday(root, params) {
 
   /** Speichert Wert, Überspringen oder Notiz und übernimmt die Antwort des Servers. */
   async function setEntry(id, body) {
-    const fresh = await guard(() => api.put(`/api/habits/${id}/check`, { date, ...body }));
-    if (fresh) absorb(fresh);
+    let fresh;
+    try {
+      fresh = await api.put(`/api/habits/${id}/check`, { date, ...body });
+    } catch (e) {
+      if (e.offline) {
+        saveQueue([...queue(), { id, date, done: !!body.done, extra: body }]);
+        toast("Offline gespeichert, wird später gesendet");
+        return undefined;
+      }
+      toast(e.message || "Das hat nicht geklappt.");
+      return undefined;
+    }
+    absorb(fresh);
     return fresh;
   }
 

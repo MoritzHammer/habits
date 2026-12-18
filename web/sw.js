@@ -1,11 +1,11 @@
 // Service Worker: Shell offline, Daten zuerst vom Netz. Bei Änderungen unter web/ die Version erhöhen.
-const VERSION = "v4";
+const VERSION = "v5";
 const SHELL = `habits-shell-${VERSION}`;
 const DATA = `habits-data-${VERSION}`;
 const PRECACHE = [
   "/", "/css/style.css", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
   "/js/ui-boot.js", "/js/app.js", "/js/util.js", "/js/api.js", "/js/prefs.js", "/js/haptics.js", "/js/fx.js", "/js/ui.js",
-  "/js/longpress.js", "/js/today.js", "/js/habits.js", "/js/habit-editor.js", "/js/stats.js", "/js/calendar.js", "/js/settings.js", "/widget/render.js",
+  "/js/longpress.js", "/js/today.js", "/js/habits.js", "/js/habit-editor.js", "/js/stats.js", "/js/calendar.js", "/js/lock.js", "/js/settings.js", "/widget/render.js",
   "/fonts/big-shoulders-display-latin.woff2", "/fonts/instrument-sans-latin.woff2",
 ];
 
@@ -21,7 +21,7 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-const READABLE_API = ["/api/today", "/api/habits", "/api/stats", "/api/widget-data", "/api/categories", "/api/goals"];
+const READABLE_API = ["/api/today", "/api/habits", "/api/stats", "/api/widget-data", "/api/categories", "/api/goals", "/api/calendar", "/api/settings"];
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;

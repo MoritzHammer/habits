@@ -3,6 +3,7 @@ import { renderToday, flushQueue } from "./today.js";
 import { renderHabits } from "./habits.js";
 import { renderStats } from "./stats.js";
 import { renderSettings } from "./settings.js";
+import { initLock } from "./lock.js";
 
 const ROUTES = {
   "/": ["today", renderToday],
@@ -36,6 +37,7 @@ async function route() {
 window.addEventListener("hashchange", route);
 window.addEventListener("online", flushQueue);
 applyTheme();
+initLock();
 route();
 
 if ("serviceWorker" in navigator) {
