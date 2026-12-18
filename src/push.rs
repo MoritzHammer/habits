@@ -116,8 +116,12 @@ fn parse(endpoint: &str, p256dh: &str, auth: &str) -> anyhow::Result<WebPushBuil
     Ok(WebPushBuilder::new(endpoint.parse()?, public, auth))
 }
 
-/// Sends one message to every device of the user. Returns the number of devices reached.
+/// Sends one message over every channel of the user: web push devices and ntfy. Returns how many were reached.
 pub(crate) async fn send_to_user(s: &AppState, user_id: i64, payload: &Value) -> usize {
+    send_webpush(s, user_id, payload).await + usize::from(crate::ntfy::send(s, user_id, payload).await)
+}
+
+async fn send_webpush(s: &AppState, user_id: i64, payload: &Value) -> usize {
     let Ok(subs) = sqlx::query_as::<_, (i64, String, String, String)>("SELECT id, endpoint, p256dh, auth FROM push_subs WHERE user_id = ?").bind(user_id).fetch_all(&s.db).await else { return 0 };
     let Ok(pair) = key_pair(s) else { return 0 };
     let body = payload.to_string();
@@ -164,7 +168,7 @@ pub async fn tick(s: &AppState) -> AppResult<()> {
     let now = Local::now();
     let minute = now.hour() as i64 * 60 + now.minute() as i64;
     let today = now.date_naive();
-    let users: Vec<i64> = sqlx::query_scalar("SELECT DISTINCT user_id FROM push_subs").fetch_all(&s.db).await?;
+    let users: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM push_subs UNION SELECT id FROM users WHERE ntfy_topic IS NOT NULL").fetch_all(&s.db).await?;
     for user_id in users {
         let list = habits::list_habits(&s.db, user_id, false).await?;
         let due: Vec<(&habits::Habit, String)> = list

@@ -165,6 +165,34 @@ export async function renderSettings(root) {
   };
   paintPush();
 
+  const ntfyBox = h("div", { class: "stack-sm" });
+  const paintNtfy = async () => {
+    const n = await api.get("/api/ntfy").catch(() => null);
+    if (!n) { ntfyBox.replaceChildren(); return; }
+    if (!n.configured) {
+      ntfyBox.replaceChildren(h("p", { class: "hint" }, "ntfy ist auf dem Server nicht eingerichtet. Anleitung: SETUP.md, Abschnitt 9."));
+      return;
+    }
+    const topic = h("input", { class: "input", id: "ntfy-topic", maxLength: 64, value: n.topic, placeholder: "z. B. habits-name-zufall", autocomplete: "off", spellcheck: false, "aria-label": "ntfy-Thema" });
+    const gen = () => `habits-${[...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    const save = async (value) => {
+      const r = await guard(() => api.put("/api/ntfy", { topic: value }));
+      if (r) { toast(value ? "ntfy gespeichert" : "ntfy ausgeschaltet"); paintNtfy(); }
+    };
+    ntfyBox.replaceChildren(
+      h("p", { class: "hint" }, `Zusätzlich oder statt Web-Push über den eigenen ntfy-Server (${n.server}). Gleiches Thema in der ntfy-App abonnieren.${n.actions ? " Der Knopf Erledigt ist aktiv." : " Ohne PUBLIC_URL gibt es keinen Knopf Erledigt."}`),
+      h("div", { class: "field" }, h("label", { for: "ntfy-topic" }, "Thema"), topic),
+      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+        h("button", { type: "button", class: "btn btn--primary", onclick: () => save(topic.value.trim()) }, "Speichern"),
+        h("button", { type: "button", class: "btn", onclick: () => { topic.value = gen(); } }, "Zufälliges Thema"),
+        n.topic ? h("button", { type: "button", class: "btn", onclick: async () => {
+          const r = await guard(() => api.post("/api/ntfy/test"));
+          if (r) toast(r.sent ? "Testnachricht gesendet" : "ntfy hat die Nachricht nicht angenommen, Logs prüfen");
+        } }, "Testnachricht") : null,
+        n.topic ? h("button", { type: "button", class: "btn btn--danger", onclick: () => save("") }, "Ausschalten") : null));
+  };
+  paintNtfy();
+
   const routineBox = h("div", { class: "stack-sm" });
   const paintRoutine = async () => {
     const r = await api.get("/api/routine").catch(() => null);
@@ -234,7 +262,7 @@ export async function renderSettings(root) {
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),

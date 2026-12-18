@@ -31,6 +31,12 @@ services:
       - CALDAV_PASSWORD=${CALDAV_PASSWORD:-}
       # Wer /widget/* einbetten darf (CSP frame-ancestors), z. B. 'self' https://home.example.com
       - WIDGET_FRAME_ANCESTORS=${WIDGET_FRAME_ANCESTORS:-'self'}
+      # Optional: ntfy als weiterer Benachrichtigungsweg (SETUP.md, Abschnitt 9).
+      # NTFY_URL ist die interne Adresse des ntfy-Containers, NTFY_TOKEN der Zugriffstoken des Benutzers 'habits'.
+      - NTFY_URL=${NTFY_URL:-}
+      - NTFY_TOKEN=${NTFY_TOKEN:-}
+      # Öffentliche Adresse dieser App, für den Link und den Knopf "Erledigt" in ntfy-Nachrichten.
+      - PUBLIC_URL=${PUBLIC_URL:-}
     volumes:
       - habits_data:/data
     labels:

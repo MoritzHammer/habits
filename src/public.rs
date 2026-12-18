@@ -28,7 +28,7 @@ const STRIP_DAYS: i64 = 84;
 const BIO_MAX: usize = 160;
 
 /// Grobe Begrenzung für den ungeschützten Endpunkt: höchstens 240 Anfragen pro Minute insgesamt.
-fn allow(s: &AppState) -> bool {
+pub(crate) fn allow(s: &AppState) -> bool {
     let mut g = s.public_hits.lock().unwrap_or_else(|e| e.into_inner());
     if g.0.elapsed() > WINDOW {
         *g = (Instant::now(), 0);

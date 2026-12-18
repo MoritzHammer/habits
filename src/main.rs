@@ -8,6 +8,7 @@ mod error;
 mod habits;
 mod hooks;
 mod mood;
+mod ntfy;
 mod pauses;
 mod public;
 mod portability;
