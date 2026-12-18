@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, clear, todayStr, addDays } from "./util.js";
+import { h, clear, todayStr, addDays, DAY_LABELS } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
@@ -165,6 +165,27 @@ export async function renderSettings(root) {
   };
   paintPush();
 
+  const routineBox = h("div", { class: "stack-sm" });
+  const paintRoutine = async () => {
+    const r = await api.get("/api/routine").catch(() => null);
+    if (!r) { routineBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
+    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes })); };
+    const days = h("div", { class: "chips chips--wrap", role: "group", "aria-label": "Arbeitstage" }, DAY_LABELS.map((d, i) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!((r.workdays >> i) & 1)), onclick: (e) => {
+      r.workdays ^= 1 << i;
+      e.currentTarget.setAttribute("aria-pressed", String(!!((r.workdays >> i) & 1)));
+      save();
+    } }, d)));
+    const nudge = h("select", { class: "input", "aria-label": "Nachfragen nach", onchange: () => { r.nudge_minutes = Number(nudge.value); save(); } },
+      ...[[0, "Nie nachfragen"], [30, "Nach 30 Minuten"], [60, "Nach 1 Stunde"], [90, "Nach 90 Minuten"], [120, "Nach 2 Stunden"]]
+        .map(([v, l]) => h("option", { value: String(v), selected: v === r.nudge_minutes }, l)));
+    routineBox.replaceChildren(
+      h("p", { class: "hint" }, "Jedes Habit kann ein Zeitfenster für Arbeitstage und eines für freie Tage haben. Frei sind die nicht markierten Wochentage und Zeiten mit einer Pause für alle Habits (Urlaub)."),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Arbeitstage"), days),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Nachfragen, wenn offen"), nudge),
+      h("p", { class: "hint" }, "Die Nachfrage kommt als Benachrichtigung, wenn ein Habit so lange nach Beginn seines Zeitfensters noch offen ist."));
+  };
+  paintRoutine();
+
   const pubBox = h("div", { class: "stack-sm" });
   const paintPub = async () => {
     const ps = await api.get("/api/public-settings").catch(() => null);
@@ -216,6 +237,7 @@ export async function renderSettings(root) {
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),

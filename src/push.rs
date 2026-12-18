@@ -193,6 +193,40 @@ pub async fn tick(s: &AppState) -> AppResult<()> {
                 send_to_user(s, user_id, &json!({ "title": h.title, "body": body, "habit_id": h.id, "date": habits::fmt(today), "tag": format!("habit-{}", h.id), "actions": ["done"] })).await;
             }
         }
+        // Routine: ein Habit, das eine Stunde (einstellbar) nach Beginn seines Zeitfensters noch offen ist.
+        let nudge_min: i64 = sqlx::query_scalar("SELECT nudge_minutes FROM users WHERE id = ?").bind(user_id).fetch_one(&s.db).await?;
+        if nudge_min > 0 {
+            let free = crate::routine::is_free(crate::routine::day_type(&s.db, user_id, today).await?);
+            let late: Vec<(&habits::Habit, crate::routine::Slot)> = list
+                .iter()
+                .filter(|h| h.nudge)
+                .filter_map(|h| h.slot(free).map(|slot| (h, slot)))
+                .filter(|(_, slot)| minutes_of(&slot.from).is_some_and(|m| m + nudge_min == minute))
+                .collect();
+            if !late.is_empty() {
+                let view = habits::today_view(&s.db, user_id, today).await?;
+                for (h, slot) in late {
+                    let Some(item) = view.items.iter().find(|i| i.habit.id == h.id) else { continue };
+                    if !item.open || item.paused {
+                        continue;
+                    }
+                    let fresh = sqlx::query("INSERT OR IGNORE INTO push_log (habit_id, day, slot) VALUES (?, ?, 'nachfrage')")
+                        .bind(h.id)
+                        .bind(habits::fmt(today))
+                        .execute(&s.db)
+                        .await?
+                        .rows_affected();
+                    if fresh == 0 {
+                        continue;
+                    }
+                    let when = match &slot.to {
+                        Some(to) => format!("Geplant {} bis {}", slot.from, to),
+                        None => format!("Geplant um {}", slot.from),
+                    };
+                    send_to_user(s, user_id, &json!({ "title": format!("Noch offen: {}", h.title), "body": when, "habit_id": h.id, "date": habits::fmt(today), "tag": format!("habit-{}", h.id), "actions": ["done"] })).await;
+                }
+            }
+        }
         // Wochenrückblick: Montag ab 8 Uhr, einmal pro Woche.
         if today.weekday().num_days_from_monday() == 0 && minute >= 8 * 60 {
             let week = habits::fmt(schedule::week_start(today) - Duration::days(7));
@@ -259,6 +293,7 @@ mod tests {
             start_date: "2026-01-01".into(), archived: false, sort: 0, sync_status: "off".into(), sync_error: None,
             kind: "check".into(), target: 1.0, unit: String::new(), reminder_extra: "20:00".into(), reminder_lead: 10, after_id: None, share_code: None,
             is_public: false,
+            work_from: None, work_to: None, free_from: None, free_to: None, nudge: true,
         };
         let m: Vec<i64> = fire_minutes(&h).into_iter().map(|(m, _)| m).collect();
         assert_eq!(m, vec![7 * 60 + 20, 19 * 60 + 50]);

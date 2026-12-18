@@ -13,6 +13,7 @@ mod public;
 mod portability;
 mod push;
 mod review;
+mod routine;
 mod schedule;
 mod sharing;
 mod state;

@@ -163,6 +163,20 @@ struct HabitFields {
     target: f64,
     #[serde(default)]
     unit: String,
+    #[serde(default)]
+    work_from: Option<String>,
+    #[serde(default)]
+    work_to: Option<String>,
+    #[serde(default)]
+    free_from: Option<String>,
+    #[serde(default)]
+    free_to: Option<String>,
+    #[serde(default = "yes")]
+    nudge: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn blue() -> String {
@@ -251,6 +265,11 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 kind: h.kind.clone(),
                 target: h.target,
                 unit: h.unit.clone(),
+                work_from: h.work_from.clone(),
+                work_to: h.work_to.clone(),
+                free_from: h.free_from.clone(),
+                free_to: h.free_to.clone(),
+                nudge: h.nudge,
             },
             start_date: Some(h.start_date.clone()),
             category: h.category_id.and_then(|c| cats.get(&c).cloned()),
@@ -337,6 +356,11 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 reminder_extra: f.reminder_extra,
                 reminder_lead: f.reminder_lead,
                 after_id: None,
+                work_from: f.work_from,
+                work_to: f.work_to,
+                free_from: f.free_from,
+                free_to: f.free_to,
+                nudge: f.nudge,
             };
             input.validate()?;
             if let Some(c) = eh.category.as_deref().filter(|c| !c.trim().is_empty()) {

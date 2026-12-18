@@ -42,6 +42,11 @@ pub struct Habit {
     pub after_id: Option<i64>,
     pub share_code: Option<String>,
     pub is_public: bool,
+    pub work_from: Option<String>,
+    pub work_to: Option<String>,
+    pub free_from: Option<String>,
+    pub free_to: Option<String>,
+    pub nudge: bool,
 }
 
 impl Habit {
@@ -90,6 +95,21 @@ pub struct HabitInput {
     pub reminder_lead: i64,
     /// Habit that this one follows in a chain.
     pub after_id: Option<i64>,
+    /// Routine: Zeitfenster an Arbeitstagen und an freien Tagen (Wochenende, Urlaub).
+    #[serde(default)]
+    pub work_from: Option<String>,
+    #[serde(default)]
+    pub work_to: Option<String>,
+    #[serde(default)]
+    pub free_from: Option<String>,
+    #[serde(default)]
+    pub free_to: Option<String>,
+    #[serde(default = "yes")]
+    pub nudge: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub fn valid_time(t: &str) -> bool {
@@ -185,6 +205,21 @@ impl HabitInput {
                 return Err(AppError::BadRequest("Uhrzeit im Format HH:MM erwartet.".into()));
             }
         }
+        for (from, to, label) in [(&mut self.work_from, &mut self.work_to, "Arbeitstag"), (&mut self.free_from, &mut self.free_to, "Wochenende und Urlaub")] {
+            *from = from.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+            *to = to.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+            if from.is_none() {
+                *to = None;
+            }
+            if let Some(f) = from.as_deref() {
+                if !valid_time(f) || to.as_deref().is_some_and(|t| !valid_time(t)) {
+                    return Err(AppError::BadRequest(format!("{label}: Zeiten im Format HH:MM erwartet.")));
+                }
+                if to.as_deref().is_some_and(|t| t < f) {
+                    return Err(AppError::BadRequest(format!("{label}: Das Ende liegt vor dem Beginn.")));
+                }
+            }
+        }
         if !(0..=180).contains(&self.reminder_lead) {
             return Err(AppError::BadRequest("Die Vorlaufzeit liegt zwischen 0 und 180 Minuten.".into()));
         }
@@ -208,7 +243,7 @@ impl HabitInput {
 }
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, work_from, work_to, free_from, free_to, nudge";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
@@ -223,8 +258,9 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(user_id).fetch_one(db).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
-            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?) RETURNING id",
+            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
+            work_from, work_to, free_from, free_to, nudge)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -247,6 +283,11 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
     .bind(input.after_id)
+    .bind(&input.work_from)
+    .bind(&input.work_to)
+    .bind(&input.free_from)
+    .bind(&input.free_to)
+    .bind(input.nudge)
     .fetch_one(db)
     .await?;
     Ok(id)
@@ -533,6 +574,8 @@ pub struct Item {
     pub overdue: f64,
     /// The Monday to Sunday week of the shown day, one cell per day.
     pub week: Vec<WeekCell>,
+    /// Zeitfenster der Routine für den Tagestyp dieses Tages.
+    pub slot: Option<crate::routine::Slot>,
 }
 
 #[derive(Debug, Serialize)]
@@ -552,6 +595,8 @@ pub struct Summary {
 #[derive(Debug, Serialize)]
 pub struct Today {
     pub mood: Option<Mood>,
+    /// work, free oder vacation
+    pub day_type: &'static str,
     pub date: String,
     pub is_today: bool,
     pub items: Vec<Item>,
@@ -568,6 +613,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
     let week_start = schedule::week_start(date);
     let week_rows = load_week(db, user_id, week_start).await?;
     let empty = BTreeSet::new();
+    let day_type = crate::routine::day_type(db, user_id, date).await?;
+    let free = crate::routine::is_free(day_type);
     let mut items = Vec::new();
     for h in habits {
         let s = h.schedule();
@@ -599,6 +646,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
             week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),
+            slot: h.slot(free),
             done,
             week_done,
             week_target,
@@ -613,7 +661,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         open: items.iter().filter(|i| i.open).count() as u32,
     };
     let mood = crate::mood::get(db, user_id, date).await?;
-    Ok(Today { mood, date: fmt(date), is_today: date == today(), items, summary })
+    Ok(Today { mood, day_type, date: fmt(date), is_today: date == today(), items, summary })
 }
 
 // ---------------------------------------------------------------- Statistik

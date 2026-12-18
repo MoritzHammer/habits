@@ -97,6 +97,11 @@ pub async fn join(State(s): State<AppState>, Extension(u): Extension<CurrentUser
         reminder_extra: String::new(),
         reminder_lead: 0,
         after_id: None,
+        work_from: src.work_from,
+        work_to: src.work_to,
+        free_from: src.free_from,
+        free_to: src.free_to,
+        nudge: src.nudge,
     };
     let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
     sqlx::query("UPDATE habits SET share_code = ? WHERE id = ?").bind(&code).bind(id).execute(&s.db).await?;

@@ -124,6 +124,15 @@ export async function renderToday(root, params) {
   const ringHost = h("div");
   const bar = h("div");
   const rows = new Map();
+  let mode = localStorage.getItem("habits.view") === "plan" ? "plan" : "list";
+  const DAY_TYPES = { work: "Arbeitstag", free: "Wochenende", vacation: "Urlaub" };
+  const viewSeg = h("div", { class: "seg view-seg", role: "group", "aria-label": "Ansicht" },
+    ...[["list", "Liste"], ["plan", "Tagesplan"]].map(([v, label]) => h("button", { type: "button", "aria-pressed": String(mode === v), dataset: { v }, onclick: () => {
+      mode = v;
+      localStorage.setItem("habits.view", v);
+      viewSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+      paintList();
+    } }, label)));
 
   const title = h("div", {},
     h("h1", { class: "section-title" }, isToday ? "Heute" : "Tag"),
@@ -132,7 +141,8 @@ export async function renderToday(root, params) {
       h("span", { class: "hint" }, longDate(date)),
       h("button", { type: "button", class: "icon-btn", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
       !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute"),
-    ));
+    ),
+    view.day_type ? h("span", { class: `day-type day-type--${view.day_type}` }, DAY_TYPES[view.day_type]) : null);
   const reviewCard = review?.has_data && localStorage.getItem(REVIEW_KEY) !== review.week_start
     ? h("div", { class: "review-card" },
       h("button", { type: "button", class: "review-open", onclick: () => { openReview(review); } },
@@ -144,7 +154,7 @@ export async function renderToday(root, params) {
       } }, icon("close")))
     : null;
   if (reviewCard) reviewCard.querySelector(".review-open").addEventListener("click", () => localStorage.setItem(REVIEW_KEY, review.week_start));
-  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), reviewCard, bar, chips, weekHead, list, view.items.length ? moodCard(date, view.mood) : null));
+  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), reviewCard, bar, viewSeg, chips, weekHead, list, view.items.length ? moodCard(date, view.mood) : null));
 
   function go(d) {
     location.hash = d === todayStr() ? "#/" : `#/?d=${d}`;
@@ -323,9 +333,35 @@ export async function renderToday(root, params) {
   function paintList() {
     clear(list);
     rows.clear();
+    list.classList.toggle("plan-mode", mode === "plan");
+    weekHead.hidden = mode === "plan";
     const items = shown();
+    if (mode === "plan") { paintPlan(items); return; }
     for (const it of items) list.append(rowEl(it));
     if (!items.length && view.items.length) list.append(h("li", { class: "hint empty-li" }, "Keine Habits in dieser Kategorie."));
+  }
+
+  /** Tagesplan: Habits nach Beginn ihres Zeitfensters, offene mit überschrittenem Ende in Rot. */
+  function paintPlan(items) {
+    const nowMin = isToday ? new Date().getHours() * 60 + new Date().getMinutes() : -1;
+    const mins = (t) => { const [a, b] = t.split(":"); return Number(a) * 60 + Number(b); };
+    const planned = items.filter((i) => i.slot).sort((a, b) => a.slot.from.localeCompare(b.slot.from) || a.habit.title.localeCompare(b.habit.title));
+    const loose = items.filter((i) => !i.slot);
+    let currentNow = false;
+    for (const it of planned) {
+      const end = it.slot.to ? mins(it.slot.to) : mins(it.slot.from);
+      const late = isToday && it.open && nowMin > end;
+      const now = isToday && !currentNow && nowMin <= end;
+      if (now) currentNow = true;
+      list.append(h("li", { class: `plan-time${late ? " is-late" : ""}${now ? " is-now" : ""}`, "aria-hidden": "true" },
+        it.slot.from, it.slot.to ? h("small", {}, `bis ${it.slot.to}`) : null, late ? h("small", {}, "überfällig") : null, now ? h("small", {}, "als Nächstes") : null));
+      list.append(rowEl(it));
+    }
+    if (loose.length) {
+      list.append(h("li", { class: "plan-time", "aria-hidden": "true" }, "Ohne Zeit"));
+      for (const it of loose) list.append(rowEl(it));
+    }
+    if (!planned.length) list.prepend(h("li", { class: "hint empty-li" }, "Noch keine Zeiten gesetzt. Im Habit unter Tagesroutine einen Zeitraum eintragen."));
   }
 
   function celebrate() {
