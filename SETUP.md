@@ -139,3 +139,31 @@ Unter **Mehr, Kalender, Kalender-Abos** lassen sich Kalender abonnieren, zum Bei
 ### 10.1 Was öffentlich ist, feiner einstellen
 
 Das öffentliche Profil ist weiter opt-in. Unter **Mehr, Öffentlich und Sicherheit** schaltest du einzeln: echter Name (sonst nur der Benutzername), Kennzahlen, Aktivitätsraster, Level, Abzeichen und ob sich Habits übernehmen lassen. Pro Habit stellst du im Editor ein, ob Serie, Stärke, Aktivität und Übernehmen sichtbar sind. Was ausgeschaltet ist, verlässt den Server nicht (es fehlt in der Antwort von `/api/public/u/<name>`).
+
+## 11. Kurzbefehle (iPhone): Habits sehen und eintragen, auch per Siri
+
+Ein Kurzbefehl bleibt angemeldet, weil er einen persönlichen Schlüssel statt der Authelia-Anmeldung benutzt. Der Schlüssel darf nur Habits listen und Einträge schreiben.
+
+**Vorbereitung**
+1. In der App unter **Mehr, Daten und Automationen, Automationen** einen Schlüssel erzeugen (Name z. B. "iPhone Kurzbefehle") und sofort kopieren. Er wird nur einmal gezeigt.
+2. Die Ausnahme für `/api/hook` im Reverse Proxy muss aktiv sein (steht in `deploy/nginx-authelia.conf`, gilt auch für `/api/hook/all`).
+3. Den Schlüssel nur im Kurzbefehl auf dem Gerät speichern. Den Kurzbefehl nicht teilen oder per iCloud-Link veröffentlichen, solange der Schlüssel darin steht.
+
+**Kurzbefehl "Habit eintragen"** (Aktionen in dieser Reihenfolge, `https://habits.example.com` durch deine Adresse ersetzen)
+1. **Text**: dein Schlüssel `hbt_...`. Danach **Zu Variable hinzufügen**, Name `Schluessel`.
+2. **Inhalte von URL abrufen**: URL `https://habits.example.com/api/hook?open=true`, Methode GET, Header `Authorization` mit dem Wert `Bearer ` gefolgt von der Variable `Schluessel`.
+3. **Wert für Schlüssel abrufen**: `habits` aus dem Ergebnis.
+4. **Für jedes Element** in dieser Liste: **Wert für Schlüssel abrufen** `title`, dann **Zu Variable hinzufügen** `Titel`. Ende der Schleife.
+5. **Aus Liste auswählen** mit der Variable `Titel`. Es erscheinen immer nur die heute offenen Habits, die Liste ist also dynamisch.
+6. **Inhalte von URL abrufen**: URL `https://habits.example.com/api/hook`, Methode POST, Header wie oben, Anfragetext JSON mit dem Feld `habit` (Text, Wert: das gewählte Element).
+7. **Wert für Schlüssel abrufen** `streak` und `open_today`, dann **Mitteilung anzeigen**, z. B. "Erledigt. Serie: [streak], noch offen: [open_today]".
+
+Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) einfügen und im JSON zusätzlich `value` mit der Zahl senden. `"done": false` macht einen Eintrag rückgängig, `"skip": true` überspringt.
+
+**Siri:** Der Kurzbefehl heißt wie der Sprachbefehl. "Hey Siri, Habit eintragen" öffnet die Auswahl. Für einen Befehl mit Namen ersetze die Schritte 2 bis 5 durch **Text diktieren** und sende das Diktat als `habit`: "Hey Siri, Meditieren eintragen" funktioniert, wenn der Befehl "Habit sprechen" heißt und den Namen abfragt. Der Server findet das Habit auch bei ungenauem Namen, solange der Treffer eindeutig ist ("Wasser" findet "Wasser trinken").
+
+**Kurzbefehl "Alles erledigt":** nur Schritt 1 und dann **Inhalte von URL abrufen** mit POST auf `https://habits.example.com/api/hook/all`. Das hakt alle heute offenen Habits ohne Zahl ab.
+
+**Benachrichtigungen:** Kurzbefehle können selbst keine Push-Nachrichten empfangen. Dafür gibt es Web-Push (Abschnitt 7) und ntfy mit dem Knopf "Erledigt" (Abschnitt 9). Als Erinnerung geht außerdem eine **Automation** in der Kurzbefehle-App: Zeit des Tages, dann **Kurzbefehl ausführen** (Habit eintragen), auf "Vor Ausführen fragen" gestellt. Dann erscheint zur Wunschzeit eine iOS-Mitteilung, ein Tipp öffnet die Auswahl.
+
+**Hinweis zur Datei:** Eine fertige `.shortcut`-Datei liegt nicht bei. iOS importiert nur signierte Kurzbefehle, und der Schlüssel gehört nicht in eine geteilte Datei. Die Schritte oben sind in wenigen Minuten gebaut.

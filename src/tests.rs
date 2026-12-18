@@ -264,6 +264,14 @@ async fn pause_keeps_streak_alive() {
     assert_eq!(st, StatusCode::NO_CONTENT);
 }
 
+async fn hook_at(app: &Router, uri: &str, token: &str) -> (StatusCode, Value) {
+    let req = Request::builder().method(Method::GET).uri(uri).header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let st = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (st, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
 async fn hook(app: &Router, method: Method, token: &str, body: Option<Value>) -> (StatusCode, Value) {
     let mut req = Request::builder().method(method).uri("/api/hook").header("authorization", format!("Bearer {token}"));
     let body = match body {
@@ -300,10 +308,25 @@ async fn tokens_and_hook() {
     assert_eq!(r["done"], true);
     let (st, _) = hook(&app, Method::POST, &token, Some(json!({"habit": "gibt es nicht"}))).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+    // Siri hört ungenau: ein eindeutiger Teiltreffer genügt.
+    let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": "Wasser"}))).await;
+    assert_eq!((st, r["habit"].clone()), (StatusCode::OK, json!("Wasser trinken")));
+    // Liste für Kurzbefehle: Zustand und Beschriftung, Filter auf offene Habits, Alles erledigt.
+    let (_, r) = hook(&app, Method::GET, &token, None).await;
+    assert_eq!((r["habits"][0]["done"].clone(), r["habits"][0]["label"].clone(), r["open"].clone()), (json!(true), json!("Wasser trinken (erledigt)"), json!(0)));
+    let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
+    assert_eq!(r["habits"].as_array().unwrap().len(), 0);
     let (_, today) = call(&app, Method::GET, "/api/today", None).await;
     assert_eq!(today["summary"]["complete"], 1);
     let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": 1, "done": false}))).await;
     assert_eq!((st, r["done"].clone()), (StatusCode::OK, json!(false)));
+    let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
+    assert_eq!(r["habits"].as_array().unwrap().len(), 1);
+    let req = Request::builder().method(Method::POST).uri("/api/hook/all").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
+    assert_eq!(r["habits"].as_array().unwrap().len(), 0);
 
     let tid = t["id"].as_i64().unwrap();
     call(&app, Method::DELETE, &format!("/api/tokens/{tid}"), None).await;
@@ -624,4 +647,26 @@ async fn public_fields_are_granular() {
     assert_eq!(st, StatusCode::NOT_FOUND);
     let (_, g) = call(&app, Method::GET, &format!("/api/habits/{id}/public"), None).await;
     assert_eq!(g["fields"]["adopt"], false);
+}
+
+#[tokio::test]
+async fn review_month_and_year() {
+    let app = app().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let id = a["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true}))).await;
+    let at = day(0);
+    let (st, m) = call(&app, Method::GET, &format!("/api/review?period=month&at={at}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(m["period"], "month");
+    let n = m["per_day"].as_array().unwrap().len();
+    assert!((28..=31).contains(&n));
+    assert_eq!(m["done"], 1.0);
+    let (_, y) = call(&app, Method::GET, &format!("/api/review?period=year&at={}", &at[..7]), None).await;
+    assert_eq!(y["per_day"].as_array().unwrap().len(), 12);
+    assert_eq!(y["week_start"].as_str().unwrap()[5..], *"01-01");
+    let (_, w) = call(&app, Method::GET, "/api/review", None).await;
+    assert_eq!((w["period"].clone(), w["per_day"].as_array().unwrap().len()), (json!("week"), 7));
+    let (st, _) = call(&app, Method::GET, "/api/review?period=decade", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 }

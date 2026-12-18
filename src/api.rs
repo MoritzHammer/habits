@@ -80,6 +80,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/public/u/{username}", get(public::profile))
         .route("/u/{username}", get(public::page))
         .route("/api/hook", get(hooks::hook_list).post(hooks::hook_check))
+        .route("/api/hook/all", post(hooks::hook_all))
         .route("/widget/{*rest}", get(widget::widget_route))
         .merge(private)
 }
