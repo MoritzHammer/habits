@@ -28,6 +28,7 @@ Die Bilder entstehen mit Demo-Daten per `node tests/e2e/screenshots.mjs` (vorher
 
 - **Startseite "Heute":** alle Habits des Tages auf einen Blick. Tippen hakt ab, **"Alle erledigt"** erledigt alles Offene mit einem Tipp (mit Rückgängig).
 - **Rhythmen:** täglich, **X pro Woche** (z. B. 2 mal) oder feste Wochentage. Serien zählen Tage bzw. Wochen, die das Ziel erreicht haben.
+- **Priorität:** pro Habit "Auf jeden Fall", "Sollte" oder "Wäre schön". Sie bestimmt die Reihenfolge; nur die ersten beiden zählen in Serien (auch in Rückblick, Erfolgen, Gruppen und öffentlicher Ansicht).
 - **Kategorien und größere Ziele:** Habits lassen sich gruppieren und Zielen wie "Halbmarathon" zuordnen. Ziele zeigen die Quote der letzten 30 Tage.
 - **Erinnerungen über Radicale (CalDAV):** Ein Habit mit Uhrzeit wird automatisch als kurzer wiederkehrender Termin mit Alarm oder als Erinnerung (Apple Erinnerungen, Abhaken zählt zurück) in eine eigene Sammlung "Habits" geschrieben, bei Änderung aktualisiert und bei Archivieren oder Löschen entfernt.
 - **Nachtragen:** einzelne Tage im Wochenstreifen oder ganze Summen ("35 mal dieses Jahr"), die in Statistik und Zielen zählen, ohne Serien zu verfälschen.

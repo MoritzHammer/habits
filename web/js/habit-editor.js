@@ -41,7 +41,7 @@ export async function openEditor(habit, { onSaved } = {}) {
   const [cats, goals, st, all, dt] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits"), api.get("/api/day-types")]);
   const f = habit
     ? { ...habit, windows: (habit.windows || []).map((w) => ({ ...w })) }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null, priority: "must" };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -206,6 +206,9 @@ export async function openEditor(habit, { onSaved } = {}) {
     h("div", { class: "field" }, h("span", { class: "label" }, "Richtung"),
       seg([["build", "Aufbauen"], ["quit", "Abbauen"]], f.mode || "build", (v) => { f.mode = v; paintMode(); }),
       h("p", { class: "hint" }, "Abbauen heißt: du willst etwas weniger oder gar nicht tun. Du hakst ab, wenn du es heute geschafft hast. Bei Zahlen ist das Ziel eine Obergrenze."), minBox),
+    h("div", { class: "field" }, h("span", { class: "label" }, "Priorität"),
+      seg([["must", "Auf jeden Fall"], ["should", "Sollte"], ["nice", "Wäre schön"]], f.priority || "must", (v) => { f.priority = v; }),
+      h("p", { class: "hint" }, "Bestimmt die Reihenfolge. Nur „Auf jeden Fall“ und „Sollte“ zählen in Serien, „Wäre schön“ nicht.")),
     h("div", { class: "field" }, h("span", { class: "label" }, "Rhythmus"),
       seg([["daily", "Täglich"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => { f.freq = v; paintDetail(); }), detail),
     h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),

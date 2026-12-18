@@ -182,7 +182,7 @@ pub async fn review(State(s): State<AppState>, Extension(u): Extension<CurrentUs
     let empty = BTreeSet::new();
     let longest = list
         .iter()
-        .map(|h| (h, schedule::streaks(&h.schedule(), h.start(), days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), end.min(now)).0))
+        .map(|h| (h, h.streaks(days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), end.min(now)).0))
         .max_by_key(|(_, n)| *n)
         .filter(|(_, n)| *n >= 2);
     let (mood, prev_mood) = (mood_avg(&s, u.id, start, end).await?, mood_avg(&s, u.id, prev_start, prev_end).await?);

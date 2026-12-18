@@ -212,7 +212,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, priority = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -236,6 +236,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.mode)
     .bind(&input.minimal)
     .bind(input.minimal_target)
+    .bind(&input.priority)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)

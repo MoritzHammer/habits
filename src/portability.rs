@@ -182,6 +182,8 @@ struct HabitFields {
     minimal: String,
     #[serde(default)]
     minimal_target: Option<f64>,
+    #[serde(default = "crate::habits::default_priority")]
+    priority: String,
 }
 
 fn build() -> String {
@@ -284,6 +286,7 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 mode: h.mode.clone(),
                 minimal: h.minimal.clone(),
                 minimal_target: h.minimal_target,
+                priority: h.priority.clone(),
             },
             start_date: Some(h.start_date.clone()),
             category: h.category_id.and_then(|c| cats.get(&c).cloned()),
@@ -380,6 +383,7 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 mode: f.mode,
                 minimal: f.minimal,
                 minimal_target: f.minimal_target,
+                priority: f.priority,
             };
             input.validate()?;
             if let Some(c) = eh.category.as_deref().filter(|c| !c.trim().is_empty()) {

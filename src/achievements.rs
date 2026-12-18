@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use axum::{extract::State, http::StatusCode, Extension, Json};
 use serde_json::{json, Value};
 
-use crate::{auth::CurrentUser, error::AppResult, habits, schedule, state::AppState};
+use crate::{auth::CurrentUser, error::AppResult, habits, state::AppState};
 
 pub struct Badge {
     pub key: &'static str,
@@ -67,7 +67,7 @@ pub async fn list(State(s): State<AppState>, Extension(u): Extension<CurrentUser
     }
     let best_streak = active
         .iter()
-        .map(|h| schedule::streaks(&h.schedule(), h.start(), days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), now).1)
+        .map(|h| h.streaks(days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), now).1)
         .max()
         .unwrap_or(0) as i64;
     let mood_days: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM moods WHERE user_id = ? AND mood IS NOT NULL").bind(u.id).fetch_one(&s.db).await?;

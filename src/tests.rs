@@ -1256,3 +1256,32 @@ async fn scriptable_widget_script_is_served() {
     let text = String::from_utf8(body.to_vec()).unwrap();
     assert!(text.contains("Scriptable") && text.contains("/api/hook"));
 }
+
+#[tokio::test]
+async fn priority_orders_habits_and_only_must_and_should_count_streaks() {
+    let app = app().await;
+    let mut ids = Vec::new();
+    for (title, prio) in [("Schön", "nice"), ("Sollte", "should"), ("Muss", "must")] {
+        let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": title, "priority": prio}))).await;
+        assert_eq!(st, StatusCode::CREATED);
+        ids.push(h["id"].as_i64().unwrap());
+    }
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "X", "priority": "egal"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Standard ist "auf jeden Fall"
+    let (_, d) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Standard"}))).await;
+    assert_eq!(d["priority"], "must");
+    for id in &ids {
+        for off in [-1, 0] {
+            call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true, "date": day(off)}))).await;
+        }
+    }
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    let items = t["items"].as_array().unwrap();
+    let order: Vec<&str> = items.iter().map(|i| i["habit"]["title"].as_str().unwrap()).collect();
+    assert_eq!(order, ["Muss", "Standard", "Sollte", "Schön"]);
+    let streak = |title: &str| items.iter().find(|i| i["habit"]["title"] == title).unwrap()["streak"].as_i64().unwrap();
+    assert_eq!((streak("Muss"), streak("Sollte"), streak("Schön")), (2, 2, 0));
+    let (_, s) = call(&app, Method::GET, "/api/stats", None).await;
+    assert_eq!(s["best_streak"], 2);
+}

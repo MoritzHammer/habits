@@ -125,7 +125,7 @@ pub async fn profile(State(s): State<AppState>, parts: axum::http::request::Part
     for h in all.iter().filter(|h| h.is_public) {
         let d = days.get(&h.id).unwrap_or(&empty);
         let sk = skips.get(&h.id).unwrap_or(&empty);
-        let (cur, top) = schedule::streaks(&h.schedule(), h.start(), d, sk, now);
+        let (cur, top) = h.streaks(d, sk, now);
         let strength = schedule::strength(&h.schedule(), h.start(), d, sk, now);
         total += d.len();
         best = best.max(top);
@@ -182,7 +182,7 @@ pub async fn profile(State(s): State<AppState>, parts: axum::http::request::Part
     }
     if opts & O_LEVEL != 0 {
         let all_done: usize = days.values().map(|s| s.len()).sum();
-        let top = all.iter().map(|h| schedule::streaks(&h.schedule(), h.start(), days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), now).1).max().unwrap_or(0) as i64;
+        let top = all.iter().map(|h| h.streaks(days.get(&h.id).unwrap_or(&empty), skips.get(&h.id).unwrap_or(&empty), now).1).max().unwrap_or(0) as i64;
         let unlocked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM achievements WHERE user_id = ?").bind(uid).fetch_one(&s.db).await?;
         let xp = all_done as i64 * 10 + top * 20 + unlocked * 50;
         let (level, start, next) = crate::achievements::level_for(xp);
@@ -280,7 +280,7 @@ pub async fn adopt(State(s): State<AppState>, Extension(u): Extension<CurrentUse
         title: src.title, icon: src.icon, color: src.color, category_id: None, goal_id: None, freq: src.freq,
         per_week: src.per_week, weekdays: src.weekdays, reminder_time: None, reminder_days: 127, archived: false,
         kind: src.kind, target: src.target, unit: src.unit, reminder_extra: String::new(), reminder_lead: 0, after_id: None,
-        windows: vec![], nudge: src.nudge, mode: src.mode, minimal: src.minimal, minimal_target: src.minimal_target,
+        windows: vec![], nudge: src.nudge, mode: src.mode, minimal: src.minimal, minimal_target: src.minimal_target, priority: src.priority,
     };
     let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
     Ok((axum::http::StatusCode::CREATED, Json(habits::get_habit(&s.db, u.id, id).await?)))

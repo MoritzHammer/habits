@@ -103,6 +103,7 @@ pub async fn join(State(s): State<AppState>, Extension(u): Extension<CurrentUser
         mode: src.mode,
         minimal: src.minimal,
         minimal_target: src.minimal_target,
+        priority: src.priority,
     };
     let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
     sqlx::query("UPDATE habits SET share_code = ? WHERE id = ?").bind(&code).bind(id).execute(&s.db).await?;
@@ -137,7 +138,7 @@ pub async fn members(State(s): State<AppState>, Extension(u): Extension<CurrentU
         let set: BTreeSet<_> = days.iter().filter_map(|d| habits::parse_day(&d.0).ok()).collect();
         let skips = BTreeSet::new();
         let start = habits::parse_day(&start).unwrap_or(now);
-        let (streak, _) = schedule::streaks(&sched, start, &set, &skips, now);
+        let (streak, _) = if h.counts_streak() { schedule::streaks(&sched, start, &set, &skips, now) } else { (0, 0) };
         let cheered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cheers WHERE code = ? AND from_user = ? AND to_user = ? AND day = ?")
             .bind(&code).bind(u.id).bind(uid).bind(habits::fmt(now)).fetch_one(&s.db).await?;
         out.push(Member {
@@ -293,7 +294,7 @@ pub async fn manage(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         let set: BTreeSet<_> = days.iter().filter_map(|d| habits::parse_day(&d.0).ok()).collect();
         let skips = BTreeSet::new();
         let start_d = habits::parse_day(start).unwrap_or(now);
-        let (streak, best) = schedule::streaks(&sched, start_d, &set, &skips, now);
+        let (streak, best) = if habit.counts_streak() { schedule::streaks(&sched, start_d, &set, &skips, now) } else { (0, 0) };
         let from = (now - chrono::Duration::days(29)).max(start_d);
         let expected = sched.expected(from, now);
         let rate30 = if expected > 0.0 { (set.range(from..=now).count() as f64 / expected).min(1.0) } else { 0.0 };
