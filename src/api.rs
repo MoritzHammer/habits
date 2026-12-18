@@ -91,7 +91,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/settings/caldav-collection", post(caldav_collection))
         .route("/api/settings/widget-key", post(rotate_widget_key))
         .route("/api/sync", post(sync_all))
-        .route_layer(middleware::from_fn_with_state(state, require_user));
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_user))
+        .route_layer(middleware::from_fn_with_state(state, csrf_guard));
     Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/widget", get(widget::widget_json))
@@ -102,6 +103,53 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/hook/all", post(hooks::hook_all))
         .route("/widget/{*rest}", get(widget::widget_route))
         .merge(private)
+}
+
+/// Authority (Host und Port ohne Standardport) einer Origin, kleingeschrieben.
+fn origin_authority(origin: &str) -> Option<String> {
+    let u = url::Url::parse(origin).ok()?;
+    let host = u.host_str()?.to_ascii_lowercase();
+    Some(match u.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host,
+    })
+}
+
+/// Host-Header ohne Standardport für das Schema, kleingeschrieben.
+fn normalize_host(host: &str, scheme: &str) -> String {
+    let h = host.trim().to_ascii_lowercase();
+    let default = if scheme == "https" { ":443" } else { ":80" };
+    h.strip_suffix(default).map(str::to_string).unwrap_or(h)
+}
+
+/// Schutz vor Cross-Site-Anfragen: schreibende Methoden werden abgelehnt, wenn der Browser
+/// `Sec-Fetch-Site: cross-site` meldet oder die Origin nicht zum Host passt. Ohne beide Header
+/// (curl, Skripte) bleibt die Anfrage erlaubt.
+async fn csrf_guard(State(state): State<AppState>, req: axum::extract::Request, next: middleware::Next) -> Result<axum::response::Response, AppError> {
+    use axum::http::Method;
+    if !matches!(*req.method(), Method::POST | Method::PUT | Method::DELETE | Method::PATCH) {
+        return Ok(next.run(req).await);
+    }
+    let deny = || AppError::Forbidden("Anfrage von einer fremden Seite abgelehnt.".into());
+    let h = req.headers();
+    if h.get("sec-fetch-site").and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim().eq_ignore_ascii_case("cross-site")) {
+        return Err(deny());
+    }
+    if let Some(origin) = h.get("origin") {
+        let origin = origin.to_str().map_err(|_| deny())?.trim();
+        let trusted_peer = crate::ratelimit::peer_ip(req.extensions()).is_some_and(|ip| crate::ratelimit::is_trusted(&state.config.trusted_proxies, ip));
+        let forwarded = trusted_peer.then(|| h.get("x-forwarded-host").and_then(|v| v.to_str().ok())).flatten().and_then(|v| v.split(',').next());
+        let host = forwarded.or_else(|| h.get("host").and_then(|v| v.to_str().ok()));
+        let scheme = url::Url::parse(origin).map(|u| u.scheme().to_string()).unwrap_or_default();
+        let ok = match (origin_authority(origin), host) {
+            (Some(o), Some(host)) => o == normalize_host(host, &scheme),
+            _ => false,
+        };
+        if !ok {
+            return Err(deny());
+        }
+    }
+    Ok(next.run(req).await)
 }
 
 #[derive(Deserialize)]
