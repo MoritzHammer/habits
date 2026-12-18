@@ -129,12 +129,14 @@ export async function renderToday(root, params) {
     if (i.week_target) return 3 + (daysLeft - remaining) / 100;
     return 4;
   }
+  const PRIO_RANK = { must: 0, should: 1, nice: 2 };
+  const prio = (i) => PRIO_RANK[i.habit.priority] ?? 0;
   const shown = () => {
     const base = view.items.filter((i) => !catFilter || String(i.habit.category_id) === catFilter);
     if (filter === "all") return chained(base);
     const open = base.filter(isOpen);
     if (filter === "open") return chained(open);
-    return open.map((i, n) => ({ i, n, u: urgency(i) })).sort((a, b) => a.u - b.u || a.n - b.n).map((x) => x.i);
+    return open.map((i, n) => ({ i, n, u: urgency(i) })).sort((a, b) => prio(a.i) - prio(b.i) || a.u - b.u || a.n - b.n).map((x) => x.i);
   };
   /** Habits, die auf ein anderes folgen, stehen direkt hinter diesem. */
   function chained(items) {
@@ -255,7 +257,14 @@ export async function renderToday(root, params) {
     return parts.join(", ");
   }
 
+  const PRIO_LABEL = { should: "Sollte", nice: "Wäre schön" };
   function baseMeta(item) {
+    const tag = PRIO_LABEL[item.habit.priority];
+    const text = baseMetaText(item);
+    return tag ? `${tag}, ${text}` : text;
+  }
+
+  function baseMetaText(item) {
     if (item.week_target) return `${item.week_done} von ${item.week_target} diese Woche`;
     if (item.streak >= 2) return `${item.streak} ${item.streak === 1 ? "Tag" : "Tage"} ${item.habit.mode === "quit" ? "durchgehalten" : "in Folge"}`;
     return rhythmLabel(item.habit);

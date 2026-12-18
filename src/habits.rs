@@ -48,6 +48,8 @@ pub struct Habit {
     pub mode: String,
     pub minimal: String,
     pub minimal_target: Option<f64>,
+    /// must (auf jeden Fall), should (sollte), nice (wäre schön).
+    pub priority: String,
     /// Zeitfenster pro Tagestyp. Leer = das Habit gilt an jedem Tag.
     #[sqlx(skip)]
     pub windows: Vec<Window>,
@@ -59,6 +61,16 @@ pub struct Habit {
 }
 
 impl Habit {
+    /// Nur "auf jeden Fall" und "sollte" zählen in Serien; "wäre schön" nie.
+    pub fn counts_streak(&self) -> bool {
+        self.priority != "nice"
+    }
+
+    /// `(aktuell, beste)` Serie, bei "wäre schön" immer `(0, 0)`.
+    pub fn streaks(&self, days: &BTreeSet<NaiveDate>, skips: &BTreeSet<NaiveDate>, today: NaiveDate) -> (u32, u32) {
+        if self.counts_streak() { schedule::streaks(&self.schedule(), self.start(), days, skips, today) } else { (0, 0) }
+    }
+
     /// Rhythmus für Serien und Stärke: Wochentage, an denen das Habit wegen seiner Zeitfenster nie dran ist, fallen weg.
     pub fn schedule(&self) -> Schedule {
         self.schedule_with(self.blocked_days)
@@ -144,6 +156,12 @@ pub struct HabitInput {
     pub minimal: String,
     #[serde(default)]
     pub minimal_target: Option<f64>,
+    #[serde(default = "default_priority")]
+    pub priority: String,
+}
+
+pub fn default_priority() -> String {
+    "must".into()
 }
 
 fn default_mode() -> String {
@@ -240,6 +258,9 @@ impl HabitInput {
         if !["build", "quit"].contains(&self.mode.as_str()) {
             return Err(AppError::BadRequest("Unbekannte Richtung.".into()));
         }
+        if !PRIORITIES.contains(&self.priority.as_str()) {
+            return Err(AppError::BadRequest("Unbekannte Priorität.".into()));
+        }
         self.minimal = self.minimal.trim().chars().take(60).collect();
         if self.kind == "check" {
             self.minimal_target = None;
@@ -298,12 +319,14 @@ impl HabitInput {
     }
 }
 
+pub const PRIORITIES: [&str; 3] = ["must", "should", "nice"];
+
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target, priority";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
-        "SELECT {HABIT_COLS} FROM habits WHERE user_id = ? {} ORDER BY archived, sort, id",
+        "SELECT {HABIT_COLS} FROM habits WHERE user_id = ? {} ORDER BY archived, CASE priority WHEN 'must' THEN 0 WHEN 'should' THEN 1 ELSE 2 END, sort, id",
         if with_archived { "" } else { "AND archived = 0" }
     );
     let mut list = sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?;
@@ -317,8 +340,8 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
             reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
-            nudge, mode, minimal, minimal_target)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            nudge, mode, minimal, minimal_target, priority)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -345,6 +368,7 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.mode)
     .bind(&input.minimal)
     .bind(input.minimal_target)
+    .bind(&input.priority)
     .fetch_one(db)
     .await?;
     save_windows(db, user_id, id, &input.windows).await?;
@@ -799,7 +823,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             continue;
         }
         let weekly_met = s.freq == Freq::Weekly && week_done >= s.per_week;
-        let (streak, best) = schedule::streaks(&s, h.start(), set, skip_set, date);
+        let (streak, best) = h.streaks(set, skip_set, date);
         items.push(Item {
             open: !done && !weekly_met && !skipped,
             complete: done || weekly_met || skipped,
@@ -909,7 +933,7 @@ pub async fn stats(db: &SqlitePool, user_id: i64, year: Option<i32>, f: &Filter)
         if let Some(first) = set.iter().next() {
             first_year = first_year.min(first.year());
         }
-        let (streak, best) = schedule::streaks(&h.schedule(), h.start(), set, skips.get(&h.id).unwrap_or(&empty), now);
+        let (streak, best) = h.streaks(set, skips.get(&h.id).unwrap_or(&empty), now);
         let r = rate(h, set, now, 30);
         total += set.len() as u32;
         rate_sum += r;
