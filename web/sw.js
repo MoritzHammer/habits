@@ -1,5 +1,5 @@
 // Service Worker: Shell offline, Daten zuerst vom Netz. Bei Änderungen unter web/ die Version erhöhen.
-const VERSION = "v46";
+const VERSION = "v48";
 const SHELL = `habits-shell-${VERSION}`;
 const DATA = `habits-data-${VERSION}`;
 const PRECACHE = [

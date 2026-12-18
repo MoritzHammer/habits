@@ -726,3 +726,9 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 .pub-user-text { display: grid; gap: .125rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pub-switch { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .pub-switch select { max-width: 16rem; }
+/* Öffentliche Seite: Kopfleiste wie in der Bibliothek, mittig auf Inhaltsbreite, 68px hoch */
+.pub-page .site-header .wrap { width: min(100%, 72rem); max-width: none; margin-inline: auto; }
+.pub-page .site-header .wrap, .pub-page .header-inner { min-height: 4.25rem; }
+.pub-page .logo svg { width: 2rem; height: 2rem; }
+.pub-page .wordmark { font-size: 1.5rem; }
+.pub-page .pub-login { min-height: 2.75rem; padding-inline: 1.125rem; display: inline-flex; align-items: center; }
