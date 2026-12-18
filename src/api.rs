@@ -131,7 +131,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, nudge = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -156,6 +156,9 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.free_from)
     .bind(&input.free_to)
     .bind(input.nudge)
+    .bind(&input.mode)
+    .bind(&input.minimal)
+    .bind(input.minimal_target)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)
@@ -203,12 +206,14 @@ struct CheckBody {
     skip: bool,
     value: Option<f64>,
     note: Option<String>,
+    #[serde(default)]
+    minimal: bool,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let habit = habits::get_habit(&s.db, u.id, id).await?;
-    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note }).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal }).await?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 

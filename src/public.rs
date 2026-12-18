@@ -252,7 +252,7 @@ pub async fn adopt(State(s): State<AppState>, Extension(u): Extension<CurrentUse
         title: src.title, icon: src.icon, color: src.color, category_id: None, goal_id: None, freq: src.freq,
         per_week: src.per_week, weekdays: src.weekdays, reminder_time: None, reminder_days: 127, archived: false,
         kind: src.kind, target: src.target, unit: src.unit, reminder_extra: String::new(), reminder_lead: 0, after_id: None,
-        work_from: src.work_from, work_to: src.work_to, free_from: src.free_from, free_to: src.free_to, nudge: src.nudge,
+        work_from: src.work_from, work_to: src.work_to, free_from: src.free_from, free_to: src.free_to, nudge: src.nudge, mode: src.mode, minimal: src.minimal, minimal_target: src.minimal_target,
     };
     let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
     Ok((axum::http::StatusCode::CREATED, Json(habits::get_habit(&s.db, u.id, id).await?)))

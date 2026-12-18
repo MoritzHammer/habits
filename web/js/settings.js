@@ -202,12 +202,18 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const paintRoutine = async () => {
     const r = await api.get("/api/routine").catch(() => null);
     if (!r) { routineBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
-    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes })); };
+    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, jokers: r.jokers || 0 })); };
     const days = h("div", { class: "chips chips--wrap", role: "group", "aria-label": "Arbeitstage" }, DAY_LABELS.map((d, i) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!((r.workdays >> i) & 1)), onclick: (e) => {
       r.workdays ^= 1 << i;
       e.currentTarget.setAttribute("aria-pressed", String(!!((r.workdays >> i) & 1)));
       save();
     } }, d)));
+    const jokers = h("select", { class: "input", id: "jokers", "aria-label": "Joker-Tage pro Habit und Monat", onchange: async () => {
+      const res = await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, jokers: Number(jokers.value) }));
+      if (res) { r.jokers = res.jokers; toast(res.jokers ? `${res.jokers} Joker pro Habit und Monat.` : "Joker-Tage aus.", { kind: "ok" }); } else jokers.value = String(r.jokers || 0);
+    } },
+      ...[[0, "Aus, Überspringen ist unbegrenzt"], [1, "1 pro Habit und Monat"], [2, "2 pro Habit und Monat"], [3, "3 pro Habit und Monat"], [4, "4 pro Habit und Monat"], [5, "5 pro Habit und Monat"]]
+        .map(([v, l]) => h("option", { value: String(v), selected: v === (r.jokers || 0) }, l)));
     const nudge = h("select", { class: "input", "aria-label": "Nachfragen nach", onchange: () => { r.nudge_minutes = Number(nudge.value); save(); } },
       ...[[0, "Nie nachfragen"], [30, "Nach 30 Minuten"], [60, "Nach 1 Stunde"], [90, "Nach 90 Minuten"], [120, "Nach 2 Stunden"]]
         .map(([v, l]) => h("option", { value: String(v), selected: v === r.nudge_minutes }, l)));
@@ -215,7 +221,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("p", { class: "hint" }, "Jedes Habit kann ein Zeitfenster für Arbeitstage und eines für freie Tage haben. Frei sind die nicht markierten Wochentage und Zeiten mit einer Pause für alle Habits (Urlaub)."),
       h("div", { class: "field" }, h("span", { class: "label" }, "Arbeitstage"), days),
       h("div", { class: "field" }, h("span", { class: "label" }, "Nachfragen, wenn offen"), nudge),
-      h("p", { class: "hint" }, "Die Nachfrage kommt als Benachrichtigung, wenn ein Habit so lange nach Beginn seines Zeitfensters noch offen ist."));
+      h("p", { class: "hint" }, "Die Nachfrage kommt als Benachrichtigung, wenn ein Habit so lange nach Beginn seines Zeitfensters noch offen ist."),
+      h("div", { class: "field" }, h("label", { for: "jokers" }, "Joker-Tage (optional)"), jokers,
+        h("p", { class: "hint" }, "Mit Jokern begrenzt du das Überspringen: Jeder übersprungene Tag kostet einen Joker, danach bricht die Serie wieder. Aus heißt unbegrenzt überspringen.")));
   };
   paintRoutine();
 

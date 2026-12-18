@@ -49,6 +49,9 @@ pub struct Habit {
     pub free_from: Option<String>,
     pub free_to: Option<String>,
     pub nudge: bool,
+    pub mode: String,
+    pub minimal: String,
+    pub minimal_target: Option<f64>,
 }
 
 impl Habit {
@@ -108,6 +111,18 @@ pub struct HabitInput {
     pub free_to: Option<String>,
     #[serde(default = "yes")]
     pub nudge: bool,
+    /// build (aufbauen) oder quit (abbauen).
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    /// Minimalversion: Text (Ja/Nein) oder Mindestwert (Zahl).
+    #[serde(default)]
+    pub minimal: String,
+    #[serde(default)]
+    pub minimal_target: Option<f64>,
+}
+
+fn default_mode() -> String {
+    "build".into()
 }
 
 fn yes() -> bool {
@@ -197,6 +212,20 @@ impl HabitInput {
             }
             self.unit = self.unit.trim().chars().take(12).collect();
         }
+        if !["build", "quit"].contains(&self.mode.as_str()) {
+            return Err(AppError::BadRequest("Unbekannte Richtung.".into()));
+        }
+        self.minimal = self.minimal.trim().chars().take(60).collect();
+        if self.kind == "check" {
+            self.minimal_target = None;
+        } else {
+            // Mindestwert: nur sinnvoll unter dem Ziel und beim Aufbauen.
+            self.minimal_target = self.minimal_target.filter(|m| m.is_finite() && *m > 0.0 && *m < self.target && self.mode == "build");
+            self.minimal.clear();
+        }
+        if self.mode == "quit" {
+            self.minimal.clear();
+        }
         self.reminder_days &= 127;
         if self.reminder_days == 0 {
             self.reminder_days = 127;
@@ -245,7 +274,7 @@ impl HabitInput {
 }
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, work_from, work_to, free_from, free_to, nudge";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, work_from, work_to, free_from, free_to, nudge, mode, minimal, minimal_target";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
@@ -261,8 +290,8 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
             reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
-            work_from, work_to, free_from, free_to, nudge)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            work_from, work_to, free_from, free_to, nudge, mode, minimal, minimal_target)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -290,6 +319,9 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.free_from)
     .bind(&input.free_to)
     .bind(input.nudge)
+    .bind(&input.mode)
+    .bind(&input.minimal)
+    .bind(input.minimal_target)
     .fetch_one(db)
     .await?;
     Ok(id)
@@ -432,11 +464,12 @@ struct Entry {
     status: String,
     value: Option<f64>,
     note: String,
+    level: String,
 }
 
 async fn load_entries(db: &SqlitePool, user_id: i64, day: NaiveDate) -> AppResult<HashMap<i64, Entry>> {
     let rows: Vec<Entry> = sqlx::query_as(
-        "SELECT c.habit_id, c.status, c.value, c.note FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day = ?",
+        "SELECT c.habit_id, c.status, c.value, c.note, c.level FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day = ?",
     )
     .bind(user_id)
     .bind(fmt(day))
@@ -494,6 +527,8 @@ pub struct CheckChange {
     pub value: Option<f64>,
     /// `None` keeps the existing note.
     pub note: Option<String>,
+    /// Nur die Minimalversion geschafft: zählt als erledigt, wird markiert.
+    pub minimal: bool,
 }
 
 pub const NOTE_MAX: usize = 500;
@@ -512,6 +547,7 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
         None => old.map(|o| o.0).unwrap_or_default(),
     };
     let counting = habit.kind == "count";
+    let quit = habit.mode == "quit";
     let value = match (counting, c.value, c.done) {
         (true, Some(v), _) => {
             if !v.is_finite() || !(0.0..=1_000_000.0).contains(&v) {
@@ -519,38 +555,80 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
             }
             Some(v)
         }
+        (true, None, true) if c.minimal => Some(habit.minimal_target.unwrap_or(habit.target)),
         (true, None, true) => Some(habit.target),
         _ => None,
     };
+    let mut level = "full";
     let status = if c.skip {
         "skip"
     } else if counting && value.is_some() {
-        match value {
-            Some(v) if v >= habit.target => "done",
-            Some(v) if v > 0.0 => "part",
-            _ => "none",
+        let v = value.unwrap_or(0.0);
+        if quit {
+            // Abbauen: das Ziel ist eine Obergrenze, 0 ist das Beste.
+            if v <= habit.target { "done" } else { "part" }
+        } else if v >= habit.target {
+            "done"
+        } else if habit.minimal_target.is_some_and(|m| v >= m) {
+            level = "min";
+            "done"
+        } else if v > 0.0 {
+            "part"
+        } else {
+            "none"
         }
     } else if c.done {
+        if c.minimal && !habit.minimal.is_empty() {
+            level = "min";
+        }
         "done"
     } else {
         "none"
     };
+    if status == "skip" {
+        check_joker(db, habit, day).await?;
+    }
     if status == "none" && note.is_empty() {
         sqlx::query("DELETE FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).execute(db).await?;
         return Ok(());
     }
     sqlx::query(
-        "INSERT INTO checks (habit_id, day, status, value, note) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(habit_id, day) DO UPDATE SET status = excluded.status, value = excluded.value, note = excluded.note",
+        "INSERT INTO checks (habit_id, day, status, value, note, level) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(habit_id, day) DO UPDATE SET status = excluded.status, value = excluded.value, note = excluded.note, level = excluded.level",
     )
     .bind(habit.id)
     .bind(fmt(day))
     .bind(status)
     .bind(if status == "skip" || status == "none" { None } else { value })
     .bind(note)
+    .bind(level)
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Joker-Tage (Opt-in): Überspringen kostet einen Joker, pro Habit und Monat gibt es `jokers_per_month`.
+/// Ein schon übersprungener Tag kostet nichts. Bei 0 ist Überspringen unbegrenzt.
+async fn check_joker(db: &SqlitePool, habit: &Habit, day: NaiveDate) -> AppResult<()> {
+    let limit: i64 = sqlx::query_scalar("SELECT u.jokers_per_month FROM users u JOIN habits h ON h.user_id = u.id WHERE h.id = ?").bind(habit.id).fetch_one(db).await?;
+    if limit == 0 {
+        return Ok(());
+    }
+    let already: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = ? AND day = ? AND status = 'skip'").bind(habit.id).bind(fmt(day)).fetch_one(db).await?;
+    if already > 0 {
+        return Ok(());
+    }
+    let (from, to) = month_bounds(day);
+    let used: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = ? AND status = 'skip' AND day >= ? AND day <= ?").bind(habit.id).bind(fmt(from)).bind(fmt(to)).fetch_one(db).await?;
+    if used >= limit {
+        return Err(AppError::BadRequest(format!("Alle {limit} Joker dieses Monats sind verbraucht.")));
+    }
+    Ok(())
+}
+
+pub fn month_bounds(day: NaiveDate) -> (NaiveDate, NaiveDate) {
+    let from = day.with_day(1).unwrap_or(day);
+    (from, from + chrono::Months::new(1) - Duration::days(1))
 }
 
 pub async fn set_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, done: bool) -> AppResult<()> {
@@ -587,6 +665,10 @@ pub struct Item {
     pub week: Vec<WeekCell>,
     /// Zeitfenster der Routine für den Tagestyp dieses Tages.
     pub slot: Option<crate::routine::Slot>,
+    /// Minimalversion statt voller Leistung (zählt als erledigt).
+    pub minimal_done: bool,
+    /// Übrige Joker in diesem Monat, nur wenn Joker-Tage eingeschaltet sind.
+    pub jokers_left: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -626,6 +708,20 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
     let empty = BTreeSet::new();
     let day_type = crate::routine::day_type(db, user_id, date).await?;
     let free = crate::routine::is_free(day_type);
+    let jokers: i64 = sqlx::query_scalar("SELECT jokers_per_month FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
+    let mut joker_used: HashMap<i64, i64> = HashMap::new();
+    if jokers > 0 {
+        let (from, to) = month_bounds(date);
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT c.habit_id, COUNT(*) FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.status = 'skip' AND c.day >= ? AND c.day <= ? GROUP BY c.habit_id",
+        )
+        .bind(user_id)
+        .bind(fmt(from))
+        .bind(fmt(to))
+        .fetch_all(db)
+        .await?;
+        joker_used = rows.into_iter().collect();
+    }
     let mut items = Vec::new();
     for h in habits {
         let s = h.schedule();
@@ -658,6 +754,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
             week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),
             slot: h.slot(free),
+            minimal_done: done && entry.level == "min",
+            jokers_left: if jokers > 0 { Some((jokers - joker_used.get(&h.id).copied().unwrap_or(0)).max(0)) } else { None },
             done,
             week_done,
             week_target,

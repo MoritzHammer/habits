@@ -670,3 +670,61 @@ async fn review_month_and_year() {
     let (st, _) = call(&app, Method::GET, "/api/review?period=decade", None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn jokers_minimal_and_quit_mode() {
+    let (app, db) = app_with_db().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Sport", "minimal": "Nur 5 Minuten"}))).await;
+    let a_id = a["id"].as_i64().unwrap();
+    assert_eq!(a["minimal"], "Nur 5 Minuten");
+    // Minimalversion zählt als erledigt und wird markiert.
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{a_id}/check"), Some(json!({"minimal": true, "done": true}))).await;
+    assert_eq!((t["items"][0]["done"].clone(), t["items"][0]["minimal_done"].clone()), (json!(true), json!(true)));
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{a_id}/check"), Some(json!({"done": true}))).await;
+    assert_eq!(t["items"][0]["minimal_done"], false);
+    // Zahl-Habit mit Mindestwert: 3 von 10 reicht als Minimum, 1 nicht.
+    let (_, c) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Seiten", "kind": "count", "target": 10, "unit": "S.", "minimal_target": 3}))).await;
+    let c_id = c["id"].as_i64().unwrap();
+    assert_eq!(c["minimal_target"], 3.0);
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{c_id}/check"), Some(json!({"value": 4}))).await;
+    let item = t["items"].as_array().unwrap().iter().find(|i| i["habit"]["id"] == c_id).unwrap();
+    assert_eq!((item["done"].clone(), item["minimal_done"].clone()), (json!(true), json!(true)));
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{c_id}/check"), Some(json!({"value": 1}))).await;
+    let item = t["items"].as_array().unwrap().iter().find(|i| i["habit"]["id"] == c_id).unwrap();
+    assert_eq!(item["done"], false);
+    // Abbauen: Ziel ist eine Obergrenze.
+    let (_, q) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Kaffee", "kind": "count", "target": 2, "unit": "Tassen", "mode": "quit"}))).await;
+    let q_id = q["id"].as_i64().unwrap();
+    assert_eq!(q["mode"], "quit");
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{q_id}/check"), Some(json!({"value": 2}))).await;
+    let item = t["items"].as_array().unwrap().iter().find(|i| i["habit"]["id"] == q_id).unwrap();
+    assert_eq!(item["done"], true);
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{q_id}/check"), Some(json!({"value": 3}))).await;
+    let item = t["items"].as_array().unwrap().iter().find(|i| i["habit"]["id"] == q_id).unwrap();
+    assert_eq!(item["done"], false);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "mode": "kaputt"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Joker: Standard aus, dann unbegrenzt überspringen. Mit 1 Joker ist der zweite Tag im Monat gesperrt.
+    sqlx::query("UPDATE habits SET start_date = ?").bind(day(-40)).execute(&db).await.unwrap();
+    let skip = |d: String| json!({"date": d, "skip": true});
+    let first = chrono::NaiveDate::parse_from_str(&day(0), "%Y-%m-%d").unwrap().format("%Y-%m-01").to_string();
+    let second = chrono::NaiveDate::parse_from_str(&first, "%Y-%m-%d").unwrap() + chrono::Duration::days(1);
+    let second = second.format("%Y-%m-%d").to_string();
+    if first <= day(0) && second <= day(0) {
+        let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{a_id}/check"), Some(skip(first.clone()))).await;
+        assert_eq!(st, StatusCode::OK);
+        call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 31, "nudge_minutes": 60, "jokers": 1}))).await;
+        let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{a_id}/check"), Some(skip(second.clone()))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // Schon übersprungen kostet nichts, und ein anderes Habit hat eigene Joker.
+        let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{a_id}/check"), Some(skip(first.clone()))).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{c_id}/check"), Some(skip(second))).await;
+        assert_eq!(st, StatusCode::OK);
+    }
+    let (st, r) = call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 31, "nudge_minutes": 60, "jokers": 99}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, r2) = call(&app, Method::GET, "/api/routine", None).await;
+    assert!(r2["jokers"].is_number());
+    let _ = r;
+}

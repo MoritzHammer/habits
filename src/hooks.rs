@@ -119,7 +119,7 @@ pub async fn hook_all(State(s): State<AppState>, headers: HeaderMap) -> AppResul
     let view = habits::today_view(&s.db, user_id, date).await?;
     let mut n = 0;
     for it in view.items.iter().filter(|it| it.open && it.habit.kind != "count") {
-        habits::apply_check(&s.db, &it.habit, date, CheckChange { done: true, skip: false, value: None, note: None }).await?;
+        habits::apply_check(&s.db, &it.habit, date, CheckChange { done: true, skip: false, value: None, note: None, minimal: false }).await?;
         n += 1;
     }
     let after = habits::today_view(&s.db, user_id, date).await?;
@@ -136,6 +136,8 @@ pub struct HookInput {
     skip: Option<bool>,
     value: Option<f64>,
     note: Option<String>,
+    /// Nur die Minimalversion geschafft.
+    minimal: Option<bool>,
 }
 
 async fn find(s: &AppState, user_id: i64, key: &Value) -> AppResult<Habit> {
@@ -163,7 +165,7 @@ pub async fn hook_check(State(s): State<AppState>, headers: HeaderMap, Json(i): 
     let date = habits::checked_day(i.date.as_deref())?;
     let skip = i.skip.unwrap_or(false);
     let done = !skip && i.done.unwrap_or(i.value.is_none());
-    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value: i.value, note: i.note }).await?;
+    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value: i.value, note: i.note, minimal: i.minimal.unwrap_or(false) }).await?;
     let view = habits::today_view(&s.db, user_id, date).await?;
     let item = view.items.iter().find(|it| it.habit.id == habit.id);
     Ok(Json(json!({

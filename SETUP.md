@@ -167,3 +167,10 @@ Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) e
 **Benachrichtigungen:** Kurzbefehle können selbst keine Push-Nachrichten empfangen. Dafür gibt es Web-Push (Abschnitt 7) und ntfy mit dem Knopf "Erledigt" (Abschnitt 9). Als Erinnerung geht außerdem eine **Automation** in der Kurzbefehle-App: Zeit des Tages, dann **Kurzbefehl ausführen** (Habit eintragen), auf "Vor Ausführen fragen" gestellt. Dann erscheint zur Wunschzeit eine iOS-Mitteilung, ein Tipp öffnet die Auswahl.
 
 **Hinweis zur Datei:** Eine fertige `.shortcut`-Datei liegt nicht bei. iOS importiert nur signierte Kurzbefehle, und der Schlüssel gehört nicht in eine geteilte Datei. Die Schritte oben sind in wenigen Minuten gebaut.
+
+## 12. Joker-Tage, Abbauen und Minimalversion
+
+- **Joker-Tage (Opt-in):** Mehr, Benachrichtigungen und Routine, Joker-Tage. Aus ist der Standard, dann ist Überspringen unbegrenzt. Mit 1 bis 5 Jokern kostet jeder übersprungene Tag einen Joker pro Habit und Monat. Sind sie verbraucht, lehnt der Server das Überspringen ab. Pausen und Urlaub kosten keine Joker.
+- **Abbauen:** Im Habit-Editor Richtung "Abbauen". Du hakst ab, wenn du es heute geschafft hast, die Serie zählt "durchgehalten". Bei Zahl-Habits ist das Ziel eine Obergrenze (0 bis Ziel zählt als geschafft). Ein Tag ohne Eintrag zählt als nicht geschafft, es gibt keinen automatischen Erfolg.
+- **Minimalversion:** Ja/Nein-Habits bekommen einen Text ("Nur 5 Minuten"), Zahl-Habits einen Mindestwert. Das Menü des Habits (langer Druck) bietet "Nur Minimalversion". Sie zählt als erledigt, hält die Serie und wird als "Minimalversion" markiert.
+- **Rückblick:** Statistik, Rückblick: Woche, Monat oder Jahr mit Blättern. `GET /api/review?period=month&at=2026-12-01`.

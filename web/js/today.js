@@ -183,8 +183,9 @@ export async function renderToday(root, params) {
     const parts = [];
     if (item.paused) parts.push("Pause");
     else if (item.skipped) parts.push("Übersprungen");
-    else if (hb.kind === "count") parts.push(`${fmtNum(item.value ?? 0)} von ${fmtNum(hb.target)}${hb.unit ? ` ${hb.unit}` : ""}`);
+    else if (hb.kind === "count") parts.push(`${fmtNum(item.value ?? 0)} ${hb.mode === "quit" ? "bei höchstens" : "von"} ${fmtNum(hb.target)}${hb.unit ? ` ${hb.unit}` : ""}`);
     else parts.push(baseMeta(item));
+    if (item.minimal_done) parts.push("Minimalversion");
     if (item.open && item.overdue > 1.001) parts.push(`${Math.round(item.overdue * 100)} % überfällig`);
     else if (item.strength >= 0.05) parts.push(`Stärke ${Math.round(item.strength * 100)} %`);
     if (item.note) parts.push("Notiz");
@@ -194,7 +195,7 @@ export async function renderToday(root, params) {
 
   function baseMeta(item) {
     if (item.week_target) return `${item.week_done} von ${item.week_target} diese Woche`;
-    if (item.streak >= 2) return `${item.streak} ${item.streak === 1 ? "Tag" : "Tage"} in Folge`;
+    if (item.streak >= 2) return `${item.streak} ${item.streak === 1 ? "Tag" : "Tage"} ${item.habit.mode === "quit" ? "durchgehalten" : "in Folge"}`;
     return rhythmLabel(item.habit);
   }
 
@@ -456,7 +457,7 @@ export async function renderToday(root, params) {
           const v = Number(String(input.value).replace(",", "."));
           if (input.value === "" || !Number.isFinite(v) || v < 0) { toast("Bitte eine Zahl eingeben"); return; }
           close();
-          const done = v >= hb.target;
+          const done = hb.mode === "quit" ? v <= hb.target : v >= hb.target || (hb.minimal_target != null && v >= hb.minimal_target);
           const fresh = await setEntry(hb.id, { value: v, done });
           if (fresh && done) { haptics.success(); burst(rows.get(hb.id).main.querySelector(".check"), hb.color); }
         } }, "Speichern"),
@@ -484,11 +485,16 @@ export async function renderToday(root, params) {
       h("div", { class: "sheet-actions" },
         h("button", { type: "button", class: "btn", onclick: () => { close(); toggle(id); } }, item.done ? "Als offen markieren" : "Als erledigt markieren"),
         hb.kind === "count" && h("button", { type: "button", class: "btn", onclick: () => { close(); valueSheet(item); } }, "Wert eintragen"),
-        h("button", { type: "button", class: "btn", onclick: async () => {
+        hb.kind !== "count" && hb.minimal && !item.minimal_done && h("button", { type: "button", class: "btn", title: hb.minimal, onclick: async () => {
+          close();
+          const fresh = await setEntry(id, { done: true, minimal: true });
+          if (fresh) { haptics.success(); toast(`Minimalversion zählt: ${hb.minimal}`); }
+        } }, `Nur Minimalversion: ${hb.minimal}`),
+        h("button", { type: "button", class: "btn", disabled: !item.skipped && item.jokers_left === 0, title: item.jokers_left === 0 ? "Alle Joker dieses Monats sind verbraucht" : "Überspringen", onclick: async () => {
           close();
           await setEntry(id, item.skipped ? { done: false } : { skip: true });
           if (!item.skipped) toast("Übersprungen, die Serie bleibt erhalten");
-        } }, item.skipped ? "Überspringen aufheben" : "Überspringen"),
+        } }, item.skipped ? "Überspringen aufheben" : item.jokers_left != null ? `Joker einsetzen (${item.jokers_left} übrig)` : "Überspringen"),
         h("button", { type: "button", class: "btn", onclick: () => { close(); noteSheet(item); } }, item.note ? "Notiz bearbeiten" : "Notiz hinzufügen"),
         item.members > 0 && h("button", { type: "button", class: "btn", onclick: () => { close(); membersSheet(hb); } }, "Gemeinsam ansehen"),
         isToday && h("button", { type: "button", class: "btn", onclick: async () => {
