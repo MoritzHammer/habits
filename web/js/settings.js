@@ -3,6 +3,7 @@ import { h, clear } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet } from "./ui.js";
+import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
 function seg(options, value, onChange) {
   const box = h("div", { class: "seg", role: "group" });
@@ -53,6 +54,27 @@ export async function renderSettings(root) {
     if (r) { haptics.success(); toast(`${r.created} neu, ${r.matched} vorhanden, ${r.checks} Einträge`); }
   } });
 
+  const lockBox = h("div", { class: "stack-sm" });
+  const paintLock = async () => {
+    clear(lockBox);
+    if (!(await lockSupported())) {
+      lockBox.append(h("p", { class: "hint" }, "Dieses Gerät oder dieser Zugang (nur über https) unterstützt keine Sperre per Biometrie."));
+      return;
+    }
+    lockBox.append(
+      toggle("Mit Biometrie sperren", "Face ID, Touch ID oder Gerätecode beim Öffnen", lockEnabled(), async (on) => {
+        try { if (on) await enableLock(); else await disableLock(); haptics.success(); }
+        catch { toast("Nicht bestätigt, die Sperre bleibt unverändert"); }
+        paintLock();
+      }));
+    if (lockEnabled()) {
+      lockBox.append(h("span", { class: "label" }, "Sperren nach"),
+        seg([["0", "Sofort"], ["60", "1 Minute"], ["300", "5 Minuten"]], String(lockDelay()), (v) => setLockDelay(Number(v))));
+    }
+    lockBox.append(h("p", { class: "hint" }, "Die Sperre gilt nur auf diesem Gerät und schützt vor fremdem Zugriff. Die Anmeldung am Server bleibt davon unberührt."));
+  };
+  paintLock();
+
   const keyBox = h("div", { class: "stack-sm" });
   const paintKey = (key) => {
     clear(keyBox);
@@ -79,6 +101,7 @@ export async function renderSettings(root) {
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
