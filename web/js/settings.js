@@ -1,8 +1,8 @@
 import { api, guard } from "./api.js";
-import { h, clear } from "./util.js";
+import { h, clear, todayStr, addDays } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
-import { toast, confirmSheet } from "./ui.js";
+import { toast, confirmSheet, openSheet } from "./ui.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
 function seg(options, value, onChange) {
@@ -75,6 +75,96 @@ export async function renderSettings(root) {
   };
   paintLock();
 
+  // Pausen und Urlaub
+  const pauseBox = h("div", { class: "stack-sm" });
+  const paintPauses = async () => {
+    const [list, habits] = await Promise.all([api.get("/api/pauses").catch(() => []), api.get("/api/habits").catch(() => [])]);
+    clear(pauseBox);
+    const from = h("input", { class: "input", type: "date", id: "pause-from", value: todayStr() });
+    const to = h("input", { class: "input", type: "date", id: "pause-to", value: addDays(todayStr(), 6) });
+    const which = h("select", { class: "input", "aria-label": "Für welche Habits" }, h("option", { value: "" }, "Alle Habits"),
+      ...habits.filter((x) => !x.archived).map((x) => h("option", { value: String(x.id) }, x.title)));
+    const note = h("input", { class: "input", maxLength: 80, placeholder: "z. B. Urlaub, krank", "aria-label": "Grund" });
+    pauseBox.append(
+      list.length ? h("div", {}, list.map((p) => h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, `${p.start_date.split("-").reverse().join(".")} bis ${p.end_date.split("-").reverse().join(".")}`),
+        h("span", { class: "meta-label" }, `${p.habit_title || "Alle Habits"}${p.note ? `, ${p.note}` : ""}`),
+        h("button", { type: "button", class: "btn btn--sm", onclick: async () => { await guard(() => api.del(`/api/pauses/${p.id}`)); paintPauses(); } }, "Beenden")))) : h("p", { class: "hint" }, "Keine Pause eingetragen."),
+      h("div", { class: "field" }, h("label", { for: "pause-from" }, "Von"), from),
+      h("div", { class: "field" }, h("label", { for: "pause-to" }, "Bis"), to),
+      h("div", { class: "field" }, h("label", {}, "Für"), which),
+      h("div", { class: "field" }, h("label", {}, "Grund (optional)"), note),
+      h("button", { type: "button", class: "btn", onclick: async () => {
+        const r = await guard(() => api.post("/api/pauses", { habit_id: which.value ? Number(which.value) : null, start_date: from.value, end_date: to.value, note: note.value }));
+        if (r) { haptics.success(); toast("Pause eingetragen"); paintPauses(); }
+      } }, "Pause eintragen"));
+  };
+  paintPauses();
+
+  // Zugangsschlüssel für Automationen
+  const tokenBox = h("div", { class: "stack-sm" });
+  const paintTokens = async () => {
+    const list = await api.get("/api/tokens").catch(() => []);
+    clear(tokenBox);
+    const name = h("input", { class: "input", maxLength: 40, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels" });
+    tokenBox.append(
+      list.length ? h("div", {}, list.map((t) => h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, t.name),
+        h("span", { class: "meta-label" }, t.last_used ? `Zuletzt benutzt ${t.last_used.slice(0, 16)} UTC` : "Noch nicht benutzt"),
+        h("button", { type: "button", class: "btn btn--sm btn--danger", onclick: () => confirmSheet("Schlüssel löschen?", "Automationen mit diesem Schlüssel funktionieren danach nicht mehr.", "Löschen", async () => { await guard(() => api.del(`/api/tokens/${t.id}`)); paintTokens(); }) }, "Löschen")))) : null,
+      h("div", { class: "field" }, h("label", {}, "Neuer Schlüssel"), name),
+      h("button", { type: "button", class: "btn", onclick: async () => {
+        const r = await guard(() => api.post("/api/tokens", { name: name.value }));
+        if (!r) return;
+        const curl = `curl -X POST ${location.origin}/api/hook -H "Authorization: Bearer ${r.token}" -H "Content-Type: application/json" -d '{"habit":"Name des Habits"}'`;
+        openSheet(`Schlüssel: ${r.name}`, [
+          h("p", { class: "hint" }, "Der Schlüssel wird nur jetzt angezeigt. Bitte sicher aufbewahren."),
+          h("div", { class: "token-box" }, r.token),
+          h("p", { class: "hint" }, "Beispiel zum Abhaken, auch für Kurzbefehle oder Home Assistant (rest_command):"),
+          h("pre", { class: "code" }, curl),
+          h("button", { type: "button", class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(r.token); toast("Schlüssel kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Schlüssel kopieren"),
+        ], { onClose: paintTokens });
+      } }, "Schlüssel erzeugen"),
+      h("p", { class: "hint" }, "Optionen im Aufruf: date (JJJJ-MM-TT), done (false macht rückgängig), value (Zahl-Habits), skip, note. Mit GET /api/hook erhält man die Liste der Habits. Läuft die App hinter Authelia, braucht /api/hook dort eine Ausnahmeregel (siehe SETUP.md)."));
+  };
+  paintTokens();
+
+  // Web-Push
+  const pushBox = h("div", { class: "stack-sm" });
+  const unb64 = (str) => Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const paintPush = async () => {
+    clear(pushBox);
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !window.isSecureContext) {
+      pushBox.append(h("p", { class: "hint" }, "Dieses Gerät oder dieser Zugang (nur über https) unterstützt keine Benachrichtigungen. Auf dem iPhone muss die App zuerst zum Home-Bildschirm hinzugefügt werden."));
+      return;
+    }
+    const reg = await navigator.serviceWorker.ready.catch(() => null);
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    pushBox.append(toggle("Erinnerungen als Benachrichtigung", "Zu den Erinnerungszeiten, mit Knopf Erledigt", !!sub && Notification.permission === "granted", async (on) => {
+      try {
+        if (on) {
+          if ((await Notification.requestPermission()) !== "granted") { toast("Benachrichtigungen sind in den Einstellungen des Geräts blockiert"); return paintPush(); }
+          const { public_key } = await api.get("/api/push/key");
+          const made = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(public_key) });
+          await api.post("/api/push/subscribe", made.toJSON());
+          haptics.success();
+        } else if (sub) {
+          await api.post("/api/push/unsubscribe", { endpoint: sub.endpoint });
+          await sub.unsubscribe();
+        }
+      } catch (e) { toast(e.message || "Das hat nicht geklappt"); }
+      paintPush();
+    }));
+    if (sub) {
+      pushBox.append(h("button", { type: "button", class: "btn", onclick: async () => {
+        const r = await guard(() => api.post("/api/push/test"));
+        if (r) toast(r.sent ? "Testnachricht gesendet" : "Es konnte nichts gesendet werden");
+      } }, "Testnachricht senden"));
+    }
+    pushBox.append(h("p", { class: "hint" }, "Erinnert wird zur Zeit des Habits (inklusive Vorlauf und weiterer Zeiten), aber nur wenn es noch offen ist und keine Pause läuft. Montags kommt der Wochenrückblick. Gilt pro Gerät."));
+  };
+  paintPush();
+
   const keyBox = h("div", { class: "stack-sm" });
   const paintKey = (key) => {
     clear(keyBox);
@@ -101,6 +191,11 @@ export async function renderSettings(root) {
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
+      h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
+      h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),

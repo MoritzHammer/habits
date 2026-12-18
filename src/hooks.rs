@@ -1,0 +1,132 @@
+//! Access tokens for automations (Home Assistant, iOS Shortcuts, scripts) that tick habits off.
+//! A token can only list habit names and write entries, nothing else. Only its SHA-256 hash is stored.
+
+use axum::{
+    extract::{Path, State},
+    http::{header, HeaderMap, StatusCode},
+    Extension, Json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    auth::CurrentUser,
+    error::{AppError, AppResult},
+    habits::{self, CheckChange, Habit},
+    state::AppState,
+};
+
+const MAX_TOKENS: i64 = 20;
+
+fn hash(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct TokenRow {
+    id: i64,
+    name: String,
+    created_at: String,
+    last_used: Option<String>,
+}
+
+pub async fn list(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Vec<TokenRow>>> {
+    Ok(Json(sqlx::query_as("SELECT id, name, created_at, last_used FROM api_tokens WHERE user_id = ? ORDER BY id").bind(u.id).fetch_all(&s.db).await?))
+}
+
+#[derive(Deserialize)]
+pub struct NewToken {
+    name: String,
+}
+
+/// The token itself is returned exactly once.
+pub async fn create(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<NewToken>) -> AppResult<(StatusCode, Json<Value>)> {
+    let name: String = i.name.trim().chars().take(40).collect();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("Der Name fehlt.".into()));
+    }
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM api_tokens WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
+    if n >= MAX_TOKENS {
+        return Err(AppError::BadRequest("Es sind höchstens 20 Schlüssel möglich.".into()));
+    }
+    let token = format!("hbt_{}", crate::widget::new_key()?);
+    let id: i64 = sqlx::query_scalar("INSERT INTO api_tokens (user_id, name, token_hash) VALUES (?, ?, ?) RETURNING id")
+        .bind(u.id)
+        .bind(&name)
+        .bind(hash(&token))
+        .fetch_one(&s.db)
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name, "token": token }))))
+}
+
+pub async fn delete(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    sqlx::query("DELETE FROM api_tokens WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn user_for_token(s: &AppState, headers: &HeaderMap) -> AppResult<i64> {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| t.starts_with("hbt_") && t.len() < 100);
+    let Some(token) = bearer else { return Err(AppError::Unauthorized("Authorization: Bearer <Schlüssel> fehlt.".into())) };
+    let row: Option<(i64, i64)> = sqlx::query_as("SELECT id, user_id FROM api_tokens WHERE token_hash = ?").bind(hash(token)).fetch_optional(&s.db).await?;
+    let Some((id, user_id)) = row else { return Err(AppError::Unauthorized("Der Schlüssel ist ungültig.".into())) };
+    let _ = sqlx::query("UPDATE api_tokens SET last_used = datetime('now') WHERE id = ?").bind(id).execute(&s.db).await;
+    Ok(user_id)
+}
+
+/// Habit names and ids, so that a shortcut can offer a choice.
+pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {
+    let user_id = user_for_token(&s, &headers).await?;
+    let list = habits::list_habits(&s.db, user_id, false).await?;
+    Ok(Json(json!({ "habits": list.iter().map(|h| json!({ "id": h.id, "title": h.title, "kind": h.kind })).collect::<Vec<_>>() })))
+}
+
+#[derive(Deserialize)]
+pub struct HookInput {
+    /// Id or exact title (case insensitive).
+    habit: Value,
+    date: Option<String>,
+    /// Default is true. false clears the entry.
+    done: Option<bool>,
+    skip: Option<bool>,
+    value: Option<f64>,
+    note: Option<String>,
+}
+
+async fn find(s: &AppState, user_id: i64, key: &Value) -> AppResult<Habit> {
+    let list = habits::list_habits(&s.db, user_id, false).await?;
+    let found = match key {
+        Value::Number(n) => n.as_i64().and_then(|id| list.iter().find(|h| h.id == id)),
+        Value::String(t) => {
+            let t = t.trim().to_lowercase();
+            list.iter().find(|h| h.title.to_lowercase() == t).or_else(|| t.parse::<i64>().ok().and_then(|id| list.iter().find(|h| h.id == id)))
+        }
+        _ => None,
+    };
+    found.cloned().ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))
+}
+
+/// Ticks a habit off (or sets a value, skips, clears) with a token instead of a login.
+pub async fn hook_check(State(s): State<AppState>, headers: HeaderMap, Json(i): Json<HookInput>) -> AppResult<Json<Value>> {
+    let user_id = user_for_token(&s, &headers).await?;
+    let habit = find(&s, user_id, &i.habit).await?;
+    let date = habits::checked_day(i.date.as_deref())?;
+    let skip = i.skip.unwrap_or(false);
+    let done = !skip && i.done.unwrap_or(i.value.is_none());
+    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value: i.value, note: i.note }).await?;
+    let view = habits::today_view(&s.db, user_id, date).await?;
+    let item = view.items.iter().find(|it| it.habit.id == habit.id);
+    Ok(Json(json!({
+        "ok": true,
+        "habit": habit.title,
+        "date": habits::fmt(date),
+        "done": item.is_some_and(|it| it.done),
+        "streak": item.map(|it| it.streak),
+        "open_today": view.summary.open,
+    })))
+}

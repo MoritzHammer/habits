@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
+base64ct = { version = "1", features = ["alloc", "std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 hex = "0.4"
 ipnet = "2"
@@ -17,6 +18,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
@@ -25,6 +27,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ulid = "1"
 url = "2"
+web-push-native = "0.6.0"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

@@ -8,6 +8,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     error::{AppError, AppResult},
+    mood::Mood,
     schedule::{self, Freq, Schedule},
 };
 
@@ -38,6 +39,8 @@ pub struct Habit {
     pub unit: String,
     pub reminder_extra: String,
     pub reminder_lead: i64,
+    pub after_id: Option<i64>,
+    pub share_code: Option<String>,
 }
 
 impl Habit {
@@ -84,6 +87,8 @@ pub struct HabitInput {
     pub reminder_extra: String,
     #[serde(default)]
     pub reminder_lead: i64,
+    /// Habit that this one follows in a chain.
+    pub after_id: Option<i64>,
 }
 
 pub fn valid_time(t: &str) -> bool {
@@ -201,8 +206,8 @@ impl HabitInput {
     }
 }
 
-const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead";
+pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
@@ -217,8 +222,8 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(user_id).fetch_one(db).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
-            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?) RETURNING id",
+            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -240,6 +245,7 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.unit)
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
+    .bind(input.after_id)
     .fetch_one(db)
     .await?;
     Ok(id)
@@ -280,6 +286,24 @@ pub async fn check_refs(db: &SqlitePool, user_id: i64, category: Option<i64>, go
     Ok(())
 }
 
+/// A chain follows one habit of the same user and must not loop back to itself.
+pub async fn check_chain(db: &SqlitePool, user_id: i64, id: Option<i64>, after: Option<i64>) -> AppResult<()> {
+    let Some(mut cur) = after else { return Ok(()) };
+    if Some(cur) == id {
+        return Err(AppError::BadRequest("Ein Habit kann nicht auf sich selbst folgen.".into()));
+    }
+    for _ in 0..30 {
+        let row: Option<(Option<i64>,)> = sqlx::query_as("SELECT after_id FROM habits WHERE id = ? AND user_id = ?").bind(cur).bind(user_id).fetch_optional(db).await?;
+        let Some((next,)) = row else { return Err(AppError::BadRequest("Das Habit für die Kette gibt es nicht.".into())) };
+        match next {
+            Some(n) if Some(n) == id => return Err(AppError::BadRequest("Die Kette würde sich im Kreis drehen.".into())),
+            Some(n) => cur = n,
+            None => return Ok(()),
+        }
+    }
+    Err(AppError::BadRequest("Die Kette ist zu lang.".into()))
+}
+
 /// All completion days of the user's habits.
 pub async fn load_days(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, BTreeSet<NaiveDate>>> {
     let rows: Vec<(i64, String)> = sqlx::query_as(
@@ -299,6 +323,41 @@ pub async fn load_days(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, 
 
 /// All skipped days of the user's habits (neutral for streaks and strength).
 pub async fn load_skips(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, BTreeSet<NaiveDate>>> {
+    let mut map = load_skip_rows(db, user_id).await?;
+    for (id, days) in pause_days(db, user_id).await? {
+        map.entry(id).or_default().extend(days);
+    }
+    Ok(map)
+}
+
+/// Days covered by a pause (all habits or one), expanded per habit.
+pub async fn pause_days(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, BTreeSet<NaiveDate>>> {
+    let pauses: Vec<(Option<i64>, String, String)> = sqlx::query_as("SELECT habit_id, start_date, end_date FROM pauses WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
+    if pauses.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
+    let mut map: HashMap<i64, BTreeSet<NaiveDate>> = HashMap::new();
+    for (habit, start, end) in pauses {
+        let (Ok(mut d), Ok(end)) = (parse_day(&start), parse_day(&end)) else { continue };
+        let end = end.min(today() + Duration::days(1));
+        let targets: Vec<i64> = match habit {
+            Some(h) => vec![h],
+            None => ids.clone(),
+        };
+        let mut n = 0;
+        while d <= end && n < 400 {
+            for t in &targets {
+                map.entry(*t).or_default().insert(d);
+            }
+            d += Duration::days(1);
+            n += 1;
+        }
+    }
+    Ok(map)
+}
+
+async fn load_skip_rows(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, BTreeSet<NaiveDate>>> {
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT c.habit_id, c.day FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.status = 'skip'",
     )
@@ -349,7 +408,7 @@ async fn load_week(db: &SqlitePool, user_id: i64, start: NaiveDate) -> AppResult
     Ok(map)
 }
 
-fn week_cells(h: &Habit, start: NaiveDate, rows: Option<&HashMap<String, String>>) -> Vec<WeekCell> {
+fn week_cells(h: &Habit, start: NaiveDate, rows: Option<&HashMap<String, String>>, paused: Option<&BTreeSet<NaiveDate>>) -> Vec<WeekCell> {
     let s = h.schedule();
     let now = today();
     (0..7)
@@ -361,6 +420,7 @@ fn week_cells(h: &Habit, start: NaiveDate, rows: Option<&HashMap<String, String>
                 Some("done") => "done",
                 Some("part") => "part",
                 Some("skip") => "skip",
+                _ if paused.is_some_and(|p| p.contains(&d)) => "skip",
                 _ if !s.scheduled_on(d) => "off",
                 _ if d < h.start() && d <= now => "none",
                 _ if d > now => "future",
@@ -459,6 +519,10 @@ pub struct Item {
     pub streak: u32,
     pub best: u32,
     pub skipped: bool,
+    /// Covered by a pause or vacation.
+    pub paused: bool,
+    /// People who share this habit (0 = not shared).
+    pub members: u32,
     /// Progress of a counting habit (also below the target).
     pub value: Option<f64>,
     pub note: String,
@@ -486,6 +550,7 @@ pub struct Summary {
 
 #[derive(Debug, Serialize)]
 pub struct Today {
+    pub mood: Option<Mood>,
     pub date: String,
     pub is_today: bool,
     pub items: Vec<Item>,
@@ -496,6 +561,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
     let habits = list_habits(db, user_id, false).await?;
     let days = load_days(db, user_id).await?;
     let skips = load_skips(db, user_id).await?;
+    let pauses = pause_days(db, user_id).await?;
+    let counts = crate::sharing::member_counts(db, &habits).await?;
     let entries = load_entries(db, user_id, date).await?;
     let week_start = schedule::week_start(date);
     let week_rows = load_week(db, user_id, week_start).await?;
@@ -507,7 +574,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         let skip_set = skips.get(&h.id).unwrap_or(&empty);
         let entry = entries.get(&h.id).cloned().unwrap_or_default();
         let done = set.contains(&date);
-        let skipped = entry.status == "skip";
+        let paused = pauses.get(&h.id).is_some_and(|p| p.contains(&date));
+        let skipped = entry.status == "skip" || (paused && !done);
         let week_done = schedule::week_count(set, date);
         let week_target = if s.freq == Freq::Weekly { s.per_week } else { 0 };
         let scheduled = s.scheduled_on(date);
@@ -523,11 +591,13 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             open: !done && !weekly_met && !skipped,
             complete: done || weekly_met || skipped,
             skipped,
+            paused,
+            members: h.share_code.as_ref().and_then(|c| counts.get(c)).copied().unwrap_or(0),
             value: entry.value,
             note: entry.note,
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
-            week: week_cells(&h, week_start, week_rows.get(&h.id)),
+            week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),
             done,
             week_done,
             week_target,
@@ -541,7 +611,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         complete: items.iter().filter(|i| i.complete).count() as u32,
         open: items.iter().filter(|i| i.open).count() as u32,
     };
-    Ok(Today { date: fmt(date), is_today: date == today(), items, summary })
+    let mood = crate::mood::get(db, user_id, date).await?;
+    Ok(Today { mood, date: fmt(date), is_today: date == today(), items, summary })
 }
 
 // ---------------------------------------------------------------- Statistik

@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { h, clear, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
 import { calendarSection } from "./calendar.js";
+import { openReview } from "./review.js";
 import { renderWidget, heatGrid, legend } from "/widget/render.js";
 
 function mondayOnOrBefore(str) {
@@ -26,6 +27,9 @@ export async function renderStats(root, params) {
     clear(root).append(h("p", { class: "hint" }, e.message));
     return;
   }
+  const [ach, moodStats, review] = await Promise.all([
+    api.get("/api/achievements").catch(() => null), api.get("/api/mood/stats").catch(() => null), api.get("/api/review").catch(() => null),
+  ]);
   const go = (patch) => {
     const p = new URLSearchParams({ y: year, f: filter, ...patch });
     if (!p.get("f")) p.delete("f");
@@ -61,7 +65,10 @@ export async function renderStats(root, params) {
     h("div", { class: "kpis" },
       kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
       kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage")),
+    ach ? levelSection(ach) : null,
+    review?.has_data ? h("button", { type: "button", class: "btn btn--block", onclick: () => openReview(review) }, "Wochenrückblick ansehen") : null,
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender"), calendarSection(habits)),
+    moodStats ? moodSection(moodStats) : null,
     h("section", { class: "stack-sm" },
       h("div", { class: "row row--between" },
         h("h2", { class: "shelf-title" }, `Heatmap ${year}`),
@@ -78,4 +85,38 @@ export async function renderStats(root, params) {
         h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(x.rate30) } })))) : h("p", { class: "hint" }, "Noch keine Daten.")),
   ));
   void monthShort; void addDays;
+}
+
+function levelSection(a) {
+  const span = Math.max(1, a.xp_next - a.xp_start);
+  const done = a.badges.filter((b) => b.unlocked).length;
+  return h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Level und Erfolge"),
+    h("div", { class: "level-card" },
+      h("div", { class: "row row--between" }, h("span", { class: "num" }, `Level ${a.level}`), h("span", { class: "meta-label" }, `${a.xp} XP`)),
+      h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(((a.xp - a.xp_start) / span) * 100)}%` } })),
+      h("span", { class: "meta-label" }, `Noch ${a.xp_next - a.xp} XP bis Level ${a.level + 1}. Je Eintrag 10 XP, dazu Serien und Erfolge.`)),
+    h("div", { class: "badges" }, a.badges.map((b) =>
+      h("div", { class: `badge-card${b.unlocked ? "" : " is-locked"}${b.new ? " is-new" : ""}` },
+        h("span", { class: "glyph", "aria-hidden": "true" }, b.icon),
+        h("span", { class: "panel-title" }, b.title),
+        h("span", { class: "meta-label" }, b.unlocked ? b.desc : `${b.desc} (${b.progress} von ${b.goal})`)))),
+    h("p", { class: "hint" }, `${done} von ${a.badges.length} Erfolgen freigeschaltet.`));
+}
+
+function moodSection(m) {
+  if (!m.tracked) return h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Stimmung"), h("p", { class: "hint" }, "Trag unter Heute Stimmung und Energie ein. Hier siehst du dann, welche Habits zu besseren Tagen passen."));
+  const f = (v) => (v == null ? "" : String(Math.round(v * 10) / 10).replace(".", ","));
+  const bars = h("div", { class: "bars", "aria-hidden": "true" }, m.series.slice(-30).map((d) =>
+    h("div", { class: "col" }, h("i", { style: { height: `${Math.max(3, ((d.mood || 0) / 5) * 100)}%` }, title: `${d.day}: ${d.mood ?? "-"}` }))));
+  return h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Stimmung"),
+    h("div", { class: "kpis" },
+      h("div", { class: "kpi" }, h("span", { class: "num" }, f(m.avg_mood) || "-"), h("span", { class: "meta-label" }, "Ø Stimmung")),
+      h("div", { class: "kpi" }, h("span", { class: "num" }, f(m.avg_energy) || "-"), h("span", { class: "meta-label" }, "Ø Energie"))),
+    bars,
+    m.habits.length ? h("div", {}, m.habits.map((x) => {
+      const diff = x.with - x.without;
+      return h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, `${x.icon ? `${x.icon} ` : ""}${x.title}`),
+        h("span", { class: "meta-label" }, `${x.metric === "mood" ? "Stimmung" : "Energie"} Ø ${f(x.with)} an Tagen mit, ${f(x.without)} ohne (${diff >= 0 ? "+" : ""}${f(diff)})`));
+    })) : h("p", { class: "hint" }, "Sobald an mindestens je drei Tagen mit und ohne ein Habit eine Stimmung eingetragen ist, erscheint hier der Vergleich. Das zeigt einen Zusammenhang, nicht unbedingt eine Ursache."));
 }

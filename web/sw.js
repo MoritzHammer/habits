@@ -1,11 +1,11 @@
 // Service Worker: Shell offline, Daten zuerst vom Netz. Bei Änderungen unter web/ die Version erhöhen.
-const VERSION = "v6";
+const VERSION = "v8";
 const SHELL = `habits-shell-${VERSION}`;
 const DATA = `habits-data-${VERSION}`;
 const PRECACHE = [
   "/", "/css/style.css", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
   "/js/ui-boot.js", "/js/app.js", "/js/util.js", "/js/api.js", "/js/prefs.js", "/js/haptics.js", "/js/fx.js", "/js/ui.js",
-  "/js/longpress.js", "/js/today.js", "/js/habits.js", "/js/habit-editor.js", "/js/stats.js", "/js/calendar.js", "/js/lock.js", "/js/settings.js", "/widget/render.js",
+  "/js/longpress.js", "/js/today.js", "/js/habits.js", "/js/habit-editor.js", "/js/stats.js", "/js/calendar.js", "/js/lock.js", "/js/mood.js", "/js/review.js", "/js/settings.js", "/widget/render.js",
   "/fonts/big-shoulders-display-latin.woff2", "/fonts/instrument-sans-latin.woff2",
 ];
 
@@ -53,4 +53,34 @@ self.addEventListener("fetch", (e) => {
       return hit || net;
     }),
   );
+});
+
+// Web-Push: Erinnerung mit Knopf "Erledigt" direkt in der Benachrichtigung.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* ohne Inhalt */ }
+  e.waitUntil(self.registration.showNotification(d.title || "Habits", {
+    body: d.body || "",
+    tag: d.tag,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    data: { habit_id: d.habit_id, date: d.date, url: d.url || "/" },
+    actions: d.actions && d.actions.includes("done") ? [{ action: "done", title: "Erledigt" }] : [],
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  const d = e.notification.data || {};
+  e.notification.close();
+  if (e.action === "done" && d.habit_id) {
+    e.waitUntil(
+      fetch(`/api/habits/${d.habit_id}/check`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+        body: JSON.stringify({ date: d.date, done: true }),
+      }).then((r) => { if (!r.ok) throw new Error("fehlgeschlagen"); })
+        .catch(() => self.registration.showNotification("Habits", { body: "Abhaken hat nicht geklappt. Bitte in der App öffnen.", tag: "fehler", icon: "/icons/icon-192.png" })),
+    );
+    return;
+  }
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => (list.length ? list[0].focus() : self.clients.openWindow(d.url || "/"))));
 });

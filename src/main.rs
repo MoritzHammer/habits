@@ -1,3 +1,4 @@
+mod achievements;
 mod api;
 mod assets;
 mod auth;
@@ -5,8 +6,14 @@ mod caldav;
 mod config;
 mod error;
 mod habits;
+mod hooks;
+mod mood;
+mod pauses;
 mod portability;
+mod push;
+mod review;
 mod schedule;
+mod sharing;
 mod state;
 mod widget;
 
@@ -75,7 +82,9 @@ async fn main() -> anyhow::Result<()> {
     if config.auth_mode == config::AuthMode::None {
         tracing::warn!("AUTH_MODE=none: keine Anmeldung, nur für lokale Tests");
     }
-    let app = build_app(AppState::new(db, config));
+    let state = AppState::new(db, config);
+    push::spawn_scheduler(state.clone());
+    let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| format!("Bind auf {addr} fehlgeschlagen"))?;
     tracing::info!("habits läuft auf {addr}");
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;

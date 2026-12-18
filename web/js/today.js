@@ -6,6 +6,8 @@ import { pressable } from "./longpress.js";
 import { openSheet, toast } from "./ui.js";
 import { openEditor } from "./habit-editor.js";
 import { ring, updateRing } from "/widget/render.js";
+import { moodCard } from "./mood.js";
+import { openReview } from "./review.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
 const QUEUE_KEY = "habits.queue";
@@ -30,13 +32,34 @@ export async function flushQueue() {
   else toast(`${plural(q.length, "Eintrag", "Einträge")} synchronisiert`);
 }
 
+let achievementsAt = 0;
+/** Zeigt neu freigeschaltete Erfolge genau einmal an. */
+export async function checkAchievements() {
+  if (Date.now() - achievementsAt < 2500) return;
+  achievementsAt = Date.now();
+  try {
+    const res = await api.get("/api/achievements");
+    const fresh = res.badges.filter((b) => b.new);
+    if (!fresh.length) return;
+    await api.post("/api/achievements/seen");
+    haptics.streak();
+    fresh.forEach((b, i) => setTimeout(() => toast(`Erfolg: ${b.title}`, { gold: true, ms: 4500 }), i * 900));
+  } catch { /* nicht kritisch */ }
+}
+
+const REVIEW_KEY = "habits.review";
+
 export async function renderToday(root, params) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get("d") || "") ? params.get("d") : todayStr();
   const isToday = date === todayStr();
   let view;
   let cats = [];
+  let review = null;
   try {
-    [view, cats] = await Promise.all([api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => [])]);
+    [view, cats, review] = await Promise.all([
+      api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => []),
+      isToday ? api.get("/api/review").catch(() => null) : null,
+    ]);
   } catch (e) {
     clear(root).append(h("p", { class: "hint" }, e.message));
     return;
@@ -47,7 +70,20 @@ export async function renderToday(root, params) {
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Kategorie filtern" });
   const weekHead = h("div", { class: "week-head", "aria-hidden": "true" });
   let catFilter = sessionStorage.getItem("habits.cat") || "";
-  const shown = () => view.items.filter((i) => !catFilter || String(i.habit.category_id) === catFilter);
+  const shown = () => chained(view.items.filter((i) => !catFilter || String(i.habit.category_id) === catFilter));
+  /** Habits, die auf ein anderes folgen, stehen direkt hinter diesem. */
+  function chained(items) {
+    const ids = new Set(items.map((i) => i.habit.id));
+    const out = [];
+    const place = (it, depth = 0) => {
+      out.push(it);
+      if (depth > 10) return;
+      for (const f of items.filter((x) => x.habit.after_id === it.habit.id && !out.includes(x))) place(f, depth + 1);
+    };
+    for (const it of items) if (!it.habit.after_id || !ids.has(it.habit.after_id)) place(it);
+    for (const it of items) if (!out.includes(it)) out.push(it);
+    return out;
+  }
   function paintChips() {
     clear(chips);
     const used = cats.filter((c) => view.items.some((i) => i.habit.category_id === c.id));
@@ -81,7 +117,18 @@ export async function renderToday(root, params) {
       h("button", { type: "button", class: "icon-btn", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
       !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute"),
     ));
-  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), bar, chips, weekHead, list));
+  const reviewCard = review?.has_data && localStorage.getItem(REVIEW_KEY) !== review.week_start
+    ? h("div", { class: "review-card" },
+      h("button", { type: "button", class: "review-open", onclick: () => { openReview(review); } },
+        h("span", { class: "panel-title" }, "Dein Wochenrückblick ist da"),
+        h("span", { class: "meta-label" }, review.rate != null ? `${Math.round(review.rate * 100)} % der Woche geschafft` : "Die letzte Woche")),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Rückblick ausblenden", onclick: (e) => {
+        localStorage.setItem(REVIEW_KEY, review.week_start);
+        e.currentTarget.closest(".review-card").remove();
+      } }, icon("close")))
+    : null;
+  if (reviewCard) reviewCard.querySelector(".review-open").addEventListener("click", () => localStorage.setItem(REVIEW_KEY, review.week_start));
+  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), reviewCard, bar, chips, weekHead, list, view.items.length ? moodCard(date, view.mood) : null));
 
   function go(d) {
     location.hash = d === todayStr() ? "#/" : `#/?d=${d}`;
@@ -105,12 +152,14 @@ export async function renderToday(root, params) {
   function meta(item) {
     const hb = item.habit;
     const parts = [];
-    if (item.skipped) parts.push("Übersprungen");
+    if (item.paused) parts.push("Pause");
+    else if (item.skipped) parts.push("Übersprungen");
     else if (hb.kind === "count") parts.push(`${fmtNum(item.value ?? 0)} von ${fmtNum(hb.target)}${hb.unit ? ` ${hb.unit}` : ""}`);
     else parts.push(baseMeta(item));
     if (item.open && item.overdue > 1.001) parts.push(`${Math.round(item.overdue * 100)} % überfällig`);
     else if (item.strength >= 0.05) parts.push(`Stärke ${Math.round(item.strength * 100)} %`);
     if (item.note) parts.push("Notiz");
+    if (item.members > 1) parts.push(`${item.members} Personen`);
     return parts.join(" · ");
   }
 
@@ -142,6 +191,7 @@ export async function renderToday(root, params) {
     r.li.classList.toggle("is-done", item.done);
     r.li.classList.toggle("is-complete", item.complete);
     r.li.classList.toggle("is-skipped", !!item.skipped);
+    r.li.classList.toggle("is-chained", !!item.habit.after_id && view.items.some((i) => i.habit.id === item.habit.after_id));
     r.main.setAttribute("aria-pressed", String(item.done));
     r.main.querySelector(".habit-meta").textContent = meta(item);
     paintStrip(r, item);
@@ -239,6 +289,11 @@ export async function renderToday(root, params) {
       pop(r.main.querySelector(".streak"), "bump");
       toast(`${now.streak} in Folge: ${now.habit.title}`, { gold: true });
     }
+    if (done) {
+      const next = view.items.find((i) => i.habit.after_id === id && i.open);
+      if (next) toast(`Als Nächstes: ${next.habit.title}`, { action: "Abhaken", ms: 5000, onAction: () => toggle(next.habit.id) });
+      checkAchievements();
+    }
     if (done && isToday && before > 0 && fresh.summary.open === 0) celebrate();
   }
 
@@ -298,6 +353,18 @@ export async function renderToday(root, params) {
         },
       });
     }, open.length * 90 + 150);
+  }
+
+  async function membersSheet(hb) {
+    const list = await guard(() => api.get(`/api/habits/${hb.id}/members`));
+    if (!list) return;
+    openSheet(`Gemeinsam: ${hb.title}`, [
+      h("div", {}, list.map((m) => h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, m.me ? `${m.name} (du)` : m.name),
+        h("span", { class: "meta-label" }, `${m.done_today ? "Heute erledigt" : "Heute offen"}, Serie ${m.streak}`),
+        h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(m.strength * 100)}%` } }))))),
+      h("p", { class: "hint" }, "Geteilt werden nur Name, Serie, Stärke und ob das Habit heute erledigt ist."),
+    ]);
   }
 
   /** Speichert Wert, Überspringen oder Notiz und übernimmt die Antwort des Servers. */
@@ -362,6 +429,7 @@ export async function renderToday(root, params) {
           if (!item.skipped) toast("Übersprungen, die Serie bleibt erhalten");
         } }, item.skipped ? "Überspringen aufheben" : "Überspringen"),
         h("button", { type: "button", class: "btn", onclick: () => { close(); noteSheet(item); } }, item.note ? "Notiz bearbeiten" : "Notiz hinzufügen"),
+        item.members > 0 && h("button", { type: "button", class: "btn", onclick: () => { close(); membersSheet(hb); } }, "Gemeinsam ansehen"),
         isToday && h("button", { type: "button", class: "btn", onclick: async () => {
           close();
           await guard(() => api.put(`/api/habits/${id}/check`, { date: addDays(date, -1), done: true }));

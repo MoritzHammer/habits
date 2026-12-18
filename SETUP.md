@@ -14,7 +14,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 `deploy/nginx-authelia.conf` in den Tab "Advanced" des Nginx Proxy Managers einfügen und die Authelia-URLs anpassen. Die Domain muss in Authelias `access_control.rules` und `session.cookies` stehen.
 
 - `TRUSTED_PROXIES` auf die **/32-Adresse des Proxys** setzen. Nur von dort werden `Remote-User` und `Remote-Name` akzeptiert (fail closed). Niemals breite Netze eintragen.
-- Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/widget/*` sowie `/css/` und `/fonts/`.
+- Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*` sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
 - Jeder Authelia-Benutzer bekommt automatisch eigene, getrennte Daten.
 
 ## 3. Radicale
@@ -29,6 +29,32 @@ Unter **Mehr, Kalender** die Adresse der Kalender-Sammlung eintragen, z. B. `htt
 
 Unter **Mehr, Widgets einbetten** einen Schlüssel erzeugen und den iframe-Code kopieren. Embedder müssen in `WIDGET_FRAME_ANCESTORS` stehen. Ein neuer Schlüssel macht den alten ungültig.
 
-## 5. Als App installieren
+## 5. Automationen und Webhook
+
+Unter **Mehr, Automationen** einen Schlüssel erzeugen (wird nur einmal angezeigt, in der Datenbank liegt nur der Hash). Damit lässt sich ohne Anmeldung abhaken:
+
+```bash
+curl -X POST https://habits.example.com/api/hook \
+  -H "Authorization: Bearer hbt_..." -H "Content-Type: application/json" \
+  -d '{"habit":"Wasser trinken"}'
+```
+
+Felder: `habit` (Name oder Id), optional `date`, `done` (`false` macht rückgängig), `value` (Zahl-Habits), `skip`, `note`. `GET /api/hook` listet die Habits. Der Schlüssel darf nur das, nichts sonst. In Home Assistant geht das als `rest_command`, in Kurzbefehlen als "Inhalte von URL abrufen". Die Ausnahme für `/api/hook` steht in `deploy/nginx-authelia.conf`.
+
+## 6. Pause, gemeinsame Habits, Rückblick
+
+- **Pause und Urlaub** (Mehr): Tage in einer Pause belasten weder Serie noch Stärke. Die Radicale-Erinnerungen laufen trotzdem weiter.
+- **Gemeinsame Habits:** Im Habit auf "Teilen" tippen, den Code weitergeben, die andere Person gibt ihn unter Habits, "Mit Code beitreten" ein. Jede Person führt ihre eigene Kopie, sichtbar sind nur Name, Serie, Stärke und ob heute erledigt ist. Höchstens zehn Personen.
+- **Wochenrückblick:** Erscheint in der Heute-Ansicht als Karte (einmal pro Woche) und unter Statistik.
+
+## 7. Benachrichtigungen (Web-Push)
+
+Unter **Mehr, Benachrichtigungen** pro Gerät einschalten. Die App schickt die Erinnerung zur eingestellten Uhrzeit (mit Vorlauf und weiteren Zeiten) mit einem Knopf "Erledigt", nur wenn das Habit noch offen ist und keine Pause läuft. Montags ab 8 Uhr folgt der Wochenrückblick. Voraussetzung ist https. Auf dem iPhone muss die App zuerst zum Home-Bildschirm hinzugefügt werden (iOS 16.4 oder neuer).
+
+- Der Server erzeugt beim ersten Start einen VAPID-Schlüssel in `/data/vapid.key`. Er gehört zum Daten-Volume, bitte mit sichern, sonst müssen alle Geräte neu abonnieren.
+- Der Server muss die Push-Dienste der Browser (Google, Mozilla, Apple, Microsoft) per https erreichen. Abos bei anderen Hosts werden abgelehnt.
+- Die Uhrzeit folgt der Zeitzone des Servers (`TZ` im Container setzen, z. B. `Europe/Berlin`).
+
+## 8. Als App installieren
 
 Seite im Browser öffnen, "Zum Home-Bildschirm" (iOS) bzw. "App installieren" (Android). Haptik: Android vibriert, iOS ab 17.4 gibt Taptic-Impulse.
