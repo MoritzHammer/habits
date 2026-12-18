@@ -40,7 +40,7 @@ export async function openEditor(habit, { onSaved } = {}) {
   const [cats, goals, st, all] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits")]);
   const f = habit
     ? { ...habit }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, work_from: null, work_to: null, free_from: null, free_to: null, nudge: true };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, work_from: null, work_to: null, free_from: null, free_to: null, nudge: true, mode: "build", minimal: "", minimal_target: null };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -59,7 +59,27 @@ export async function openEditor(habit, { onSaved } = {}) {
 
   const targetIn = h("input", { class: "input", type: "number", step: "any", min: 0, value: f.target, "aria-label": "Tagesziel", oninput: () => { f.target = Number(String(targetIn.value).replace(",", ".")) || 0; } });
   const unitIn = h("input", { class: "input", maxLength: 12, value: f.unit, placeholder: "Einheit, z. B. Seiten", "aria-label": "Einheit", oninput: () => { f.unit = unitIn.value; } });
-  const countBox = h("div", { class: "field", hidden: f.kind !== "count" }, h("span", { class: "label" }, "Tagesziel"), h("div", { class: "row" }, targetIn, unitIn));
+  const targetLabel = h("span", { class: "label" }, "Tagesziel");
+  const countBox = h("div", { class: "field", hidden: f.kind !== "count" }, targetLabel, h("div", { class: "row" }, targetIn, unitIn));
+  // Minimalversion: Text bei Ja/Nein, Mindestwert bei Zahl. Beim Abbauen entfällt sie.
+  const minText = h("input", { class: "input", id: "f-min", maxLength: 60, value: f.minimal || "", placeholder: "z. B. Nur 5 Minuten", "aria-label": "Minimalversion", oninput: () => { f.minimal = minText.value; } });
+  const minNum = h("input", { class: "input", id: "f-minnum", type: "number", step: "any", min: 0, value: f.minimal_target ?? "", placeholder: "z. B. 3", "aria-label": "Mindestwert", oninput: () => { const v = Number(String(minNum.value).replace(",", ".")); f.minimal_target = v > 0 ? v : null; } });
+  const minLabel = h("label", { for: "f-min" }, "Minimalversion (optional)");
+  const minHint = h("p", { class: "hint" });
+  const minBox = h("div", { class: "field" }, minLabel, minText, minNum, minHint);
+  const paintMode = () => {
+    const quit = f.mode === "quit";
+    const count = f.kind === "count";
+    targetLabel.textContent = quit ? "Höchstens pro Tag" : "Tagesziel";
+    minBox.hidden = quit;
+    minText.hidden = count;
+    minNum.hidden = !count;
+    minLabel.textContent = count ? "Mindestwert (optional)" : "Minimalversion (optional)";
+    minLabel.htmlFor = count ? "f-minnum" : "f-min";
+    minHint.textContent = count
+      ? "Ab diesem Wert zählt der Tag als geschafft, auch wenn das Ziel nicht erreicht ist. Er wird als Minimalversion markiert."
+      : "Eine kleinere Variante für schlechte Tage. Sie zählt als erledigt und hält die Serie, wird aber markiert.";
+  };
 
   const select = (items, value, labelKey, newLabel) => {
     const sel = h("select", { class: "input" },
@@ -106,11 +126,28 @@ export async function openEditor(habit, { onSaved } = {}) {
   const pubBox = h("div", { class: "stack-sm" });
   if (!habit) pubBox.append(h("p", { class: "hint" }, "Nach dem Speichern lässt sich das Habit im öffentlichen Profil zeigen."));
   else {
+    const fieldsBox = h("div", { class: "stack-sm" });
+    const FIELDS = [["streak", "Serie", "Aktuelle und beste Serie"], ["strength", "Stärke", "Wie stabil die Gewohnheit ist"], ["activity", "Aktivität", "Erledigte Tage der letzten 12 Wochen"], ["adopt", "Übernehmen erlauben", "Andere können eine Kopie anlegen"]];
+    const paintFields = async () => {
+      fieldsBox.replaceChildren();
+      if (!habit.is_public) return;
+      const cur = await api.get(`/api/habits/${habit.id}/public`).catch(() => null);
+      if (!cur) return;
+      fieldsBox.append(h("span", { class: "label" }, "Was andere sehen"), FIELDS.map(([k, label, hint]) => {
+        const box = h("input", { type: "checkbox", role: "switch", checked: !!cur.fields[k], onchange: async () => {
+          const r = await guard(() => api.put(`/api/habits/${habit.id}/public`, { fields: { [k]: box.checked } }));
+          if (r) cur.fields = r.fields; else box.checked = !!cur.fields[k];
+        } });
+        return h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, label), h("br"), h("span", { class: "meta-label" }, hint)), box);
+      }), h("p", { class: "hint" }, "Der Titel ist immer sichtbar, solange das Habit freigegeben ist."));
+    };
     const sw = h("input", { type: "checkbox", role: "switch", checked: !!habit.is_public, onchange: async () => {
       const r = await guard(() => api.put(`/api/habits/${habit.id}/public`, { public: sw.checked }));
       if (r) habit.is_public = r.public; else sw.checked = !!habit.is_public;
+      paintFields();
     } });
-    pubBox.append(h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Im öffentlichen Profil zeigen"), h("br"), h("span", { class: "meta-label" }, "Titel, Serie und Aktivität, andere können es übernehmen")), sw));
+    pubBox.append(h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Im öffentlichen Profil zeigen"), h("br"), h("span", { class: "meta-label" }, "Du bestimmst unten, welche Angaben sichtbar sind")), sw), fieldsBox);
+    paintFields();
   }
 
   const time = h("input", { class: "input", type: "time", value: f.reminder_time || "", "aria-label": "Uhrzeit der Erinnerung" });
@@ -141,12 +178,16 @@ export async function openEditor(habit, { onSaved } = {}) {
     h("p", { class: "hint" }, "Wann im Tag das Habit drankommt. Frei gilt am Wochenende und im Urlaub, leer heißt: wie am Arbeitstag. Die Tagesroutine steht in der Heute-Ansicht."),
     h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Nachfragen, wenn offen"), h("br"), h("span", { class: "meta-label" }, "Eine Stunde nach Beginn, Zeit einstellbar unter Mehr")), nudgeSw));
 
+  paintMode();
   const body = [
     h("div", { class: "field" }, h("label", { for: "f-title" }, "Name"), title),
     h("div", { class: "field" }, h("span", { class: "label" }, "Farbe"), colorPicker(f.color, (c) => { f.color = c; })),
     h("div", { class: "field" }, h("label", { for: "f-icon" }, "Symbol"), icon),
     h("div", { class: "field" }, h("span", { class: "label" }, "Art"),
-      seg([["check", "Ja / Nein"], ["count", "Zahl"]], f.kind, (v) => { f.kind = v; countBox.hidden = v !== "count"; if (v === "count" && !(f.target > 0)) { f.target = 1; targetIn.value = 1; } }), countBox),
+      seg([["check", "Ja / Nein"], ["count", "Zahl"]], f.kind, (v) => { f.kind = v; countBox.hidden = v !== "count"; if (v === "count" && !(f.target > 0)) { f.target = 1; targetIn.value = 1; } paintMode(); }), countBox),
+    h("div", { class: "field" }, h("span", { class: "label" }, "Richtung"),
+      seg([["build", "Aufbauen"], ["quit", "Abbauen"]], f.mode || "build", (v) => { f.mode = v; paintMode(); }),
+      h("p", { class: "hint" }, "Abbauen heißt: du willst etwas weniger oder gar nicht tun. Du hakst ab, wenn du es heute geschafft hast. Bei Zahlen ist das Ziel eine Obergrenze."), minBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Rhythmus"),
       seg([["daily", "Täglich"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => { f.freq = v; paintDetail(); }), detail),
     h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),

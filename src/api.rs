@@ -2,7 +2,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Extension, Json, Router,
 };
 use chrono::Datelike;
@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, hooks, mood, ntfy, pauses, portability, public, push, review, routine, sharing,
+    achievements, calsub, goals, hooks, mood, ntfy, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -32,8 +32,17 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/categories/{id}", put(update_category).delete(delete_category))
         .route("/api/goals", get(list_goals).post(create_goal))
         .route("/api/goals/{id}", put(update_goal).delete(delete_goal))
+        .route("/api/goals/{id}/values", post(goals::add_value))
+        .route("/api/goals/{id}/values/{day}", delete(goals::delete_value))
+        .route("/api/period-goals", get(goals::list_period).post(goals::create_period))
+        .route("/api/period-goals/{id}", delete(goals::delete_period))
         .route("/api/stats", get(stats))
         .route("/api/routine", get(routine::get).put(routine::put))
+        .route("/api/calendar-subs", get(calsub::list).post(calsub::add))
+        .route("/api/calendar-subs/{id}", axum::routing::delete(calsub::remove))
+        .route("/api/calendar-subs/sync", post(calsub::sync))
+        .route("/api/calendar-subs/words", axum::routing::put(calsub::put_words))
+        .route("/api/calendar-subs/discover", get(calsub::discover))
         .route("/api/pauses", get(pauses::list).post(pauses::create))
         .route("/api/pauses/{id}", axum::routing::delete(pauses::delete))
         .route("/api/tokens", get(hooks::list).post(hooks::create))
@@ -56,7 +65,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/cheers", get(sharing::cheers))
         .route("/api/cheers/seen", post(sharing::cheers_seen))
         .route("/api/share/join", post(sharing::join))
-        .route("/api/habits/{id}/public", axum::routing::put(public::set_habit_public))
+        .route("/api/habits/{id}/public", get(public::get_habit_public).put(public::set_habit_public))
         .route("/api/templates/{uid}", get(public::template).post(public::adopt))
         .route("/api/public-settings", get(public::get_settings).put(public::put_settings))
         .route("/api/calendar", get(portability::calendar))
@@ -75,6 +84,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/public/u/{username}", get(public::profile))
         .route("/u/{username}", get(public::page))
         .route("/api/hook", get(hooks::hook_list).post(hooks::hook_check))
+        .route("/api/hook/all", post(hooks::hook_all))
         .route("/widget/{*rest}", get(widget::widget_route))
         .merge(private)
 }
@@ -125,7 +135,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, nudge = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -150,6 +160,9 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.free_from)
     .bind(&input.free_to)
     .bind(input.nudge)
+    .bind(&input.mode)
+    .bind(&input.minimal)
+    .bind(input.minimal_target)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)
@@ -197,12 +210,14 @@ struct CheckBody {
     skip: bool,
     value: Option<f64>,
     note: Option<String>,
+    #[serde(default)]
+    minimal: bool,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let habit = habits::get_habit(&s.db, u.id, id).await?;
-    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note }).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal }).await?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 
@@ -227,6 +242,32 @@ struct NameInput {
     target_date: Option<String>,
     #[serde(default)]
     archived: bool,
+    #[serde(default)]
+    unit: String,
+    start_value: Option<f64>,
+    target_value: Option<f64>,
+    start_date: Option<String>,
+}
+
+/// Prüft Einheit, Start- und Zielwert sowie Startdatum eines Ziels.
+fn clean_measure(i: &NameInput) -> AppResult<(String, Option<f64>, Option<f64>, Option<String>)> {
+    let unit = i.unit.trim().to_string();
+    if unit.chars().count() > 20 {
+        return Err(AppError::BadRequest("Die Einheit ist zu lang.".into()));
+    }
+    for v in [i.start_value, i.target_value].into_iter().flatten() {
+        if !v.is_finite() || v.abs() > 1e9 {
+            return Err(AppError::BadRequest("Ungültiger Wert.".into()));
+        }
+    }
+    if i.start_value.is_some() != i.target_value.is_some() {
+        return Err(AppError::BadRequest("Bitte Start- und Zielwert angeben.".into()));
+    }
+    let start = match i.start_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(d) => Some(habits::fmt(habits::parse_day(d)?)),
+        None => None,
+    };
+    Ok((unit, i.start_value, i.target_value, start))
 }
 
 fn red() -> String {
@@ -299,11 +340,17 @@ async fn create_goal(State(s): State<AppState>, Extension(u): Extension<CurrentU
     let title = clean_name(&i.title)?;
     clean_color(&i.color)?;
     let target = clean_target(&i)?;
-    let id: i64 = sqlx::query_scalar("INSERT INTO goals (user_id, title, color, target_date) VALUES (?, ?, ?, ?) RETURNING id")
+    let (unit, sv, tv, sd) = clean_measure(&i)?;
+    let sd = sd.or_else(|| tv.map(|_| habits::fmt(habits::today())));
+    let id: i64 = sqlx::query_scalar("INSERT INTO goals (user_id, title, color, target_date, unit, start_value, target_value, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
         .bind(u.id)
         .bind(title)
         .bind(&i.color)
         .bind(target)
+        .bind(unit)
+        .bind(sv)
+        .bind(tv)
+        .bind(sd)
         .fetch_one(&s.db)
         .await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
@@ -313,11 +360,17 @@ async fn update_goal(State(s): State<AppState>, Extension(u): Extension<CurrentU
     let title = clean_name(&i.title)?;
     clean_color(&i.color)?;
     let target = clean_target(&i)?;
-    let r = sqlx::query("UPDATE goals SET title = ?, color = ?, target_date = ?, archived = ? WHERE id = ? AND user_id = ?")
+    let (unit, sv, tv, sd) = clean_measure(&i)?;
+    let sd = sd.or_else(|| tv.map(|_| habits::fmt(habits::today())));
+    let r = sqlx::query("UPDATE goals SET title = ?, color = ?, target_date = ?, archived = ?, unit = ?, start_value = ?, target_value = ?, start_date = ? WHERE id = ? AND user_id = ?")
         .bind(title)
         .bind(&i.color)
         .bind(target)
         .bind(i.archived)
+        .bind(unit)
+        .bind(sv)
+        .bind(tv)
+        .bind(sd)
         .bind(id)
         .bind(u.id)
         .execute(&s.db)
@@ -371,7 +424,8 @@ async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
 
 async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
     let r = user_row(s, u.id).await?;
-    Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), r.caldav_password.as_deref()))
+    let pass = r.caldav_password.as_deref().map(crate::secrets::open_lossy);
+    Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), pass.as_deref()))
 }
 
 async fn get_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
@@ -430,7 +484,7 @@ async fn put_settings(State(s): State<AppState>, Extension(u): Extension<Current
         .execute(&s.db)
         .await?;
     if let Some(p) = &i.password {
-        sqlx::query("UPDATE users SET caldav_password = ? WHERE id = ?").bind(p).bind(u.id).execute(&s.db).await?;
+        sqlx::query("UPDATE users SET caldav_password = ? WHERE id = ?").bind(crate::secrets::seal(p)?).bind(u.id).execute(&s.db).await?;
     }
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?;
     spawn_sync(&s, &u, ids);

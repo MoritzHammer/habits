@@ -173,6 +173,16 @@ struct HabitFields {
     free_to: Option<String>,
     #[serde(default = "yes")]
     nudge: bool,
+    #[serde(default = "build")]
+    mode: String,
+    #[serde(default)]
+    minimal: String,
+    #[serde(default)]
+    minimal_target: Option<f64>,
+}
+
+fn build() -> String {
+    "build".into()
 }
 
 fn yes() -> bool {
@@ -270,6 +280,9 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 free_from: h.free_from.clone(),
                 free_to: h.free_to.clone(),
                 nudge: h.nudge,
+                mode: h.mode.clone(),
+                minimal: h.minimal.clone(),
+                minimal_target: h.minimal_target,
             },
             start_date: Some(h.start_date.clone()),
             category: h.category_id.and_then(|c| cats.get(&c).cloned()),
@@ -361,6 +374,9 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 free_from: f.free_from,
                 free_to: f.free_to,
                 nudge: f.nudge,
+                mode: f.mode,
+                minimal: f.minimal,
+                minimal_target: f.minimal_target,
             };
             input.validate()?;
             if let Some(c) = eh.category.as_deref().filter(|c| !c.trim().is_empty()) {

@@ -2,6 +2,7 @@ import { api, guard } from "./api.js";
 import { h, errorBox, fmtDate, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
 import { openEditor, colorPicker } from "./habit-editor.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
+import { goalRow, goalSheet, periodRow, periodSheet, removePeriod } from "./goals.js";
 
 function syncBadge(hb) {
   if (!hb.reminder_time) return null;
@@ -12,7 +13,8 @@ function syncBadge(hb) {
 }
 
 function editNamed(kind, item, reload) {
-  const isGoal = kind === "goal";
+  if (kind === "goal") { goalSheet(item, reload); return; }
+  const isGoal = false;
   const state = { color: item?.color || "red" };
   const name = h("input", { class: "input", value: (isGoal ? item?.title : item?.name) || "", maxLength: 60, "aria-label": "Name" });
   const target = isGoal ? h("input", { class: "input", type: "date", value: item?.target_date || "", "aria-label": "Zieldatum" }) : null;
@@ -45,9 +47,9 @@ function editNamed(kind, item, reload) {
 
 export async function renderHabits(root, params) {
   const load = () => renderHabits(root, new URLSearchParams());
-  let habits, cats, goals;
+  let habits, cats, goals, periods;
   try {
-    [habits, cats, goals] = await Promise.all([api.get("/api/habits"), api.get("/api/categories"), api.get("/api/goals")]);
+    [habits, cats, goals, periods] = await Promise.all([api.get("/api/habits"), api.get("/api/categories"), api.get("/api/goals"), api.get("/api/period-goals")]);
   } catch (e) {
     errorBox(root, e, () => renderHabits(root, new URLSearchParams()));
     return;
@@ -74,11 +76,8 @@ export async function renderHabits(root, params) {
     groups.push(h("section", { class: "panel" }, cats.length ? h("h3", { class: "shelf-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
   }
 
-  const goalList = goals.filter((g) => !g.archived).map((g) =>
-    h("button", { type: "button", class: "goal", style: { "--hc": colorVar(g.color), background: "none", border: "0", "border-bottom": "1px solid var(--line)", "text-align": "left", width: "100%" }, onclick: () => editNamed("goal", g, load) },
-      h("span", { class: "row row--between" }, h("span", { class: "panel-title" }, g.title), h("span", { class: "num" }, pct(g.rate30))),
-      h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(g.rate30) } })),
-      h("span", { class: "meta-label" }, `${plural(g.habit_ids.length, "Habit", "Habits")}, letzte 30 Tage${g.target_date ? `, Ziel bis ${fmtDate(g.target_date)}` : ""}`)));
+  const goalList = goals.filter((g) => !g.archived).map((g) => goalRow(g, () => goalSheet(g, load)));
+  const periodList = periods.map((p) => periodRow(p, { onDelete: () => removePeriod(p, load) }));
 
   clear(root).append(
     pageHead(`${active.length} aktiv`, "Habits", [
@@ -90,7 +89,11 @@ export async function renderHabits(root, params) {
         h("section", { class: "panel" },
           h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
             h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
-          goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon.")),
+          goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon. Mit Start- und Zielwert wird daraus ein messbarer Fortschritt, etwa Abnehmen von 90 auf 85 kg bis Sommer.")),
+        h("section", { class: "panel" },
+          h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Monats- und Jahresziele"),
+            h("button", { type: "button", class: "btn btn--sm", onclick: () => periodSheet(habits, load) }, "Neues Ziel")),
+          periodList.length ? periodList : h("p", { class: "hint" }, "Zum Beispiel 20 Mal Sport pro Monat oder 100 Bücherseiten-Tage pro Jahr.")),
         h("section", { class: "panel" }, h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Kategorien"),
           h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie")),
           cats.length ? h("p", { class: "hint" }, "Tippe oben bei einer Kategorie auf Ändern.") : h("p", { class: "hint" }, "Kategorien ordnen deine Habits, etwa Gesundheit oder Arbeit."))),

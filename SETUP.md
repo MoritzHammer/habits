@@ -27,7 +27,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 
 Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**.
 
-- **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
+- **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung (oder mit der Beispieladresse `auth.example.com`, die ignoriert wird) wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
 - **Sitzung abgelaufen** während der Nutzung: Die App lädt einmal neu (der Proxy leitet zur Anmeldung). Klappt das nicht, erscheint oben ein Banner "Neu anmelden".
 - **Beim Start** prüft die App zuerst, wer angemeldet ist. Bei 401 oder 403 zeigt sie eine eigene Seite statt leerer Ansichten. Offline öffnet sie weiter mit dem Cache.
 - **403 "Zugriff nur über den Reverse Proxy erlaubt"** heißt: Die Anfrage kam nicht von einer Adresse in `TRUSTED_PROXIES`. Die Adresse steht im Log (`docker logs habits`, Zeile "request from untrusted address rejected" mit `ip=`). Genau diese /32-Adresse eintragen, nicht das ganze Netz. Wer die App direkt über Port oder IP aufruft, bekommt ebenfalls 403.
@@ -38,7 +38,7 @@ Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Na
 Unter **Mehr, Kalender** die Adresse der Kalender-Sammlung eintragen, z. B. `https://radicale.example.com/moritz/habits/`, dazu Benutzer und Passwort (am besten ein eigenes App-Passwort). "Verbindung testen" prüft den Zugriff. Alternativ Vorgaben für alle per `CALDAV_URL` (mit `{user}`), `CALDAV_USER`, `CALDAV_PASSWORD`.
 
 - Pro Habit entsteht `habit-<id>.ics` mit `RRULE` (täglich oder gewählte Tage) und Alarm zur Startzeit. Die Zeit ist eine schwebende Ortszeit, die dein Kalenderclient lokal interpretiert.
-- Das Passwort liegt im Klartext in der SQLite-Datei. Nutze ein Passwort nur für diesen Kalender.
+- Das Radicale-Passwort und die Adressen deiner Kalender-Abos (die oft einen geheimen Schlüssel enthalten) liegen verschlüsselt (AES-256-GCM) in der SQLite-Datei. Der Schlüssel steht nicht in der Datenbank, sondern in der Umgebungsvariable `SECRET_KEY` (mindestens 16 Zeichen, am besten zufällig, als Secret hinterlegen) oder, wenn die nicht gesetzt ist, in der Datei `/data/secret.key` (wird beim ersten Start erzeugt, Rechte 0600). Ein Backup der Datenbank allein verrät die Geheimnisse damit nicht. Sichere den Schlüssel getrennt vom Datenbank-Backup und verliere ihn nicht, sonst musst du Passwort und Abos neu eintragen. Bestehende Klartext-Einträge werden beim ersten Start mit dieser Version automatisch verschlüsselt. Nutze trotzdem ein Passwort nur für diesen Kalender.
 - Der Termin erscheint täglich, auch wenn das Habit schon erledigt ist.
 
 ## 4. Widgets einbetten
@@ -138,3 +138,61 @@ Das Thema ist nicht das Geheimnis, die Zugriffsrechte sind es. Trotzdem ein lang
 4. In der ntfy-App: Server `https://ntfy.example.com` hinzufügen (Anmelden mit dem Benutzer aus 9.2), dann das Thema abonnieren. Auf Android die Option "Sofort zustellen" aktivieren, damit sie auch bei gesperrtem Gerät sofort ankommen.
 
 Wenn etwas nicht ankommt: `docker logs habits` zeigt "ntfy abgelehnt" mit dem Statuscode (401/403 = Token oder Rechte falsch, 404 = falsche Adresse). Wer `NTFY_URL` leer lässt, schaltet ntfy komplett ab, Web-Push läuft unabhängig davon weiter.
+
+## 10. Kalender-Abos: Feiertage und Urlaub erkennen
+
+Unter **Mehr, Kalender, Kalender-Abos** lassen sich Kalender abonnieren, zum Beispiel ein Feiertags- oder Urlaubskalender aus Radicale oder eine öffentliche `.ics`-Adresse. Die Termine werden nur gelesen und **nicht angezeigt**. Gespeichert wird je Tag nur die Art (Feiertag oder Urlaub), nie der Titel.
+
+- **Erkennung:** am Titel des Termins, ohne Groß- und Kleinschreibung. Standard für Feiertage: Feiertag, Neujahr, Karfreitag, Ostermontag, Pfingstmontag, Weihnachtsfeiertag und weitere. Für Urlaub: Urlaub, Ferien, Vacation, Out of Office, Abwesenheit, Brückentag. Eigene Suchwörter stehen unter **Suchwörter anpassen**. Urlaub zählt nur bei Terminen über ganze Tage.
+- **Wirkung:** Ein Urlaubstag pausiert alle Habits (Serie und Stärke bleiben) und zeigt im Tagesplan "Urlaub". Ein Feiertag zählt als freier Tag (Zeitfenster "frei").
+- **Radicale:** **Aus Radicale wählen** listet die Kalender des Kontos, das unter Kalender (Radicale) eingetragen ist. Die Zugangsdaten gehen nur an denselben Server, nie an fremde Adressen.
+- **Abgleich:** beim Abonnieren, alle sechs Stunden im Hintergrund und über **Jetzt abgleichen**. Unterstützt werden einfache Wiederholungen (täglich, wöchentlich, monatlich, jährlich mit COUNT und UNTIL). BYDAY und Ausnahmen werden nicht ausgewertet. Höchstens 10 Abos je Person, 4 MB je Kalender.
+
+### 10.1 Was öffentlich ist, feiner einstellen
+
+Das öffentliche Profil ist weiter opt-in. Unter **Mehr, Öffentlich und Sicherheit** schaltest du einzeln: echter Name (sonst nur der Benutzername), Kennzahlen, Aktivitätsraster, Level, Abzeichen und ob sich Habits übernehmen lassen. Pro Habit stellst du im Editor ein, ob Serie, Stärke, Aktivität und Übernehmen sichtbar sind. Was ausgeschaltet ist, verlässt den Server nicht (es fehlt in der Antwort von `/api/public/u/<name>`).
+
+## 11. Kurzbefehle (iPhone): Habits sehen und eintragen, auch per Siri
+
+Ein Kurzbefehl bleibt angemeldet, weil er einen persönlichen Schlüssel statt der Authelia-Anmeldung benutzt. Der Schlüssel darf nur Habits listen und Einträge schreiben.
+
+**Vorbereitung**
+1. In der App unter **Mehr, Daten und Automationen, Automationen** einen Schlüssel erzeugen (Name z. B. "iPhone Kurzbefehle") und sofort kopieren. Er wird nur einmal gezeigt.
+2. Die Ausnahme für `/api/hook` im Reverse Proxy muss aktiv sein (steht in `deploy/nginx-authelia.conf`, gilt auch für `/api/hook/all`).
+3. Den Schlüssel nur im Kurzbefehl auf dem Gerät speichern. Den Kurzbefehl nicht teilen oder per iCloud-Link veröffentlichen, solange der Schlüssel darin steht.
+
+**Kurzbefehl "Habit eintragen"** (Aktionen in dieser Reihenfolge, `https://habits.example.com` durch deine Adresse ersetzen)
+1. **Text**: dein Schlüssel `hbt_...`. Danach **Zu Variable hinzufügen**, Name `Schluessel`.
+2. **Inhalte von URL abrufen**: URL `https://habits.example.com/api/hook?open=true`, Methode GET, Header `Authorization` mit dem Wert `Bearer ` gefolgt von der Variable `Schluessel`.
+3. **Wert für Schlüssel abrufen**: `habits` aus dem Ergebnis.
+4. **Für jedes Element** in dieser Liste: **Wert für Schlüssel abrufen** `title`, dann **Zu Variable hinzufügen** `Titel`. Ende der Schleife.
+5. **Aus Liste auswählen** mit der Variable `Titel`. Es erscheinen immer nur die heute offenen Habits, die Liste ist also dynamisch.
+6. **Inhalte von URL abrufen**: URL `https://habits.example.com/api/hook`, Methode POST, Header wie oben, Anfragetext JSON mit dem Feld `habit` (Text, Wert: das gewählte Element).
+7. **Wert für Schlüssel abrufen** `streak` und `open_today`, dann **Mitteilung anzeigen**, z. B. "Erledigt. Serie: [streak], noch offen: [open_today]".
+
+Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) einfügen und im JSON zusätzlich `value` mit der Zahl senden. `"done": false` macht einen Eintrag rückgängig, `"skip": true` überspringt.
+
+**Siri:** Der Kurzbefehl heißt wie der Sprachbefehl. "Hey Siri, Habit eintragen" öffnet die Auswahl. Für einen Befehl mit Namen ersetze die Schritte 2 bis 5 durch **Text diktieren** und sende das Diktat als `habit`: "Hey Siri, Meditieren eintragen" funktioniert, wenn der Befehl "Habit sprechen" heißt und den Namen abfragt. Der Server findet das Habit auch bei ungenauem Namen, solange der Treffer eindeutig ist ("Wasser" findet "Wasser trinken").
+
+**Kurzbefehl "Alles erledigt":** nur Schritt 1 und dann **Inhalte von URL abrufen** mit POST auf `https://habits.example.com/api/hook/all`. Das hakt alle heute offenen Habits ohne Zahl ab.
+
+**Benachrichtigungen:** Kurzbefehle können selbst keine Push-Nachrichten empfangen. Dafür gibt es Web-Push (Abschnitt 7) und ntfy mit dem Knopf "Erledigt" (Abschnitt 9). Als Erinnerung geht außerdem eine **Automation** in der Kurzbefehle-App: Zeit des Tages, dann **Kurzbefehl ausführen** (Habit eintragen), auf "Vor Ausführen fragen" gestellt. Dann erscheint zur Wunschzeit eine iOS-Mitteilung, ein Tipp öffnet die Auswahl.
+
+**Hinweis zur Datei:** Eine fertige `.shortcut`-Datei liegt nicht bei. iOS importiert nur signierte Kurzbefehle, und der Schlüssel gehört nicht in eine geteilte Datei. Die Schritte oben sind in wenigen Minuten gebaut.
+
+## 12. Joker-Tage, Abbauen und Minimalversion
+
+- **Joker-Tage (Opt-in):** Mehr, Benachrichtigungen und Routine, Joker-Tage. Aus ist der Standard, dann ist Überspringen unbegrenzt. Mit 1 bis 5 Jokern kostet jeder übersprungene Tag einen Joker pro Habit und Monat. Sind sie verbraucht, lehnt der Server das Überspringen ab. Pausen und Urlaub kosten keine Joker.
+- **Abbauen:** Im Habit-Editor Richtung "Abbauen". Du hakst ab, wenn du es heute geschafft hast, die Serie zählt "durchgehalten". Bei Zahl-Habits ist das Ziel eine Obergrenze (0 bis Ziel zählt als geschafft). Ein Tag ohne Eintrag zählt als nicht geschafft, es gibt keinen automatischen Erfolg.
+- **Minimalversion:** Ja/Nein-Habits bekommen einen Text ("Nur 5 Minuten"), Zahl-Habits einen Mindestwert. Das Menü des Habits (langer Druck) bietet "Nur Minimalversion". Sie zählt als erledigt, hält die Serie und wird als "Minimalversion" markiert.
+- **Rückblick:** Statistik, Rückblick: Woche, Monat oder Jahr mit Blättern. `GET /api/review?period=month&at=2026-12-01`.
+
+## 13. Ziele, Monatsziele und Jahresziele
+
+- **Überziel mit Fortschritt** (Habits, Ziele): Name, optional Frist, dazu Einheit, Startwert und Zielwert, zum Beispiel Abnehmen von 90 auf 85 kg bis Sommer. Messwerte trägst du im Ziel ein (ein Wert pro Tag). Der Balken zeigt den Weg von Start zu Ziel, der Strich darin den Sollwert nach Zeitplan zwischen Startdatum und Frist. "Im Plan" heißt: höchstens 5 Prozentpunkte dahinter. Die Richtung ergibt sich aus Start und Ziel, abnehmen und aufbauen gehen beide.
+- **Monats- und Jahresziele** (Habits): Anzahl Erledigungen pro Monat oder Jahr für ein Habit oder für alle zusammen, dauerhaft oder nur für den aktuellen Zeitraum. Heute zeigt sie samt Zeitplan und Rest.
+- Auf der Heute-Seite erscheinen Monats- und Jahresziele sowie messbare Überziele in der Seitenspalte.
+
+## 14. Darstellung: Menüleiste, Hintergrund, Breite
+
+Unter **Mehr, Darstellung** (Desktop auch in der Seitenleiste): Modus Tag und Nacht, Breite (Schmal, Mittel, Breit, Voll), die Menüleiste (Seitenleiste links oder rechts, ein oder aus) und der Hintergrund. Die Hintergründe (Verläufe, Muster, Szenen, Stärke, Mustergröße) stammen 1:1 aus der Bibliothek. Alles ist nur auf diesem Gerät gespeichert und kostet keine Serveranfrage. Die Dateien liegen im Repository (`web/js/bg-patterns.js`) und werden mit der App ausgeliefert, damit sie ohne Fremdserver, offline und mit der strengen Inhaltsrichtlinie funktionieren. Ein gemeinsames Nachladen aus der Bibliothek wäre nur über deren Domain möglich und würde die App von ihr abhängig machen.

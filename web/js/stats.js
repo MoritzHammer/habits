@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, errorBox, clear, pageHead, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
 import { calendarSection } from "./calendar.js";
-import { openReview } from "./review.js";
+import { reviewPanel } from "./review.js";
 import { renderWidget, heatGrid, legend } from "/widget/render.js";
 
 function mondayOnOrBefore(str) {
@@ -27,8 +27,8 @@ export async function renderStats(root, params) {
     errorBox(root, e, () => renderStats(root, params));
     return;
   }
-  const [ach, moodStats, review] = await Promise.all([
-    api.get("/api/achievements").catch(() => null), api.get("/api/mood/stats").catch(() => null), api.get("/api/review").catch(() => null),
+  const [ach, moodStats] = await Promise.all([
+    api.get("/api/achievements").catch(() => null), api.get("/api/mood/stats").catch(() => null),
   ]);
   const go = (patch) => {
     const p = new URLSearchParams({ y: year, f: filter, ...patch });
@@ -68,7 +68,7 @@ export async function renderStats(root, params) {
       kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
       kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage"),
       ...["heute", "streak", "woche"].map((k) => { const w = renderWidget(k, widget); w.classList.add("w4"); return w; }),
-      review?.has_data ? h("button", { type: "button", class: "btn btn--outline w12", onclick: () => openReview(review) }, "Wochenrückblick ansehen") : null,
+      reviewPanel(),
       panel("Kalender", "w6", calendarSection(habits)),
       wdPanel, mood,
       h("section", { class: "panel stack-sm w12" },
