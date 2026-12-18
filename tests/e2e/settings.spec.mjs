@@ -14,7 +14,7 @@ test.describe('Einstellungen', () => {
       await list.getByRole('link', { name: new RegExp(title) }).click();
       await expect(page).toHaveURL(new RegExp(`s=${id}`));
       await expect(page.locator('.settings-page section').first()).toBeVisible();
-      if (isMobile(testInfo)) await page.locator('.settings-link').click();
+      if (isMobile(testInfo)) await page.locator('#user-pill').click();
     }
   });
 
