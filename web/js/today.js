@@ -312,7 +312,7 @@ export async function renderToday(root, params) {
     for (const c of item.week) {
       const label = `${longDate(c.d)}: ${CELL_LABEL[c.s]}`;
       r.strip.append(h("button", {
-        type: "button", class: `wc wc--${c.s}${c.d === date ? " is-sel" : ""}`, disabled: c.s === "future" || c.s === "off",
+        type: "button", class: `wc wc--${c.s}${c.d === date ? " is-sel" : ""}`, disabled: c.s === "future",
         "aria-label": label, title: label, onclick: () => cycleDay(item.habit, c),
       }, GLYPH[c.s] || ""));
     }
@@ -321,7 +321,7 @@ export async function renderToday(root, params) {
   /** Tippen auf einen Tag der Woche: offen, erledigt, übersprungen, wieder offen. */
   async function cycleDay(hb, cell) {
     if (cell.s === "future") return;
-    if (cell.d === date && cell.s !== "skip") return toggle(hb.id);
+    if (cell.d === date && cell.s !== "skip" && cell.s !== "off") return toggle(hb.id);
     const body = cell.s === "done" || cell.s === "part" ? { skip: true } : cell.s === "skip" ? { done: false } : { done: true };
     haptics.tap();
     const res = await guard(() => api.put(`/api/habits/${hb.id}/check`, { date: cell.d, ...body }));

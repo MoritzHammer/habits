@@ -687,6 +687,10 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
     .bind(level)
     .execute(db)
     .await?;
+    // Nachtragen vor dem Startdatum: Start rückt auf diesen Tag, damit der Tag sichtbar bleibt und zählt.
+    if day < habit.start() {
+        sqlx::query("UPDATE habits SET start_date = ? WHERE id = ?").bind(fmt(day)).bind(habit.id).execute(db).await?;
+    }
     Ok(())
 }
 
