@@ -106,6 +106,8 @@ pub async fn join(State(s): State<AppState>, Extension(u): Extension<CurrentUser
 #[derive(Serialize)]
 pub struct Member {
     name: String,
+    username: String,
+    cheered: bool,
     me: bool,
     done_today: bool,
     streak: u32,
@@ -130,7 +132,11 @@ pub async fn members(State(s): State<AppState>, Extension(u): Extension<CurrentU
         let skips = BTreeSet::new();
         let start = habits::parse_day(&start).unwrap_or(now);
         let (streak, _) = schedule::streaks(&sched, start, &set, &skips, now);
+        let cheered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cheers WHERE code = ? AND from_user = ? AND to_user = ? AND day = ?")
+            .bind(&code).bind(u.id).bind(uid).bind(habits::fmt(now)).fetch_one(&s.db).await?;
         out.push(Member {
+            username: username.clone(),
+            cheered: cheered > 0,
             name: display.filter(|d| !d.is_empty()).unwrap_or(username),
             me: uid == u.id,
             done_today: set.contains(&now),
@@ -139,4 +145,92 @@ pub async fn members(State(s): State<AppState>, Extension(u): Extension<CurrentU
         });
     }
     Ok(Json(out))
+}
+
+/// Kinds of cheers. The app shows a symbol for each.
+const CHEERS: &[&str] = &["fire", "clap", "muscle", "nudge"];
+
+#[derive(Deserialize)]
+pub struct CheerInput {
+    to: String,
+    kind: String,
+}
+
+/// Sends a cheer to another member of the group. One per person, habit and day.
+pub async fn cheer(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(i): Json<CheerInput>) -> AppResult<StatusCode> {
+    let h = habits::get_habit(&s.db, u.id, id).await?;
+    let Some(code) = h.share_code.clone() else { return Err(AppError::BadRequest("Das Habit ist nicht gemeinsam.".into())) };
+    if !CHEERS.contains(&i.kind.as_str()) {
+        return Err(AppError::BadRequest("Unbekannte Art des Anfeuerns.".into()));
+    }
+    let to: Option<i64> = sqlx::query_scalar("SELECT h.user_id FROM habits h JOIN users u ON u.id = h.user_id WHERE h.share_code = ? AND u.username = ?")
+        .bind(&code)
+        .bind(&i.to)
+        .fetch_optional(&s.db)
+        .await?;
+    let Some(to) = to else { return Err(AppError::NotFound("Diese Person ist nicht in der Gruppe.".into())) };
+    if to == u.id {
+        return Err(AppError::BadRequest("Du kannst dich nicht selbst anfeuern.".into()));
+    }
+    let res = sqlx::query("INSERT OR IGNORE INTO cheers (code, from_user, to_user, kind, day) VALUES (?, ?, ?, ?, ?)")
+        .bind(&code)
+        .bind(u.id)
+        .bind(to)
+        .bind(&i.kind)
+        .bind(habits::fmt(habits::today()))
+        .execute(&s.db)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::BadRequest("Du hast heute schon angefeuert.".into()));
+    }
+    let who = u.display_name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| u.username.clone());
+    let title = if i.kind == "nudge" { format!("{who} erinnert dich") } else { format!("{who} feuert dich an") };
+    let (s2, title2, body) = (s.clone(), title, h.title.clone());
+    tokio::spawn(async move {
+        crate::push::send_to_user(&s2, to, &serde_json::json!({ "title": title2, "body": body, "tag": "cheer", "url": "/" })).await;
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Unseen cheers for the current user.
+pub async fn cheers(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<serde_json::Value>> {
+    let rows: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT c.id, c.kind, COALESCE(NULLIF(f.display_name, ''), f.username), \
+            (SELECT title FROM habits WHERE share_code = c.code AND user_id = c.to_user LIMIT 1), c.day \
+         FROM cheers c JOIN users f ON f.id = c.from_user WHERE c.to_user = ? AND c.seen = 0 ORDER BY c.id LIMIT 20",
+    )
+    .bind(u.id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(serde_json::Value::Array(
+        rows.into_iter().map(|(id, kind, from, title, day)| serde_json::json!({ "id": id, "kind": kind, "from": from, "habit": title, "day": day })).collect(),
+    )))
+}
+
+pub async fn cheers_seen(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<StatusCode> {
+    sqlx::query("UPDATE cheers SET seen = 1 WHERE to_user = ?").bind(u.id).execute(&s.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Group streak: consecutive days on which every member has done the habit.
+/// Today only counts once everyone is through, otherwise the count ends yesterday.
+pub async fn group(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<serde_json::Value>> {
+    let h = habits::get_habit(&s.db, u.id, id).await?;
+    let Some(code) = h.share_code.clone() else { return Ok(Json(serde_json::json!({ "streak": 0, "members": 0, "all_today": false }))) };
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE share_code = ?").bind(&code).fetch_all(&s.db).await?;
+    let mut sets = Vec::new();
+    for hid in &ids {
+        let days: Vec<String> = sqlx::query_scalar("SELECT day FROM checks WHERE habit_id = ? AND status = 'done'").bind(hid).fetch_all(&s.db).await?;
+        sets.push(days.iter().filter_map(|d| habits::parse_day(d).ok()).collect::<BTreeSet<_>>());
+    }
+    let now = habits::today();
+    let all = |d| !sets.is_empty() && sets.iter().all(|set| set.contains(&d));
+    let all_today = all(now);
+    let mut day = if all_today { now } else { now - chrono::Duration::days(1) };
+    let mut streak = 0u32;
+    while all(day) && streak < 3650 {
+        streak += 1;
+        day -= chrono::Duration::days(1);
+    }
+    Ok(Json(serde_json::json!({ "streak": streak, "members": ids.len(), "all_today": all_today })))
 }

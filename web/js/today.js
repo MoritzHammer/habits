@@ -47,6 +47,22 @@ export async function checkAchievements() {
   } catch { /* nicht kritisch */ }
 }
 
+const CHEER_TEXT = { fire: "feuert dich an", clap: "klatscht für dich", muscle: "sagt: weiter so", nudge: "erinnert dich" };
+const CHEER_SYM = { fire: "🔥", clap: "👏", muscle: "💪", nudge: "👋" };
+let cheersAt = 0;
+/** Zeigt neues Anfeuern aus der Gruppe genau einmal an. */
+export async function checkCheers() {
+  if (Date.now() - cheersAt < 2500) return;
+  cheersAt = Date.now();
+  try {
+    const list = await api.get("/api/cheers");
+    if (!list.length) return;
+    await api.post("/api/cheers/seen");
+    haptics.streak();
+    list.slice(0, 4).forEach((c, i) => setTimeout(() => toast(`${CHEER_SYM[c.kind] || "🔥"} ${c.from} ${CHEER_TEXT[c.kind] || "feuert dich an"}${c.habit ? `: ${c.habit}` : ""}`, { ms: 4500 }), i * 900));
+  } catch { /* nicht kritisch */ }
+}
+
 const REVIEW_KEY = "habits.review";
 
 export async function renderToday(root, params) {
@@ -293,6 +309,7 @@ export async function renderToday(root, params) {
       const next = view.items.find((i) => i.habit.after_id === id && i.open);
       if (next) toast(`Als Nächstes: ${next.habit.title}`, { action: "Abhaken", ms: 5000, onAction: () => toggle(next.habit.id) });
       checkAchievements();
+      checkCheers();
     }
     if (done && isToday && before > 0 && fresh.summary.open === 0) celebrate();
   }
@@ -356,14 +373,30 @@ export async function renderToday(root, params) {
   }
 
   async function membersSheet(hb) {
-    const list = await guard(() => api.get(`/api/habits/${hb.id}/members`));
+    const [list, group] = await Promise.all([guard(() => api.get(`/api/habits/${hb.id}/members`)), api.get(`/api/habits/${hb.id}/group`).catch(() => null)]);
     if (!list) return;
+    const KINDS = [["fire", "🔥", "Anfeuern"], ["clap", "👏", "Applaus"], ["muscle", "💪", "Weiter so"], ["nudge", "👋", "Erinnern"]];
+    const cheerRow = (m) => {
+      const row = h("div", { class: "cheer-row", role: "group", "aria-label": `${m.name} anfeuern` });
+      KINDS.filter(([k]) => (m.done_today ? k !== "nudge" : k !== "clap")).forEach(([k, sym, label]) => {
+        row.append(h("button", { type: "button", class: "cheer-btn", "aria-label": `${label}: ${m.name}`, disabled: m.cheered, onclick: async () => {
+          const ok = await guard(async () => { await api.post(`/api/habits/${hb.id}/cheer`, { to: m.username, kind: k }); return true; });
+          if (ok) { haptics.success(); toast(`${sym} ${m.name} wurde benachrichtigt`); row.querySelectorAll("button").forEach((b) => { b.disabled = true; }); }
+        } }, sym));
+      });
+      return row;
+    };
     openSheet(`Gemeinsam: ${hb.title}`, [
-      h("div", {}, list.map((m) => h("div", { class: "stat-row" },
-        h("span", { class: "panel-title" }, m.me ? `${m.name} (du)` : m.name),
-        h("span", { class: "meta-label" }, `${m.done_today ? "Heute erledigt" : "Heute offen"}, Serie ${m.streak}`),
-        h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(m.strength * 100)}%` } }))))),
-      h("p", { class: "hint" }, "Geteilt werden nur Name, Serie, Stärke und ob das Habit heute erledigt ist."),
+      group && group.members > 1 ? h("div", { class: "group-streak" },
+        h("span", { class: "num" }, String(group.streak)),
+        h("span", { class: "meta-label" }, group.all_today ? "Tage in Folge, alle sind heute durch" : "Tage in Folge, alle zusammen")) : null,
+      h("div", {}, list.map((m) => h("div", { class: "stack-sm member" },
+        h("div", { class: "stat-row" },
+          h("span", { class: "panel-title" }, m.me ? `${m.name} (du)` : m.name),
+          h("span", { class: "meta-label" }, `${m.done_today ? "Heute erledigt" : "Heute offen"}, Serie ${m.streak}`),
+          h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(m.strength * 100)}%` } }))),
+        m.me ? null : cheerRow(m)))),
+      h("p", { class: "hint" }, "Geteilt werden nur Name, Serie, Stärke und ob das Habit heute erledigt ist. Anfeuern geht einmal pro Person und Tag. Die Gruppenserie zählt Tage, an denen alle erledigt haben."),
     ]);
   }
 
@@ -459,6 +492,7 @@ export async function renderToday(root, params) {
     paintChips();
     paintHead();
     paintList();
+    if (isToday) checkCheers();
   }
   paintSummary();
 
