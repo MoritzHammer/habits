@@ -1,9 +1,9 @@
 // Service Worker: Shell offline, Daten zuerst vom Netz. Bei Änderungen unter web/ die Version erhöhen.
-const VERSION = "v8";
+const VERSION = "v10";
 const SHELL = `habits-shell-${VERSION}`;
 const DATA = `habits-data-${VERSION}`;
 const PRECACHE = [
-  "/", "/css/style.css", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
+  "/", "/css/style.css", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-dark.svg", "/icons/icon-light.svg", "/icons/apple-touch-icon.png", "/icons/icon-192.png",
   "/js/ui-boot.js", "/js/app.js", "/js/util.js", "/js/api.js", "/js/prefs.js", "/js/haptics.js", "/js/fx.js", "/js/ui.js",
   "/js/longpress.js", "/js/today.js", "/js/habits.js", "/js/habit-editor.js", "/js/stats.js", "/js/calendar.js", "/js/lock.js", "/js/mood.js", "/js/review.js", "/js/settings.js", "/widget/render.js",
   "/fonts/big-shoulders-display-latin.woff2", "/fonts/instrument-sans-latin.woff2",
@@ -39,6 +39,7 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
+  if (new URL(req.url).pathname.startsWith("/u/")) return; // öffentliche Seite: immer vom Server
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).catch(() => caches.match("/")));
     return;

@@ -8,11 +8,11 @@ use serde_json::{json, Value};
 
 use crate::{auth::CurrentUser, error::AppResult, habits, schedule, state::AppState};
 
-struct Badge {
-    key: &'static str,
-    icon: &'static str,
-    title: &'static str,
-    desc: &'static str,
+pub struct Badge {
+    pub key: &'static str,
+    pub icon: &'static str,
+    pub title: &'static str,
+    pub desc: &'static str,
     goal: i64,
     metric: Metric,
 }
@@ -28,7 +28,7 @@ enum Metric {
     Skips,
 }
 
-const BADGES: &[Badge] = &[
+pub const BADGES: &[Badge] = &[
     Badge { key: "first", icon: "1", title: "Erster Schritt", desc: "Den ersten Eintrag abhaken", goal: 1, metric: Metric::Done },
     Badge { key: "done50", icon: "50", title: "Im Fluss", desc: "50 Einträge erledigt", goal: 50, metric: Metric::Done },
     Badge { key: "done250", icon: "250", title: "Dranbleiber", desc: "250 Einträge erledigt", goal: 250, metric: Metric::Done },

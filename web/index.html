@@ -13,8 +13,9 @@
   <meta name="apple-mobile-web-app-title" content="Habits" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg?v=6" id="favicon-svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=6" />
   <script src="/js/ui-boot.js"></script>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
@@ -24,16 +25,11 @@
     <div class="wrap">
       <div class="header-inner">
         <a class="logo" href="#/" aria-label="Habits, Heute">
-          <svg viewBox="0 0 90 90" aria-hidden="true" focusable="false">
-            <rect x="0" y="0" width="26" height="26" fill="#FBBF00"/>
-            <rect x="32" y="0" width="26" height="26" fill="currentColor" opacity=".16"/>
-            <rect x="64" y="0" width="26" height="26" fill="currentColor" opacity=".16"/>
-            <rect x="0" y="32" width="26" height="26" fill="currentColor" opacity=".16"/>
-            <rect x="32" y="32" width="26" height="26" fill="#E6231C"/>
-            <rect x="64" y="32" width="26" height="26" fill="currentColor" opacity=".16"/>
-            <rect x="0" y="64" width="26" height="26" fill="currentColor" opacity=".16"/>
-            <rect x="32" y="64" width="26" height="26" fill="currentColor" opacity=".16"/>
-            <rect x="64" y="64" width="26" height="26" fill="#0A58EA"/>
+          <svg viewBox="115 105 290 290" aria-hidden="true" focusable="false">
+            <polygon points="125,215 215,270 200,385" fill="currentColor"/>
+            <polygon points="200,385 215,270 248,308" fill="#FBBF00"/>
+            <polygon points="215,270 395,115 248,308" fill="#E6231C"/>
+            <polygon points="200,385 248,308 395,115 245,375" fill="#0A58EA"/>
           </svg>
           <span class="wordmark">Habits</span>
         </a>

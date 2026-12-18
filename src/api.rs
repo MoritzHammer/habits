@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, hooks, mood, pauses, portability, push, review, sharing,
+    achievements, hooks, mood, pauses, portability, public, push, review, sharing,
     state::AppState,
     widget,
 };
@@ -49,6 +49,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/habits/{id}/share", post(sharing::share).delete(sharing::leave))
         .route("/api/habits/{id}/members", get(sharing::members))
         .route("/api/share/join", post(sharing::join))
+        .route("/api/habits/{id}/public", axum::routing::put(public::set_habit_public))
+        .route("/api/public-settings", get(public::get_settings).put(public::put_settings))
         .route("/api/calendar", get(portability::calendar))
         .route("/api/export", get(portability::export))
         .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
@@ -61,6 +63,8 @@ pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/widget", get(widget::widget_json))
+        .route("/api/public/u/{username}", get(public::profile))
+        .route("/u/{username}", get(public::page))
         .route("/api/hook", get(hooks::hook_list).post(hooks::hook_check))
         .route("/widget/{*rest}", get(widget::widget_route))
         .merge(private)

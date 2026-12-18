@@ -10,6 +10,8 @@ pub struct AppState {
     pub db: SqlitePool,
     pub config: Arc<Config>,
     pub http: reqwest::Client,
+    /// Fenster-Zähler für die öffentlichen Endpunkte (Start, Anfragen).
+    pub public_hits: Arc<std::sync::Mutex<(std::time::Instant, u32)>>,
     pub user_cache: Arc<RwLock<HashMap<String, i64>>>,
 }
 
@@ -20,6 +22,6 @@ impl AppState {
             .user_agent("habits/0.1")
             .build()
             .expect("http client");
-        Self { db, config: Arc::new(config), http, user_cache: Default::default() }
+        Self { db, config: Arc::new(config), http, user_cache: Default::default(), public_hits: Arc::new(std::sync::Mutex::new((std::time::Instant::now(), 0))) }
     }
 }

@@ -415,3 +415,35 @@ async fn push_key_and_subscription_checks() {
     let (st, _) = call(&app, Method::POST, "/api/push/subscribe", Some(json!({"endpoint": "https://fcm.googleapis.com/x"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn public_profile_is_opt_in_and_leaks_nothing_private() {
+    let app = app().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    let (_, b) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Geheim", "color": "red"}))).await;
+    let ida = a["id"].as_i64().unwrap();
+    let idb = b["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{idb}/check"), Some(json!({"done": true, "note": "privat"}))).await;
+    call(&app, Method::PUT, &format!("/api/habits/{ida}/check"), Some(json!({"done": true}))).await;
+    // Standard: nicht öffentlich.
+    let (st, _) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&app, Method::GET, "/api/public/u/gibtsnicht", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    call(&app, Method::PUT, &format!("/api/habits/{ida}/public"), Some(json!({"public": true}))).await;
+    let (st, s) = call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "Hallo", "badges": true}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(s["public_habits"], 1);
+    let (st, p) = call(&app, Method::GET, "/api/public/u/Tester", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let text = p.to_string();
+    assert_eq!(p["habits"].as_array().unwrap().len(), 1);
+    assert_eq!(p["habits"][0]["title"], "Lesen");
+    assert!(!text.contains("Geheim") && !text.contains("privat"));
+    assert_eq!(p["habits"][0]["strip"].as_str().unwrap().len(), 84);
+    let (st, _) = call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "x".repeat(200), "badges": true}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": false, "bio": "", "badges": true}))).await;
+    let (st, _) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

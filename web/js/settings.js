@@ -107,7 +107,7 @@ export async function renderSettings(root) {
     const list = await api.get("/api/tokens").catch(() => []);
     clear(tokenBox);
     const name = h("input", { class: "input", maxLength: 40, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels" });
-    tokenBox.append(
+    tokenBox.append(...[
       list.length ? h("div", {}, list.map((t) => h("div", { class: "stat-row" },
         h("span", { class: "panel-title" }, t.name),
         h("span", { class: "meta-label" }, t.last_used ? `Zuletzt benutzt ${t.last_used.slice(0, 16)} UTC` : "Noch nicht benutzt"),
@@ -125,7 +125,7 @@ export async function renderSettings(root) {
           h("button", { type: "button", class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(r.token); toast("Schlüssel kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Schlüssel kopieren"),
         ], { onClose: paintTokens });
       } }, "Schlüssel erzeugen"),
-      h("p", { class: "hint" }, "Optionen im Aufruf: date (JJJJ-MM-TT), done (false macht rückgängig), value (Zahl-Habits), skip, note. Mit GET /api/hook erhält man die Liste der Habits. Läuft die App hinter Authelia, braucht /api/hook dort eine Ausnahmeregel (siehe SETUP.md)."));
+      h("p", { class: "hint" }, "Optionen im Aufruf: date (JJJJ-MM-TT), done (false macht rückgängig), value (Zahl-Habits), skip, note. Mit GET /api/hook erhält man die Liste der Habits. Läuft die App hinter Authelia, braucht /api/hook dort eine Ausnahmeregel (siehe SETUP.md).")].filter(Boolean));
   };
   paintTokens();
 
@@ -165,6 +165,28 @@ export async function renderSettings(root) {
   };
   paintPush();
 
+  const pubBox = h("div", { class: "stack-sm" });
+  const paintPub = async () => {
+    const ps = await api.get("/api/public-settings").catch(() => null);
+    if (!ps) { pubBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
+    const save = async (patch) => { const r = await guard(() => api.put("/api/public-settings", { enabled: ps.enabled, bio: ps.bio, badges: ps.badges, ...patch })); if (r) { Object.assign(ps, r); paintPub(); } };
+    const bio = h("input", { class: "input", maxLength: 160, value: ps.bio, placeholder: "Kurzbeschreibung (optional)", "aria-label": "Kurzbeschreibung", onchange: () => save({ bio: bio.value }) });
+    const url = `${location.origin}/u/${ps.username}`;
+    pubBox.replaceChildren(
+      h("p", { class: "hint" }, "Jede Person kann eine öffentliche Seite haben. Sie ist ohne Anmeldung sichtbar und zeigt nur, was du freigibst: ausgewählte Habits mit Serie und Aktivität, optional Abzeichen. Notizen, Werte, Stimmung und Erinnerungen bleiben privat."),
+      toggle("Öffentliches Profil", "Standardmäßig aus", ps.enabled, (v) => save({ enabled: v })));
+    if (ps.enabled) {
+      pubBox.append(bio,
+        toggle("Abzeichen zeigen", null, ps.badges, (v) => save({ badges: v })),
+        h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Freigeben pro Habit im Editor.`),
+        h("div", { class: "token-box" }, url),
+        h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+          h("a", { class: "btn", href: `/u/${ps.username}`, target: "_blank", rel: "noopener" }, "Ansehen"),
+          h("button", { type: "button", class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Link kopieren")));
+    }
+  };
+  paintPub();
+
   const keyBox = h("div", { class: "stack-sm" });
   const paintKey = (key) => {
     clear(keyBox);
@@ -196,6 +218,7 @@ export async function renderSettings(root) {
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),

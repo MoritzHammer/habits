@@ -258,6 +258,7 @@ mod tests {
             freq: "daily".into(), per_week: 1, weekdays: 127, reminder_time: Some("07:30".into()), reminder_days: 127,
             start_date: "2026-01-01".into(), archived: false, sort: 0, sync_status: "off".into(), sync_error: None,
             kind: "check".into(), target: 1.0, unit: String::new(), reminder_extra: "20:00".into(), reminder_lead: 10, after_id: None, share_code: None,
+            is_public: false,
         };
         let m: Vec<i64> = fire_minutes(&h).into_iter().map(|(m, _)| m).collect();
         assert_eq!(m, vec![7 * 60 + 20, 19 * 60 + 50]);

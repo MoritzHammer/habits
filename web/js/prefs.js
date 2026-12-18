@@ -22,6 +22,8 @@ export function applyTheme() {
   const t = prefs.theme;
   const dark = t === "night" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "night" : "day";
+  const fav = document.getElementById("favicon-svg");
+  if (fav) fav.setAttribute("href", `/icons/icon-${dark ? "dark" : "light"}.svg?v=6`);
 }
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
