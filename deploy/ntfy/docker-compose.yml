@@ -39,12 +39,13 @@ services:
     ports:
       # Nur lokal binden, der Reverse Proxy spricht mit 127.0.0.1:8087.
       - "127.0.0.1:8087:80"
-    networks: [default, proxy]
+    # Nur das gemeinsame Netz, kein eigenes Default-Netz (Docker würde dafür ein weiteres Subnetz vergeben).
+    networks: [proxy]
 
 networks:
   proxy:
     # Gemeinsames Netz mit dem habits-Container. MUSS bereits existieren (Portainer: Networks), sonst scheitert das Deploy.
-    # Name über HABITS_NETWORK setzen oder den ganzen Block networks/proxy entfernen.
+    # Name über HABITS_NETWORK setzen.
     external: true
     name: ${HABITS_NETWORK:-proxy}
 
