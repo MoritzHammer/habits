@@ -3,6 +3,7 @@ import { h, clear } from "./util.js";
 import { api } from "./api.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { performLogout } from "./session.js";
+import { searchBox } from "./search.js";
 
 const WIDTHS = [["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]];
 const THEMES = [["auto", "Auto"], ["day", "Tag"], ["night", "Nacht"]];
@@ -28,6 +29,7 @@ export function mountSidebar(me) {
   if (!side) return;
   const name = me?.display_name || me?.username || "";
   clear(side).append(
+    h("div", { class: "sidebar-block" }, h("span", { class: "meta-label" }, "Suche"), searchBox().wrap),
     h("div", { class: "sidebar-block" }, h("span", { class: "meta-label" }, "Aktionen"),
       h("a", { class: "side-link", href: "#/habits?neu=1", title: "Neues Habit anlegen" }, "Neues Habit"),
       h("a", { class: "side-link", href: "#/groups?neu=1", title: "Gruppe starten" }, "Gruppe starten"),
@@ -41,6 +43,7 @@ export function mountSidebar(me) {
       name ? h("div", { class: "account-row" },
         h("span", { class: "user-initial", "aria-hidden": "true" }, (name.trim()[0] || "?").toUpperCase()),
         h("span", { class: "user-name" }, name)) : null,
+      h("a", { class: "side-link", href: "#/mehr", title: "Einstellungen öffnen" }, "Einstellungen"),
       h("button", { type: "button", class: "side-link", title: "Abmelden", onclick: () => performLogout(me) }, "Abmelden")));
 }
 

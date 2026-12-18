@@ -158,7 +158,7 @@ fn expand(props: &[(String, String)], from: NaiveDate, to: NaiveDate, out: &mut 
     }
 }
 
-/// Feiertag oder Urlaub? Urlaub gilt nur für Termine über ganze Tage.
+/// Feiertag oder Urlaub? Gilt nur für Termine über ganze Tage.
 pub fn classify(ev: &Ev, holiday: &[String], vacation: &[String]) -> Option<&'static str> {
     if !ev.whole_day {
         return None;
@@ -171,6 +171,15 @@ pub fn classify(ev: &Ev, holiday: &[String], vacation: &[String]) -> Option<&'st
     } else {
         None
     }
+}
+
+/// Gehört ein ganztägiger Termin zu einem eigenen Tagestyp? Der erste Typ mit passendem Suchwort gewinnt.
+pub fn classify_type(ev: &Ev, types: &[(i64, Vec<String>)]) -> Option<i64> {
+    if !ev.whole_day {
+        return None;
+    }
+    let t = ev.title.to_lowercase();
+    types.iter().find(|(_, words)| words.iter().any(|w| t.contains(w.as_str()))).map(|(id, _)| *id)
 }
 
 fn words(raw: Option<&str>, defaults: &[&str]) -> Vec<String> {
@@ -187,18 +196,39 @@ async fn user_words(db: &SqlitePool, user_id: i64) -> AppResult<(Vec<String>, Ve
     Ok((words(h.as_deref(), HOLIDAY_WORDS), words(v.as_deref(), VACATION_WORDS)))
 }
 
+/// Suchwörter der eigenen Tagestypen (nur Typen mit Wörtern).
+async fn type_words(db: &SqlitePool, user_id: i64) -> AppResult<Vec<(i64, Vec<String>)>> {
+    let types = crate::daytypes::load(db, user_id).await?;
+    Ok(types
+        .into_iter()
+        .filter_map(|t| {
+            let w: Vec<String> = t.cal_words.as_deref().unwrap_or("").split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
+            (!w.is_empty()).then_some((t.id, w))
+        })
+        .collect())
+}
+
 /// Ersetzt die erkannten Tage eines Abos. Gibt (Feiertage, Urlaubstage) zurück.
 pub async fn apply_ics(db: &SqlitePool, user_id: i64, sub_id: i64, ics: &str) -> AppResult<(usize, usize)> {
     let (hw, vw) = user_words(db, user_id).await?;
+    let tw = type_words(db, user_id).await?;
+    let mode: String = sqlx::query_scalar("SELECT mode FROM calendar_subs WHERE id = ?").bind(sub_id).fetch_one(db).await?;
     let today = habits::today();
     let events = parse_events(ics, today - Duration::days(60), today + Duration::days(400));
-    let mut days: Vec<(String, &'static str)> = Vec::new();
+    let mut days: Vec<(String, String)> = Vec::new();
     for ev in &events {
-        let Some(kind) = classify(ev, &hw, &vw) else { continue };
+        // Eigener Feiertags- oder Urlaubskalender: jeder ganztägige Termin zählt, ohne Titelsuche.
+        let kind = match mode.as_str() {
+            "holiday" if ev.whole_day => Some("holiday".to_string()),
+            "vacation" if ev.whole_day => Some("vacation".to_string()),
+            "auto" => classify(ev, &hw, &vw).map(String::from).or_else(|| classify_type(ev, &tw).map(|id| format!("type:{id}"))),
+            _ => None,
+        };
+        let Some(kind) = kind else { continue };
         let mut d = ev.start;
         let mut n = 0;
         while d <= ev.end && n < 120 {
-            days.push((habits::fmt(d), kind));
+            days.push((habits::fmt(d), kind.clone()));
             d += Duration::days(1);
             n += 1;
         }
@@ -275,7 +305,7 @@ async fn sync_one(state: &AppState, user_id: i64, sub_id: i64, url: &str, target
     Ok(())
 }
 
-async fn sync_user(state: &AppState, user_id: i64, username: &str) -> AppResult<()> {
+pub async fn sync_user(state: &AppState, user_id: i64, username: &str) -> AppResult<()> {
     let target = user_target(state, user_id, username).await?;
     let subs: Vec<(i64, String)> = sqlx::query_as("SELECT id, url FROM calendar_subs WHERE user_id = ?").bind(user_id).fetch_all(&state.db).await?;
     for (id, url) in subs {
@@ -385,15 +415,15 @@ async fn discover_calendars(state: &AppState, t: &Target) -> anyhow::Result<Vec<
 // ------------------------------------------------------------------ API
 
 async fn overview(state: &AppState, user_id: i64) -> AppResult<Value> {
-    let subs: Vec<(i64, String, String, Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT id, url, label, synced_at, error FROM calendar_subs WHERE user_id = ? ORDER BY id").bind(user_id).fetch_all(&state.db).await?;
+    let subs: Vec<(i64, String, String, Option<String>, Option<String>, String)> =
+        sqlx::query_as("SELECT id, url, label, synced_at, error, mode FROM calendar_subs WHERE user_id = ? ORDER BY id").bind(user_id).fetch_all(&state.db).await?;
     let (h, v): (Option<String>, Option<String>) = sqlx::query_as("SELECT cal_holiday_words, cal_vacation_words FROM users WHERE id = ?").bind(user_id).fetch_one(&state.db).await?;
     let mut list = Vec::new();
-    for (id, url, label, synced, error) in subs {
+    for (id, url, label, synced, error, mode) in subs {
         let url = crate::secrets::open_lossy(&url);
         let counts: Vec<(String, i64)> = sqlx::query_as("SELECT kind, COUNT(*) FROM calendar_days WHERE sub_id = ? GROUP BY kind").bind(id).fetch_all(&state.db).await?;
         let n = |k: &str| counts.iter().find(|c| c.0 == k).map(|c| c.1).unwrap_or(0);
-        list.push(json!({ "id": id, "url": url, "label": label, "synced_at": synced, "error": error, "holidays": n("holiday"), "vacation": n("vacation") }));
+        list.push(json!({ "id": id, "url": url, "label": label, "mode": mode, "synced_at": synced, "error": error, "holidays": n("holiday"), "vacation": n("vacation") }));
     }
     Ok(json!({
         "subs": list,
@@ -413,6 +443,17 @@ pub struct AddInput {
     url: String,
     #[serde(default)]
     label: String,
+    /// auto, holiday oder vacation
+    #[serde(default = "auto")]
+    mode: String,
+}
+
+fn auto() -> String {
+    "auto".into()
+}
+
+fn check_mode(m: &str) -> AppResult<()> {
+    if ["auto", "holiday", "vacation"].contains(&m) { Ok(()) } else { Err(AppError::BadRequest("Unbekannte Art des Abos.".into())) }
 }
 
 pub async fn add(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<AddInput>) -> AppResult<(StatusCode, Json<Value>)> {
@@ -421,6 +462,7 @@ pub async fn add(State(s): State<AppState>, Extension(u): Extension<CurrentUser>
     if url.len() > 500 || i.label.chars().count() > 60 {
         return Err(AppError::BadRequest("Adresse oder Name ist zu lang.".into()));
     }
+    check_mode(&i.mode)?;
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calendar_subs WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
     if n >= MAX_SUBS {
         return Err(AppError::BadRequest(format!("Es sind höchstens {MAX_SUBS} Abos möglich.")));
@@ -429,7 +471,7 @@ pub async fn add(State(s): State<AppState>, Extension(u): Extension<CurrentUser>
     if existing.iter().any(|e| crate::secrets::open_lossy(e) == url) {
         return Err(AppError::BadRequest("Dieser Kalender ist schon abonniert.".into()));
     }
-    let id = sqlx::query("INSERT INTO calendar_subs (user_id, url, label) VALUES (?, ?, ?)").bind(u.id).bind(crate::secrets::seal(&url)?).bind(i.label.trim()).execute(&s.db).await?.last_insert_rowid();
+    let id = sqlx::query("INSERT INTO calendar_subs (user_id, url, label, mode) VALUES (?, ?, ?, ?)").bind(u.id).bind(crate::secrets::seal(&url)?).bind(i.label.trim()).bind(&i.mode).execute(&s.db).await?.last_insert_rowid();
     let target = user_target(&s, u.id, &u.username).await?;
     sync_one(&s, u.id, id, &url, target.as_ref()).await?;
     Ok((StatusCode::CREATED, Json(overview(&s, u.id).await?)))
@@ -442,6 +484,21 @@ pub async fn remove(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         return Err(AppError::NotFound("Abo nicht gefunden.".into()));
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct ModeInput {
+    mode: String,
+}
+
+pub async fn put_mode(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(i): Json<ModeInput>) -> AppResult<Json<Value>> {
+    check_mode(&i.mode)?;
+    let r = sqlx::query("UPDATE calendar_subs SET mode = ? WHERE id = ? AND user_id = ?").bind(&i.mode).bind(id).bind(u.id).execute(&s.db).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound("Abo nicht gefunden.".into()));
+    }
+    sync_user(&s, u.id, &u.username).await?;
+    Ok(Json(overview(&s, u.id).await?))
 }
 
 pub async fn sync(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
@@ -473,21 +530,18 @@ pub async fn discover(State(s): State<AppState>, Extension(u): Extension<Current
     Ok(Json(json!(found.into_iter().map(|(url, name)| json!({ "url": url, "name": name })).collect::<Vec<_>>())))
 }
 
-/// Erkannte Tage für `routine::day_type`: "holiday", "vacation" oder nichts.
-pub async fn kind_on(db: &SqlitePool, user_id: i64, day: &str) -> AppResult<Option<&'static str>> {
-    let kinds: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kind FROM calendar_days WHERE user_id = ? AND day = ?").bind(user_id).bind(day).fetch_all(db).await?;
-    Ok(if kinds.iter().any(|k| k == "vacation") {
-        Some("vacation")
-    } else if kinds.iter().any(|k| k == "holiday") {
-        Some("holiday")
-    } else {
-        None
-    })
-}
-
-/// Urlaubstage aus Kalender-Abos, als Pause für alle Habits.
+/// Tage, die alle Habits pausieren: Urlaub aus Kalender-Abos sowie Tage mit einem pausierenden Tagestyp
+/// (zum Beispiel Krank), per Kalender-Suchwort oder von Hand für einen Tag gesetzt.
 pub async fn vacation_days(db: &SqlitePool, user_id: i64) -> AppResult<Vec<NaiveDate>> {
-    let days: Vec<String> = sqlx::query_scalar("SELECT day FROM calendar_days WHERE user_id = ? AND kind = 'vacation'").bind(user_id).fetch_all(db).await?;
+    let days: Vec<String> = sqlx::query_scalar(
+        "SELECT day FROM calendar_days WHERE user_id = ? AND (kind = 'vacation' OR kind IN (SELECT 'type:' || id FROM day_types WHERE user_id = ? AND pauses = 1))
+         UNION SELECT o.day FROM day_overrides o JOIN day_types t ON t.id = o.day_type_id WHERE o.user_id = ? AND t.pauses = 1",
+    )
+    .bind(user_id)
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
     Ok(days.iter().filter_map(|d| habits::parse_day(d).ok()).collect())
 }
 

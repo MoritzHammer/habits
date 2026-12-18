@@ -13,8 +13,8 @@
   <meta name="apple-mobile-web-app-title" content="Habits" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg?v=7" id="favicon-svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=6" />
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg?v=8" id="favicon-svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=7" />
   <script src="/js/ui-boot.js"></script>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
@@ -24,16 +24,18 @@
     <div class="wrap">
       <div class="header-inner">
         <a class="logo" href="#/" aria-label="Habits, Heute">
-          <svg viewBox="115 105 290 290" aria-hidden="true" focusable="false">
-            <polygon points="125,215 215,270 200,385" fill="currentColor"/>
-            <polygon points="200,385 215,270 248,308" fill="#FBBF00"/>
-            <polygon points="215,270 395,115 248,308" fill="#E6231C"/>
-            <polygon points="200,385 248,308 395,115 245,375" fill="#0A58EA"/>
+          <svg viewBox="72 72 368 368" aria-hidden="true" focusable="false">
+            <path d="M 72 72 H 244 V 128 H 128 V 244 H 72 Z" fill="currentColor"/>
+            <polygon points="268,72 440,72 440,244" fill="#E6231C"/>
+            <rect x="72" y="268" width="172" height="72" rx="2" fill="#FBBF00"/>
+            <rect x="72" y="368" width="172" height="72" rx="2" fill="#FBBF00"/>
+            <path d="M 354 268 A 86 86 0 1 0 440 354 H 354 Z" fill="#0A58EA"/>
           </svg>
           <span class="wordmark">Habits</span>
         </a>
         <div class="header-actions">
           <a class="btn btn--accent add-btn" href="#/habits?neu=1" title="Neues Habit anlegen">+ Habit</a>
+          <a class="icon-btn search-link" href="#/suche" title="Suche" aria-label="Suche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></a>
           <a class="user-pill" id="user-pill" href="#/mehr" hidden></a>
           <button type="button" class="icon-btn sidebar-toggle" id="sidebar-toggle" title="Seitenleiste ein- oder ausblenden" aria-label="Seitenleiste ein- oder ausblenden" aria-controls="sidebar" aria-expanded="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><rect x="4" y="5" width="16" height="14"/><path d="M9.5 5v14"/></svg>

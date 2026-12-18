@@ -44,28 +44,59 @@ pub struct Habit {
     pub is_public: bool,
     #[serde(skip)]
     pub public_fields: i64,
-    pub work_from: Option<String>,
-    pub work_to: Option<String>,
-    pub free_from: Option<String>,
-    pub free_to: Option<String>,
     pub nudge: bool,
     pub mode: String,
     pub minimal: String,
     pub minimal_target: Option<f64>,
+    /// Zeitfenster pro Tagestyp. Leer = das Habit gilt an jedem Tag.
+    #[sqlx(skip)]
+    pub windows: Vec<Window>,
+    /// Wochentage (Bit-Maske, Mo = 1), an denen das Habit wegen seiner Zeitfenster nie dran ist.
+    /// Wird beim Laden aus den Tagestypen des Nutzers berechnet.
+    #[sqlx(skip)]
+    #[serde(skip)]
+    pub blocked_days: u8,
 }
 
 impl Habit {
+    /// Rhythmus für Serien und Stärke: Wochentage, an denen das Habit wegen seiner Zeitfenster nie dran ist, fallen weg.
     pub fn schedule(&self) -> Schedule {
-        Schedule {
-            freq: Freq::parse(&self.freq).unwrap_or(Freq::Daily),
-            per_week: self.per_week.clamp(1, 7) as u32,
-            weekdays: (self.weekdays & 127) as u8,
+        self.schedule_with(self.blocked_days)
+    }
+
+    /// Rhythmus ohne die Zeitfenster-Sperre. Heute entscheidet der Tagestyp des Tages (auch ein von Hand gesetzter).
+    pub fn base_schedule(&self) -> Schedule {
+        self.schedule_with(0)
+    }
+
+    fn schedule_with(&self, blocked: u8) -> Schedule {
+        let mut freq = Freq::parse(&self.freq).unwrap_or(Freq::Daily);
+        let mut weekdays = (self.weekdays & 127) as u8;
+        if blocked != 0 {
+            // Ein tägliches Habit mit Zeitfenstern nur für manche Tagestypen ist an den übrigen Wochentagen nicht dran.
+            if freq == Freq::Daily {
+                freq = Freq::Weekdays;
+                weekdays = 127;
+            }
+            if freq == Freq::Weekdays {
+                weekdays &= !blocked;
+            }
         }
+        Schedule { freq, per_week: self.per_week.clamp(1, 7) as u32, weekdays }
     }
 
     pub fn start(&self) -> NaiveDate {
         parse_day(&self.start_date).unwrap_or_else(|_| today())
     }
+}
+
+/// Zeitfenster eines Habits für einen Tagestyp.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Window {
+    pub day_type_id: i64,
+    pub from: String,
+    #[serde(default)]
+    pub to: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,15 +131,9 @@ pub struct HabitInput {
     pub reminder_lead: i64,
     /// Habit that this one follows in a chain.
     pub after_id: Option<i64>,
-    /// Routine: Zeitfenster an Arbeitstagen und an freien Tagen (Wochenende, Urlaub).
+    /// Routine: Zeitfenster pro Tagestyp. Ohne Fenster gilt das Habit an jedem Tag.
     #[serde(default)]
-    pub work_from: Option<String>,
-    #[serde(default)]
-    pub work_to: Option<String>,
-    #[serde(default)]
-    pub free_from: Option<String>,
-    #[serde(default)]
-    pub free_to: Option<String>,
+    pub windows: Vec<Window>,
     #[serde(default = "yes")]
     pub nudge: bool,
     /// build (aufbauen) oder quit (abbauen).
@@ -236,20 +261,20 @@ impl HabitInput {
                 return Err(AppError::BadRequest("Uhrzeit im Format HH:MM erwartet.".into()));
             }
         }
-        for (from, to, label) in [(&mut self.work_from, &mut self.work_to, "Arbeitstag"), (&mut self.free_from, &mut self.free_to, "Wochenende und Urlaub")] {
-            *from = from.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-            *to = to.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-            if from.is_none() {
-                *to = None;
+        let mut seen: Vec<i64> = Vec::new();
+        for w in &mut self.windows {
+            w.from = w.from.trim().to_string();
+            w.to = w.to.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+            if !valid_time(&w.from) || w.to.as_deref().is_some_and(|t| !valid_time(t)) {
+                return Err(AppError::BadRequest("Zeitfenster: Zeiten im Format HH:MM erwartet.".into()));
             }
-            if let Some(f) = from.as_deref() {
-                if !valid_time(f) || to.as_deref().is_some_and(|t| !valid_time(t)) {
-                    return Err(AppError::BadRequest(format!("{label}: Zeiten im Format HH:MM erwartet.")));
-                }
-                if to.as_deref().is_some_and(|t| t < f) {
-                    return Err(AppError::BadRequest(format!("{label}: Das Ende liegt vor dem Beginn.")));
-                }
+            if w.to.as_deref().is_some_and(|t| t < w.from.as_str()) {
+                return Err(AppError::BadRequest("Zeitfenster: Das Ende liegt vor dem Beginn.".into()));
             }
+            if seen.contains(&w.day_type_id) {
+                return Err(AppError::BadRequest("Pro Tagestyp gibt es nur ein Zeitfenster.".into()));
+            }
+            seen.push(w.day_type_id);
         }
         if !(0..=180).contains(&self.reminder_lead) {
             return Err(AppError::BadRequest("Die Vorlaufzeit liegt zwischen 0 und 180 Minuten.".into()));
@@ -274,14 +299,16 @@ impl HabitInput {
 }
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, work_from, work_to, free_from, free_to, nudge, mode, minimal, minimal_target";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
         "SELECT {HABIT_COLS} FROM habits WHERE user_id = ? {} ORDER BY archived, sort, id",
         if with_archived { "" } else { "AND archived = 0" }
     );
-    Ok(sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?)
+    let mut list = sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?;
+    attach_windows(db, user_id, &mut list).await?;
+    Ok(list)
 }
 
 /// Inserts a validated habit at the end of the list and returns its id.
@@ -290,8 +317,8 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
             reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
-            work_from, work_to, free_from, free_to, nudge, mode, minimal, minimal_target)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            nudge, mode, minimal, minimal_target)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -314,27 +341,59 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
     .bind(input.after_id)
-    .bind(&input.work_from)
-    .bind(&input.work_to)
-    .bind(&input.free_from)
-    .bind(&input.free_to)
     .bind(input.nudge)
     .bind(&input.mode)
     .bind(&input.minimal)
     .bind(input.minimal_target)
     .fetch_one(db)
     .await?;
+    save_windows(db, user_id, id, &input.windows).await?;
     Ok(id)
+}
+
+/// Ersetzt die Zeitfenster eines Habits. Nur Tagestypen der Person sind erlaubt.
+pub async fn save_windows(db: &SqlitePool, user_id: i64, habit_id: i64, windows: &[Window]) -> AppResult<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query("DELETE FROM habit_windows WHERE habit_id = ?").bind(habit_id).execute(&mut *tx).await?;
+    for w in windows {
+        let r = sqlx::query("INSERT INTO habit_windows (habit_id, day_type_id, from_time, to_time) SELECT ?, id, ?, ? FROM day_types WHERE id = ? AND user_id = ?")
+            .bind(habit_id)
+            .bind(&w.from)
+            .bind(&w.to)
+            .bind(w.day_type_id)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(AppError::BadRequest("Tagestyp unbekannt.".into()));
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Lädt Zeitfenster und blockierte Wochentage für eine Liste von Habits.
+pub async fn attach_windows(db: &SqlitePool, user_id: i64, list: &mut [Habit]) -> AppResult<()> {
+    let rows: Vec<(i64, i64, String, Option<String>)> =
+        sqlx::query_as("SELECT w.habit_id, w.day_type_id, w.from_time, w.to_time FROM habit_windows w JOIN habits h ON h.id = w.habit_id WHERE h.user_id = ? ORDER BY w.day_type_id").bind(user_id).fetch_all(db).await?;
+    let map = crate::daytypes::weekday_map(&crate::daytypes::load(db, user_id).await?);
+    for h in list {
+        h.windows = rows.iter().filter(|r| r.0 == h.id).map(|r| Window { day_type_id: r.1, from: r.2.clone(), to: r.3.clone() }).collect();
+        h.blocked_days = crate::routine::blocked_days(h, &map);
+    }
+    Ok(())
 }
 
 pub async fn get_habit(db: &SqlitePool, user_id: i64, id: i64) -> AppResult<Habit> {
     let sql = format!("SELECT {HABIT_COLS} FROM habits WHERE id = ? AND user_id = ?");
-    sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql))
+    let mut h = sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .bind(user_id)
         .fetch_optional(db)
         .await?
-        .ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))
+        .ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))?;
+    attach_windows(db, user_id, std::slice::from_mut(&mut h)).await?;
+    Ok(h)
 }
 
 /// Verifies that the optional category and goal belong to the user.
@@ -688,8 +747,8 @@ pub struct Summary {
 #[derive(Debug, Serialize)]
 pub struct Today {
     pub mood: Option<Mood>,
-    /// work, free oder vacation
-    pub day_type: &'static str,
+    /// Tagestyp des Tages nach den Einstellungen der Person.
+    pub day_type: crate::daytypes::DayInfo,
     pub date: String,
     pub is_today: bool,
     pub items: Vec<Item>,
@@ -706,8 +765,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
     let week_start = schedule::week_start(date);
     let week_rows = load_week(db, user_id, week_start).await?;
     let empty = BTreeSet::new();
-    let day_type = crate::routine::day_type(db, user_id, date).await?;
-    let free = crate::routine::is_free(day_type);
+    let day_type = crate::daytypes::day_info(db, user_id, date).await?;
     let jokers: i64 = sqlx::query_scalar("SELECT jokers_per_month FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
     let mut joker_used: HashMap<i64, i64> = HashMap::new();
     if jokers > 0 {
@@ -733,7 +791,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         let skipped = entry.status == "skip" || (paused && !done);
         let week_done = schedule::week_count(set, date);
         let week_target = if s.freq == Freq::Weekly { s.per_week } else { 0 };
-        let scheduled = s.scheduled_on(date);
+        let scheduled = h.base_schedule().scheduled_on(date) && h.applies(&day_type);
         if !scheduled && !done {
             continue;
         }
@@ -753,7 +811,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
             week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),
-            slot: h.slot(free),
+            slot: h.slot_for(&day_type),
             minimal_done: done && entry.level == "min",
             jokers_left: if jokers > 0 { Some((jokers - joker_used.get(&h.id).copied().unwrap_or(0)).max(0)) } else { None },
             done,

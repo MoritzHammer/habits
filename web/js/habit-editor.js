@@ -37,10 +37,10 @@ export function colorPicker(value, onChange) {
 
 /** Neues Habit (habit = null) oder bestehendes bearbeiten. */
 export async function openEditor(habit, { onSaved } = {}) {
-  const [cats, goals, st, all] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits")]);
+  const [cats, goals, st, all, dt] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits"), api.get("/api/day-types")]);
   const f = habit
-    ? { ...habit }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, work_from: null, work_to: null, free_from: null, free_to: null, nudge: true, mode: "build", minimal: "", minimal_target: null };
+    ? { ...habit, windows: (habit.windows || []).map((w) => ({ ...w })) }
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -170,12 +170,19 @@ export async function openEditor(habit, { onSaved } = {}) {
   const remDays = h("div", { class: "field", hidden: !f.reminder_time }, h("span", { class: "label" }, "Erinnern an"), dayPicker(f.reminder_days, (m) => { f.reminder_days = m; }));
   time.addEventListener("input", () => { remDays.hidden = !time.value; remMore.hidden = !time.value; });
 
-  const tin = (key, label) => h("input", { class: "input", type: "time", value: f[key] || "", "aria-label": label, oninput: (e) => { f[key] = e.target.value || null; } });
+  // Zeitfenster pro Tagestyp. Ohne Fenster gilt das Habit an jedem Tag.
+  const win = (t) => f.windows.find((w) => w.day_type_id === t.id);
+  const setWin = (t, patch) => {
+    const cur = win(t);
+    if (patch.from === "" || (patch.from === undefined && !cur)) { f.windows = f.windows.filter((w) => w.day_type_id !== t.id); return; }
+    if (cur) Object.assign(cur, patch); else f.windows.push({ day_type_id: t.id, from: "", to: null, ...patch });
+  };
+  const tin = (t, key) => h("input", { class: "input", type: "time", value: win(t)?.[key] || "", "aria-label": `${t.name}, ${key === "from" ? "von" : "bis"}`,
+    oninput: (e) => { if (key === "from") setWin(t, { from: e.target.value }); else if (win(t)) win(t).to = e.target.value || null; } });
   const nudgeSw = h("input", { type: "checkbox", role: "switch", checked: !!f.nudge, onchange: () => { f.nudge = nudgeSw.checked; } });
   const routineBox = h("div", { class: "stack-sm" },
-    h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, "Arbeitstag"), tin("work_from", "Arbeitstag, von"), h("span", { class: "meta-label" }, "bis"), tin("work_to", "Arbeitstag, bis")),
-    h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, "Frei"), tin("free_from", "Wochenende und Urlaub, von"), h("span", { class: "meta-label" }, "bis"), tin("free_to", "Wochenende und Urlaub, bis")),
-    h("p", { class: "hint" }, "Wann im Tag das Habit drankommt. Frei gilt am Wochenende und im Urlaub, leer heißt: wie am Arbeitstag. Die Tagesroutine steht in der Heute-Ansicht."),
+    ...dt.types.map((t) => h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, t.name), tin(t, "from"), h("span", { class: "meta-label" }, "bis"), tin(t, "to"))),
+    h("p", { class: "hint" }, "Wann im Tag das Habit drankommt. Ist nur bei manchen Tagestypen eine Zeit eingetragen, ist das Habit nur an diesen Tagen dran, und die Erinnerung kommt auch nur dann. Ganz leer heißt: jeden Tag. Welche Tage welcher Typ sind, stellst du unter Mehr, Benachrichtigungen, Tagestypen ein."),
     h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Nachfragen, wenn offen"), h("br"), h("span", { class: "meta-label" }, "Eine Stunde nach Beginn, Zeit einstellbar unter Mehr")), nudgeSw));
 
   paintMode();
