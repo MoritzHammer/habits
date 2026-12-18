@@ -31,13 +31,14 @@ const O_STATS: i64 = 2;
 const O_HEATMAP: i64 = 4;
 const O_NAME: i64 = 8;
 const O_ADOPT: i64 = 16;
+const O_LIST: i64 = 32;
 // Felder je Habit (habits.public_fields)
 const F_STREAK: i64 = 1;
 const F_STRENGTH: i64 = 2;
 const F_ACTIVITY: i64 = 4;
 const F_ADOPT: i64 = 8;
 
-const OPT_KEYS: [(&str, i64); 5] = [("level", O_LEVEL), ("stats", O_STATS), ("heatmap", O_HEATMAP), ("name", O_NAME), ("adopt", O_ADOPT)];
+const OPT_KEYS: [(&str, i64); 6] = [("level", O_LEVEL), ("stats", O_STATS), ("heatmap", O_HEATMAP), ("name", O_NAME), ("adopt", O_ADOPT), ("list", O_LIST)];
 const FIELD_KEYS: [(&str, i64); 4] = [("streak", F_STREAK), ("strength", F_STRENGTH), ("activity", F_ACTIVITY), ("adopt", F_ADOPT)];
 
 fn mask_json(mask: i64, keys: &[(&str, i64)]) -> Value {
@@ -57,6 +58,45 @@ fn apply_mask(mut mask: i64, patch: &std::collections::HashMap<String, bool>, ke
 /// Die Seite selbst ist statisch, die Daten kommen aus `/api/public/u/{name}`.
 pub async fn page(Path(_): Path<String>) -> Response {
     assets::serve("public.html").await
+}
+
+/// `/`: Angemeldete bekommen die App, alle anderen die öffentliche Übersicht.
+pub async fn home(State(s): State<AppState>, req: axum::extract::Request) -> Response {
+    let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0);
+    if crate::auth::is_signed_in(&s, peer, req.headers()) {
+        assets::serve("index.html").await
+    } else {
+        assets::serve("public.html").await
+    }
+}
+
+/// `/start`: die öffentliche Übersicht für alle, auch für Angemeldete.
+pub async fn start() -> Response {
+    assets::serve("public.html").await
+}
+
+/// `/app`: Anmelde-Einstieg. Hinter Authelia geschützt, leitet danach in die App.
+pub async fn app_entry() -> axum::response::Redirect {
+    axum::response::Redirect::to("/")
+}
+
+/// Wer in der öffentlichen Übersicht steht: nur Profile, die öffentlich sind und das Auflisten ausdrücklich erlauben.
+pub async fn users(State(s): State<AppState>, parts: axum::http::request::Parts) -> AppResult<Json<Value>> {
+    if !crate::ratelimit::hit(&s, crate::ratelimit::Class::Profile, &parts) {
+        return Err(AppError::BadRequest("Zu viele Anfragen. Bitte gleich nochmal versuchen.".into()));
+    }
+    let rows: Vec<(i64, String, Option<String>, String, i64)> =
+        sqlx::query_as("SELECT id, username, display_name, public_bio, public_opts FROM users WHERE public_profile = 1 AND (public_opts & ?) != 0 ORDER BY lower(COALESCE(NULLIF(display_name, ''), username))")
+            .bind(O_LIST)
+            .fetch_all(&s.db)
+            .await?;
+    let mut out = Vec::new();
+    for (id, username, display, bio, opts) in rows {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE user_id = ? AND is_public = 1 AND archived = 0").bind(id).fetch_one(&s.db).await?;
+        let name = if opts & O_NAME != 0 { display.filter(|d| !d.trim().is_empty()).unwrap_or_else(|| username.clone()) } else { username.clone() };
+        out.push(json!({ "username": username, "name": name, "bio": bio, "habits": n }));
+    }
+    Ok(Json(json!({ "users": out })))
 }
 
 pub async fn profile(State(s): State<AppState>, parts: axum::http::request::Parts, Path(username): Path<String>) -> AppResult<Json<Value>> {

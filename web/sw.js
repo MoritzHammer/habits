@@ -39,7 +39,7 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
-  if (new URL(req.url).pathname.startsWith("/u/")) return; // öffentliche Seite: immer vom Server
+  if (new URL(req.url).pathname.startsWith("/u/") || new URL(req.url).pathname === "/start") return; // öffentliche Seiten: immer vom Server
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).catch(() => caches.match("/")));
     return;

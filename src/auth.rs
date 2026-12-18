@@ -83,3 +83,17 @@ async fn user_id(state: &AppState, username: &str, display_name: Option<&str>, e
     state.user_cache.write().await.insert(username.to_string(), id);
     Ok(id)
 }
+
+/// Kommt die Anfrage von einer angemeldeten Person? Ohne Fehler und ohne Seiteneffekt, für die Startseite:
+/// Angemeldete bekommen die App, alle anderen die öffentliche Übersicht.
+pub fn is_signed_in(state: &AppState, peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
+    let cfg = &state.config;
+    match cfg.auth_mode {
+        AuthMode::None => true,
+        AuthMode::Authelia => {
+            let Some(peer) = peer else { return false };
+            let ip = peer.ip().to_canonical();
+            !cfg.trusted_proxies.is_empty() && cfg.trusted_proxies.iter().any(|net| net.contains(&ip)) && header_value(headers, &cfg.header_user).is_some()
+        }
+    }
+}

@@ -250,6 +250,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
         toggle("Level", "Level und Erfahrungspunkte", ps.show.level, (v) => save({ show: { level: v } })),
         toggle("Abzeichen", null, ps.badges, (v) => save({ badges: v })),
         toggle("Übernehmen erlauben", "Aus: kein Habit lässt sich übernehmen", ps.show.adopt, (v) => save({ show: { adopt: v } })),
+        toggle("In der Übersicht auflisten", "Du erscheinst auf der öffentlichen Startseite zur Auswahl. Aus: nur wer deinen Link kennt, findet dich", ps.show.list, (v) => save({ show: { list: v } })),
         h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Welche Angaben pro Habit sichtbar sind, stellst du im Editor ein.`),
         h("div", { class: "token-box" }, url),
         h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
