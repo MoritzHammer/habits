@@ -86,16 +86,22 @@ So bleibt es sicher: Du betreibst den ntfy-Server selbst und sperrst ihn standar
 
 ### 9.1 ntfy-Server starten
 
-1. Den Ordner `deploy/ntfy/` verwenden (Compose und `server.yml`). In `server.yml` `base-url` auf deine Adresse setzen, z. B. `https://ntfy.example.com`. iPhone-Nutzer entfernen dort das Kommentarzeichen bei `upstream-base-url`.
-2. In `deploy/ntfy/docker-compose.yml` den Netznamen eintragen (Umgebungsvariable `HABITS_NETWORK`, das gemeinsame Docker-Netz mit dem habits-Container). Dann starten:
+Portainer, Stack `ntfy` anlegen:
 
-```bash
-cd deploy/ntfy && docker compose up -d
-```
+1. In Portainer unter **Stacks, Add stack** einen Stack namens `ntfy` erstellen. Entweder **Web editor** und den Inhalt von `deploy/ntfy/docker-compose.yml` einfügen, oder **Repository** mit diesem Repo und dem Compose-Pfad `deploy/ntfy/docker-compose.yml`. Beides geht, weil die ntfy-Konfiguration komplett in Umgebungsvariablen steckt und keine Datei neben dem Stack nötig ist.
+2. Unter **Environment variables** setzen:
+   - `NTFY_BASE_URL=https://ntfy.example.com` (deine öffentliche ntfy-Adresse)
+   - `HABITS_NETWORK=<Netzname>` (das Docker-Netz, in dem der habits-Container hängt, in Portainer unter **Networks** nachsehen, bei einem Stack meist `<stackname>_default`)
+   - nur für iPhones zusätzlich `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh`
+3. **Deploy the stack** drücken. Läuft eine ältere ntfy-Version mit `server.yml`, entfällt die Datei, die Werte stehen jetzt in den Variablen.
 
-Die Konfiguration sperrt alles (`auth-default-access: deny-all`), schaltet Selbstregistrierung ab und erlaubt keine Anhänge.
+Auf der Kommandozeile geht es genauso: `cd deploy/ntfy && docker compose up -d` mit den Variablen in einer `.env`.
+
+Die Konfiguration sperrt alles (`NTFY_AUTH_DEFAULT_ACCESS=deny-all`), schaltet Selbstregistrierung ab und erlaubt keine Anhänge.
 
 ### 9.2 Benutzer und Zugriffsrechte
+
+In Portainer öffnest du dafür die Konsole des Containers: **Containers, ntfy, Console, Command `/bin/sh`, Connect**. Dort statt `docker exec -it ntfy ` direkt `ntfy ...` eingeben (also z. B. `ntfy user add habits`). Die Befehle unten sind in der `docker exec`-Form angegeben und laufen auch auf dem Server per SSH.
 
 Es gibt zwei Arten von Benutzern. Die App braucht einen, der nur schreiben darf. Jede Person, die Nachrichten empfängt, braucht einen eigenen, der nur ihr Thema lesen darf.
 
@@ -118,12 +124,12 @@ Das Thema ist nicht das Geheimnis, die Zugriffsrechte sind es. Trotzdem ein lang
 ### 9.3 Reverse Proxy
 
 - Eigener Proxy Host, z. B. `ntfy.example.com`, Ziel `ntfy:80` (oder `127.0.0.1:8087`), **Websockets Support** an, SSL-Zertifikat anfordern, https erzwingen. Die Inhalte für das Tab "Advanced" stehen in `deploy/ntfy/nginx-ntfy.conf`.
-- Dieser Host liegt **nicht** hinter Authelia. Die ntfy-Apps können keine Authelia-Anmeldung durchlaufen. Er ist durch ntfy selbst geschützt: alles gesperrt, Anmeldung nötig, Rechte pro Thema. Deshalb ist `auth-default-access: deny-all` Pflicht. Prüfen: `curl -i https://ntfy.example.com/habits-test/json` muss mit 401 oder 403 antworten.
+- Dieser Host liegt **nicht** hinter Authelia. Die ntfy-Apps können keine Authelia-Anmeldung durchlaufen. Er ist durch ntfy selbst geschützt: alles gesperrt, Anmeldung nötig, Rechte pro Thema. Deshalb ist `NTFY_AUTH_DEFAULT_ACCESS=deny-all` Pflicht. Prüfen: `curl -i https://ntfy.example.com/habits-test/json` muss mit 401 oder 403 antworten.
 - Den Port von ntfy nicht ins Internet freigeben, nur der Proxy spricht mit ihm.
 
 ### 9.4 Mit der App verbinden
 
-1. Im habits-Stack setzen (siehe `docker-compose.yml`) und neu starten:
+1. Im habits-Stack in Portainer (**Stacks, habits, Environment variables**) setzen und mit **Update the stack** neu starten:
    - `NTFY_URL=http://ntfy:80` (interne Adresse, bleibt im Docker-Netz)
    - `NTFY_TOKEN=tk_...` (der Token des Benutzers `habits`, nur als Secret oder Umgebungsvariable des Stacks, nie ins Repo)
    - `PUBLIC_URL=https://habits.example.com` (für den Knopf "Erledigt" und den Link in der Nachricht)

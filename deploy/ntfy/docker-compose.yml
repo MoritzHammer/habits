@@ -1,6 +1,6 @@
-# ntfy-Server für die Habits-App (Portainer: Stacks -> Add stack).
+# ntfy-Server für die Habits-App (Portainer: Stacks -> Add stack, Web-Editor oder Repository).
 # Läuft im selben Docker-Netz wie habits, damit die App ihn intern unter http://ntfy:80 erreicht.
-# Anleitung: SETUP.md, Abschnitt 9.
+# Anleitung: SETUP.md, Abschnitt 9. Die Konfiguration steckt in den NTFY_*-Variablen (kein server.yml nötig).
 services:
   ntfy:
     image: binwiederhall/ntfy:latest
@@ -16,8 +16,23 @@ services:
     pids_limit: 64
     environment:
       - TZ=Europe/Berlin
+      # Konfiguration per Umgebungsvariablen, damit keine Datei neben dem Stack liegen muss
+      # (funktioniert im Portainer-Web-Editor und als Repository-Stack).
+      - NTFY_BASE_URL=${NTFY_BASE_URL:-https://ntfy.example.com}
+      - NTFY_LISTEN_HTTP=:80
+      - NTFY_BEHIND_PROXY=true
+      - NTFY_AUTH_FILE=/var/lib/ntfy/user.db
+      - NTFY_AUTH_DEFAULT_ACCESS=deny-all
+      - NTFY_ENABLE_LOGIN=true
+      - NTFY_ENABLE_SIGNUP=false
+      - NTFY_ENABLE_RESERVATIONS=false
+      - NTFY_CACHE_FILE=/var/cache/ntfy/cache.db
+      - NTFY_CACHE_DURATION=24h
+      # Nur für iPhones: in Portainer NTFY_UPSTREAM_BASE_URL=https://ntfy.sh setzen, sonst leer lassen.
+      - NTFY_UPSTREAM_BASE_URL=${NTFY_UPSTREAM_BASE_URL:-}
+      - NTFY_VISITOR_REQUEST_LIMIT_BURST=60
+      - NTFY_VISITOR_REQUEST_LIMIT_REPLENISH=5s
     volumes:
-      - ./server.yml:/etc/ntfy/server.yml:ro
       - ntfy_cache:/var/cache/ntfy
       - ntfy_data:/var/lib/ntfy
     ports:
