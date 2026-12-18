@@ -77,8 +77,8 @@ async fn create_habit(State(s): State<AppState>, Extension(u): Extension<Current
     let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
-            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?) RETURNING id",
+            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(u.id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -98,6 +98,8 @@ async fn create_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.kind)
     .bind(input.target)
     .bind(&input.unit)
+    .bind(&input.reminder_extra)
+    .bind(input.reminder_lead)
     .fetch_one(&s.db)
     .await?;
     spawn_sync(&s, &u, vec![id]);
@@ -110,7 +112,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -127,6 +129,8 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.kind)
     .bind(input.target)
     .bind(&input.unit)
+    .bind(&input.reminder_extra)
+    .bind(input.reminder_lead)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)
@@ -139,7 +143,7 @@ async fn delete_habit(State(s): State<AppState>, Extension(u): Extension<Current
     let h = habits::get_habit(&s.db, u.id, id).await?;
     sqlx::query("DELETE FROM habits WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
     // Remove the calendar event of the deleted habit in the background.
-    let reminder = ReminderHabit { uid: h.uid, title: h.title, reminder_time: None, reminder_days: 127, archived: true };
+    let reminder = ReminderHabit { uid: h.uid, title: h.title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true };
     let (state, user) = (s.clone(), u.clone());
     tokio::spawn(async move {
         if let Ok(Some(t)) = target_for(&state, &user).await {
@@ -338,10 +342,12 @@ struct UserRow {
     caldav_user: Option<String>,
     caldav_password: Option<String>,
     widget_key: Option<String>,
+    default_reminder_time: Option<String>,
+    default_reminder_lead: i64,
 }
 
 async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
-    Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
+    Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key, default_reminder_time, default_reminder_lead FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
 }
 
 async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
@@ -359,6 +365,8 @@ async fn get_settings(State(s): State<AppState>, Extension(u): Extension<Current
         "caldav_configured": target.is_some(),
         "caldav_default_url": s.config.caldav_url,
         "widget_key": r.widget_key,
+        "default_reminder_time": r.default_reminder_time,
+        "default_reminder_lead": r.default_reminder_lead,
     })))
 }
 
@@ -368,6 +376,11 @@ struct SettingsInput {
     caldav_user: String,
     /// `None` keeps the stored password, an empty string removes it.
     password: Option<String>,
+    /// Prefilled reminder time for new habits.
+    #[serde(default)]
+    default_reminder_time: Option<String>,
+    #[serde(default)]
+    default_reminder_lead: i64,
 }
 
 async fn put_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<SettingsInput>) -> AppResult<Json<Value>> {
@@ -378,6 +391,19 @@ async fn put_settings(State(s): State<AppState>, Extension(u): Extension<Current
             return Err(AppError::BadRequest("Die Kalender-URL muss mit http oder https beginnen.".into()));
         }
     }
+    let dtime = i.default_reminder_time.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    if dtime.is_some_and(|t| !habits::valid_time(t)) {
+        return Err(AppError::BadRequest("Standardzeit im Format HH:MM erwartet.".into()));
+    }
+    if !(0..=180).contains(&i.default_reminder_lead) {
+        return Err(AppError::BadRequest("Die Vorlaufzeit liegt zwischen 0 und 180 Minuten.".into()));
+    }
+    sqlx::query("UPDATE users SET default_reminder_time = ?, default_reminder_lead = ? WHERE id = ?")
+        .bind(dtime)
+        .bind(i.default_reminder_lead)
+        .bind(u.id)
+        .execute(&s.db)
+        .await?;
     sqlx::query("UPDATE users SET caldav_url = ?, caldav_user = ? WHERE id = ?")
         .bind(url)
         .bind(i.caldav_user.trim())
@@ -438,6 +464,8 @@ async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
                     title: h.title.clone(),
                     reminder_time: h.reminder_time.clone(),
                     reminder_days: (h.reminder_days & 127) as u8,
+                    extra_times: h.reminder_extra.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
+                    lead_minutes: h.reminder_lead,
                     archived: h.archived,
                 };
                 match caldav::sync_habit(s, t, &rh, habits::today()).await {

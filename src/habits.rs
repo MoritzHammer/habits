@@ -36,6 +36,8 @@ pub struct Habit {
     pub kind: String,
     pub target: f64,
     pub unit: String,
+    pub reminder_extra: String,
+    pub reminder_lead: i64,
 }
 
 impl Habit {
@@ -78,6 +80,17 @@ pub struct HabitInput {
     pub target: f64,
     #[serde(default)]
     pub unit: String,
+    #[serde(default)]
+    pub reminder_extra: String,
+    #[serde(default)]
+    pub reminder_lead: i64,
+}
+
+pub fn valid_time(t: &str) -> bool {
+    t.len() == 5
+        && t.as_bytes()[2] == b':'
+        && t[..2].parse::<u32>().is_ok_and(|h| h < 24)
+        && t[3..].parse::<u32>().is_ok_and(|m| m < 60)
 }
 
 fn default_kind() -> String {
@@ -162,20 +175,34 @@ impl HabitInput {
         }
         self.reminder_time = self.reminder_time.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         if let Some(t) = &self.reminder_time {
-            let ok = t.len() == 5
-                && t.as_bytes()[2] == b':'
-                && t[..2].parse::<u32>().is_ok_and(|h| h < 24)
-                && t[3..].parse::<u32>().is_ok_and(|m| m < 60);
-            if !ok {
+            if !valid_time(t) {
                 return Err(AppError::BadRequest("Uhrzeit im Format HH:MM erwartet.".into()));
             }
         }
+        if !(0..=180).contains(&self.reminder_lead) {
+            return Err(AppError::BadRequest("Die Vorlaufzeit liegt zwischen 0 und 180 Minuten.".into()));
+        }
+        let mut extra: Vec<String> = Vec::new();
+        for t in self.reminder_extra.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            if !valid_time(t) {
+                return Err(AppError::BadRequest("Zusätzliche Zeiten im Format HH:MM erwartet.".into()));
+            }
+            if Some(t) != self.reminder_time.as_deref() && !extra.iter().any(|e| e == t) {
+                extra.push(t.to_string());
+            }
+        }
+        if extra.len() > 3 {
+            return Err(AppError::BadRequest("Höchstens drei zusätzliche Zeiten.".into()));
+        }
+        extra.sort();
+        // Ohne Hauptzeit gibt es keinen Termin, also auch keine Zusatzzeiten.
+        self.reminder_extra = if self.reminder_time.is_some() { extra.join(",") } else { String::new() };
         Ok(())
     }
 }
 
 const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(

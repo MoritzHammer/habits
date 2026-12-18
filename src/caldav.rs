@@ -21,7 +21,29 @@ pub struct ReminderHabit {
     pub title: String,
     pub reminder_time: Option<String>,
     pub reminder_days: u8,
+    /// More reminder times (HH:MM) of the same event, sent as extra alarms.
+    pub extra_times: Vec<String>,
+    /// Minutes before each time at which the alarm fires.
+    pub lead_minutes: i64,
     pub archived: bool,
+}
+
+fn minutes(t: &str) -> anyhow::Result<i64> {
+    let (hh, mm) = t.split_once(':').context("Zeit im Format HH:MM erwartet")?;
+    let (hh, mm): (i64, i64) = (hh.parse()?, mm.parse()?);
+    if !(0..24).contains(&hh) || !(0..60).contains(&mm) {
+        bail!("Ungültige Uhrzeit");
+    }
+    Ok(hh * 60 + mm)
+}
+
+/// RFC 5545 duration relative to the start of the event.
+fn trigger(offset: i64) -> String {
+    if offset <= 0 {
+        format!("TRIGGER:-PT{}M", -offset)
+    } else {
+        format!("TRIGGER:PT{offset}M")
+    }
 }
 
 /// User settings win over the environment defaults.
@@ -116,14 +138,23 @@ pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Re
         format!("SUMMARY:{}", escape(&h.title)),
         "DESCRIPTION:Habit erledigen".to_string(),
         "TRANSP:TRANSPARENT".to_string(),
-        "BEGIN:VALARM".to_string(),
-        "ACTION:DISPLAY".to_string(),
-        format!("DESCRIPTION:{}", escape(&h.title)),
-        "TRIGGER:PT0S".to_string(),
-        "END:VALARM".to_string(),
-        "END:VEVENT".to_string(),
-        "END:VCALENDAR".to_string(),
     ];
+    let main = hh as i64 * 60 + mm as i64;
+    let mut offsets = vec![-h.lead_minutes.clamp(0, 180)];
+    for t in &h.extra_times {
+        offsets.push(minutes(t)? - main - h.lead_minutes.clamp(0, 180));
+    }
+    let mut lines = lines.to_vec();
+    for off in offsets {
+        lines.extend([
+            "BEGIN:VALARM".to_string(),
+            "ACTION:DISPLAY".to_string(),
+            format!("DESCRIPTION:{}", escape(&h.title)),
+            trigger(off),
+            "END:VALARM".to_string(),
+        ]);
+    }
+    lines.extend(["END:VEVENT".to_string(), "END:VCALENDAR".to_string()]);
     Ok(lines.iter().map(|l| fold(l)).collect::<Vec<_>>().join("\r\n") + "\r\n")
 }
 
@@ -183,7 +214,7 @@ mod tests {
     use super::*;
 
     fn habit(time: Option<&str>, days: u8) -> ReminderHabit {
-        ReminderHabit { uid: "abc".into(), title: "Lesen, 10 Seiten".into(), reminder_time: time.map(String::from), reminder_days: days, archived: false }
+        ReminderHabit { uid: "abc".into(), title: "Lesen, 10 Seiten".into(), reminder_time: time.map(String::from), reminder_days: days, extra_times: vec![], lead_minutes: 0, archived: false }
     }
 
     #[test]
@@ -195,6 +226,18 @@ mod tests {
         assert!(ics.contains("SUMMARY:Lesen\\, 10 Seiten\r\n"));
         assert!(ics.contains("BEGIN:VALARM"));
         assert!(ics.ends_with("END:VCALENDAR\r\n"));
+    }
+
+    #[test]
+    fn lead_and_extra_times_become_alarms() {
+        let mut h = habit(Some("07:30"), 127);
+        h.lead_minutes = 10;
+        h.extra_times = vec!["12:00".into(), "06:30".into()];
+        let ics = build_ics(&h, NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(), "x").unwrap();
+        assert_eq!(ics.matches("BEGIN:VALARM").count(), 3);
+        assert!(ics.contains("TRIGGER:-PT10M\r\n"));
+        assert!(ics.contains("TRIGGER:PT260M\r\n"));
+        assert!(ics.contains("TRIGGER:-PT70M\r\n"));
     }
 
     #[test]
