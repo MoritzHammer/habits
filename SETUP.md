@@ -106,6 +106,14 @@ Portainer, Stack `ntfy` anlegen:
    - nur für iPhones zusätzlich `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh`
 3. **Deploy the stack** drücken. Läuft eine ältere ntfy-Version mit `server.yml`, entfällt die Datei, die Werte stehen jetzt in den Variablen.
 
+Tipp bei vielen Docker-Netzen: Jeder Stack bekommt ein eigenes Netz, und Docker vergibt dafür der Reihe nach Subnetze. Sind die 172er-Bereiche aufgebraucht, nimmt es 192.168.x.x und kann sich mit deinem Heimnetz (z. B. 192.168.178.x) überschneiden. Der Server ist dann aus dem LAN nicht mehr erreichbar. Die ntfy-Vorlage legt deshalb kein eigenes Netz an, sondern nutzt nur das gemeinsame. Vorbeugen lässt sich in `/etc/docker/daemon.json` (danach `systemctl restart docker`):
+
+```json
+{ "default-address-pools": [ { "base": "10.200.0.0/16", "size": 24 } ] }
+```
+
+Ist es schon passiert: Stack löschen (`docker rm ntfy`), unbenutzte Netze entfernen (`docker network prune`).
+
 Auf der Kommandozeile geht es genauso: `cd deploy/ntfy && docker compose up -d` mit den Variablen in einer `.env`.
 
 Die Konfiguration sperrt alles (`NTFY_AUTH_DEFAULT_ACCESS=deny-all`), schaltet Selbstregistrierung ab und erlaubt keine Anhänge.
