@@ -4,6 +4,7 @@ import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
 import { performLogout } from "./session.js";
+import { backgroundPanel, sidebarSide, setSidebarSide } from "./background.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
 function seg(options, value, onChange) {
@@ -324,9 +325,16 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       h("p", { class: "meta-label" }, "Breite am Desktop"),
-      seg([["960", "960"], ["1360", "1360"], ["1600", "1600"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
+      seg([["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
+      h("p", { class: "hint" }, "Leerraum links und rechts neben dem Inhalt. Gilt sofort."),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Menüleiste"),
+      h("p", { class: "hint" }, "Die Seitenleiste mit Aktionen, Ansicht und Konto gibt es am Desktop. Die Auswahl gilt sofort."),
+      toggle("Seitenleiste anzeigen", null, prefs.sidebar, (v) => { prefs.sidebar = v; }),
+      h("p", { class: "meta-label" }, "Seite"),
+      seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => { setSidebarSide(v); })),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Hintergrund"), backgroundPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
@@ -385,7 +393,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const THEME = { auto: "System", day: "Tag", night: "Nacht" };
   const PAGES = [
     ["konto", "Konto", me.display_name || me.username, ["Konto"]],
-    ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung"]],
+    ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung", "Menüleiste", "Hintergrund"]],
     ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagesroutine", "Pause und Urlaub"]],
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],

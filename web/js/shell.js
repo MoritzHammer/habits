@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { performLogout } from "./session.js";
 
-const WIDTHS = [["960", "960"], ["1360", "1360"], ["1600", "1600"], ["full", "Voll"]];
+const WIDTHS = [["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]];
 const THEMES = [["auto", "Auto"], ["day", "Tag"], ["night", "Nacht"]];
 
 function modeSwitch(label, options, current, onPick) {

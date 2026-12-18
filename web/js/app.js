@@ -3,6 +3,7 @@ import { renderToday, flushQueue } from "./today.js";
 import { renderHabits } from "./habits.js";
 import { renderStats } from "./stats.js";
 import { renderGroups } from "./groups.js";
+import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
@@ -50,6 +51,7 @@ window.addEventListener("online", () => { syncOnline(); flushQueue(); });
 window.addEventListener("offline", syncOnline);
 syncOnline();
 applyTheme();
+applyBackground();
 initLock();
 initSessionBanner();
 

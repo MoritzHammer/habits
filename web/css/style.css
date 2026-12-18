@@ -507,3 +507,65 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .today-goals { display: grid; gap: .5rem; }
 .today-goals .goal { border-bottom: 0; padding: .5rem 0; }
 @media (max-width: 480px) { .field-grid { grid-template-columns: 1fr; } }
+
+/* Hintergrund (aus der Bibliothek): Verlauf auf fixem Pseudo-Element, Farbanteil höchstens 8 %, damit Kontraste AA bleiben. */
+:root { --bg-a: calc(var(--bg-int, 40) * 0.08%); }
+body { background: transparent; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-color: var(--bg-base, var(--paper)); }
+html[data-bg="schlicht"] body::before { display: none; }
+html[data-bg="sanft"] body::before, .bg-tile[data-bg-preview="sanft"] {
+  background:
+    radial-gradient(ellipse 80% 60% at 0% 0%, color-mix(in srgb, var(--blue) var(--bg-a), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 70% 55% at 100% 100%, color-mix(in srgb, var(--yellow) var(--bg-a), transparent) 0%, transparent 70%),
+    var(--bg-base, var(--paper));
+}
+html[data-bg="warm"] body::before, .bg-tile[data-bg-preview="warm"] {
+  background:
+    radial-gradient(ellipse 75% 60% at 100% 0%, color-mix(in srgb, var(--red) var(--bg-a), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 65% 55% at 0% 100%, color-mix(in srgb, var(--yellow) var(--bg-a), transparent) 0%, transparent 70%),
+    var(--bg-base, var(--paper));
+}
+html[data-bg="kuehl"] body::before, .bg-tile[data-bg-preview="kuehl"] {
+  background:
+    radial-gradient(ellipse 90% 55% at 50% 0%, color-mix(in srgb, var(--blue) var(--bg-a), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 50% at 100% 100%, color-mix(in srgb, var(--blue) var(--bg-a), transparent) 0%, transparent 70%),
+    var(--bg-base, var(--paper));
+}
+html[data-bg="bauhaus"] body::before, .bg-tile[data-bg-preview="bauhaus"] {
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--red) var(--bg-a), transparent) 0%, transparent 45%),
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--yellow) var(--bg-a), transparent) 0%, transparent 40%),
+    radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--blue) var(--bg-a), transparent) 0%, transparent 50%),
+    var(--bg-base, var(--paper));
+}
+html[data-bg="aurora"] body::before, .bg-tile[data-bg-preview="aurora"] {
+  background:
+    radial-gradient(ellipse 60% 48% at 12% 18%, color-mix(in srgb, var(--blue) calc(var(--bg-a) * 5), transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 55% 45% at 88% 16%, color-mix(in srgb, var(--green) calc(var(--bg-a) * 5), transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 70% 50% at 60% 100%, color-mix(in srgb, var(--red) calc(var(--bg-a) * 3.2), transparent) 0%, transparent 70%),
+    var(--bg-base, var(--paper));
+}
+html[data-bg="sonnenuntergang"] body::before, .bg-tile[data-bg-preview="sonnenuntergang"] {
+  background:
+    radial-gradient(circle at 50% 118%, color-mix(in srgb, var(--yellow) calc(var(--bg-a) * 7), transparent) 0%, transparent 58%),
+    linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--red) calc(var(--bg-a) * 4), transparent) 100%),
+    var(--bg-base, var(--paper));
+}
+html[data-bg-kind="svg"] body::before { background: var(--bg-svg, none) center / cover no-repeat, var(--bg-base, var(--paper)); }
+.bg-group-label { margin: 14px 0 6px; }
+.bg-group-label:first-of-type { margin-top: 0; }
+.bg-choices-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.bg-choice { display: flex; flex-direction: column; gap: 6px; min-height: 44px; padding: 6px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-sm); text-align: left; background: none; }
+.bg-choice[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.bg-tile { --bg-a: 5%; --bg-base: var(--paper); display: block; height: 72px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper) center / cover no-repeat; }
+.bg-choice-lbl { font-size: .8125rem; font-weight: 700; line-height: 1.2; }
+.settings-bg-all { align-self: flex-start; }
+.settings-bg-intensity, .settings-bg-scale { display: grid; gap: .5rem; justify-items: start; }
+.settings-bg-scale[hidden] { display: none; }
+.settings-bg-intensity output, .settings-bg-scale output { font-variant-numeric: tabular-nums; margin-left: .375rem; }
+
+/* Menüleiste (Seitenleiste) wahlweise rechts */
+@media (min-width: 961px) {
+  html[data-sidebar-side="right"] .shell { flex-direction: row-reverse; }
+  html[data-sidebar-side="right"] .sidebar { border-right: 0; border-left: 1px solid var(--line); }
+}
