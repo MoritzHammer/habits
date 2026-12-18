@@ -29,6 +29,8 @@ pub const HOLIDAY_WORDS: &[&str] = &[
 ];
 pub const VACATION_WORDS: &[&str] = &["urlaub", "ferien", "vacation", "out of office", "abwesen", "brückentag", "freier tag", "resturlaub"];
 
+pub const HOME_WORDS: &[&str] = &["homeoffice", "home office", "home-office", "mobiles arbeiten", "mobile arbeit", "remote"];
+
 const MAX_SUBS: i64 = 10;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
@@ -158,8 +160,8 @@ fn expand(props: &[(String, String)], from: NaiveDate, to: NaiveDate, out: &mut 
     }
 }
 
-/// Feiertag oder Urlaub? Urlaub gilt nur für Termine über ganze Tage.
-pub fn classify(ev: &Ev, holiday: &[String], vacation: &[String]) -> Option<&'static str> {
+/// Feiertag, Urlaub oder Homeoffice? Gilt nur für Termine über ganze Tage.
+pub fn classify(ev: &Ev, holiday: &[String], vacation: &[String], home: &[String]) -> Option<&'static str> {
     if !ev.whole_day {
         return None;
     }
@@ -168,6 +170,8 @@ pub fn classify(ev: &Ev, holiday: &[String], vacation: &[String]) -> Option<&'st
         Some("holiday")
     } else if vacation.iter().any(|w| t.contains(w.as_str())) {
         Some("vacation")
+    } else if home.iter().any(|w| t.contains(w.as_str())) {
+        Some("home")
     } else {
         None
     }
@@ -182,19 +186,19 @@ fn words(raw: Option<&str>, defaults: &[&str]) -> Vec<String> {
     }
 }
 
-async fn user_words(db: &SqlitePool, user_id: i64) -> AppResult<(Vec<String>, Vec<String>)> {
-    let (h, v): (Option<String>, Option<String>) = sqlx::query_as("SELECT cal_holiday_words, cal_vacation_words FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
-    Ok((words(h.as_deref(), HOLIDAY_WORDS), words(v.as_deref(), VACATION_WORDS)))
+async fn user_words(db: &SqlitePool, user_id: i64) -> AppResult<(Vec<String>, Vec<String>, Vec<String>)> {
+    let (h, v, o): (Option<String>, Option<String>, Option<String>) = sqlx::query_as("SELECT cal_holiday_words, cal_vacation_words, cal_home_words FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
+    Ok((words(h.as_deref(), HOLIDAY_WORDS), words(v.as_deref(), VACATION_WORDS), words(o.as_deref(), HOME_WORDS)))
 }
 
-/// Ersetzt die erkannten Tage eines Abos. Gibt (Feiertage, Urlaubstage) zurück.
+/// Ersetzt die erkannten Tage eines Abos. Gibt (Feiertage, Urlaubstage) zurück, Homeoffice-Tage zählt `overview`.
 pub async fn apply_ics(db: &SqlitePool, user_id: i64, sub_id: i64, ics: &str) -> AppResult<(usize, usize)> {
-    let (hw, vw) = user_words(db, user_id).await?;
+    let (hw, vw, ow) = user_words(db, user_id).await?;
     let today = habits::today();
     let events = parse_events(ics, today - Duration::days(60), today + Duration::days(400));
     let mut days: Vec<(String, &'static str)> = Vec::new();
     for ev in &events {
-        let Some(kind) = classify(ev, &hw, &vw) else { continue };
+        let Some(kind) = classify(ev, &hw, &vw, &ow) else { continue };
         let mut d = ev.start;
         let mut n = 0;
         while d <= ev.end && n < 120 {
@@ -387,18 +391,20 @@ async fn discover_calendars(state: &AppState, t: &Target) -> anyhow::Result<Vec<
 async fn overview(state: &AppState, user_id: i64) -> AppResult<Value> {
     let subs: Vec<(i64, String, String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT id, url, label, synced_at, error FROM calendar_subs WHERE user_id = ? ORDER BY id").bind(user_id).fetch_all(&state.db).await?;
-    let (h, v): (Option<String>, Option<String>) = sqlx::query_as("SELECT cal_holiday_words, cal_vacation_words FROM users WHERE id = ?").bind(user_id).fetch_one(&state.db).await?;
+    let (h, v, o): (Option<String>, Option<String>, Option<String>) = sqlx::query_as("SELECT cal_holiday_words, cal_vacation_words, cal_home_words FROM users WHERE id = ?").bind(user_id).fetch_one(&state.db).await?;
     let mut list = Vec::new();
     for (id, url, label, synced, error) in subs {
         let url = crate::secrets::open_lossy(&url);
         let counts: Vec<(String, i64)> = sqlx::query_as("SELECT kind, COUNT(*) FROM calendar_days WHERE sub_id = ? GROUP BY kind").bind(id).fetch_all(&state.db).await?;
         let n = |k: &str| counts.iter().find(|c| c.0 == k).map(|c| c.1).unwrap_or(0);
-        list.push(json!({ "id": id, "url": url, "label": label, "synced_at": synced, "error": error, "holidays": n("holiday"), "vacation": n("vacation") }));
+        list.push(json!({ "id": id, "url": url, "label": label, "synced_at": synced, "error": error, "holidays": n("holiday"), "vacation": n("vacation"), "home": n("home") }));
     }
     Ok(json!({
         "subs": list,
         "holiday_words": h.unwrap_or_default(),
         "vacation_words": v.unwrap_or_default(),
+        "home_words": o.unwrap_or_default(),
+        "default_home_words": HOME_WORDS.join(", "),
         "default_holiday_words": HOLIDAY_WORDS.join(", "),
         "default_vacation_words": VACATION_WORDS.join(", "),
     }))
@@ -453,14 +459,19 @@ pub async fn sync(State(s): State<AppState>, Extension(u): Extension<CurrentUser
 pub struct WordsInput {
     holiday_words: String,
     vacation_words: String,
+    /// Fehlt das Feld, bleiben die Homeoffice-Suchwörter unverändert.
+    home_words: Option<String>,
 }
 
 pub async fn put_words(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<WordsInput>) -> AppResult<Json<Value>> {
-    if i.holiday_words.len() > 500 || i.vacation_words.len() > 500 {
+    if i.holiday_words.len() > 500 || i.vacation_words.len() > 500 || i.home_words.as_ref().is_some_and(|w| w.len() > 500) {
         return Err(AppError::BadRequest("Die Liste ist zu lang.".into()));
     }
     let norm = |t: &str| Some(t.trim().to_string()).filter(|x| !x.is_empty());
     sqlx::query("UPDATE users SET cal_holiday_words = ?, cal_vacation_words = ? WHERE id = ?").bind(norm(&i.holiday_words)).bind(norm(&i.vacation_words)).bind(u.id).execute(&s.db).await?;
+    if let Some(w) = &i.home_words {
+        sqlx::query("UPDATE users SET cal_home_words = ? WHERE id = ?").bind(norm(w)).bind(u.id).execute(&s.db).await?;
+    }
     sync_user(&s, u.id, &u.username).await?;
     Ok(Json(overview(&s, u.id).await?))
 }
@@ -473,13 +484,15 @@ pub async fn discover(State(s): State<AppState>, Extension(u): Extension<Current
     Ok(Json(json!(found.into_iter().map(|(url, name)| json!({ "url": url, "name": name })).collect::<Vec<_>>())))
 }
 
-/// Erkannte Tage für `routine::day_type`: "holiday", "vacation" oder nichts.
+/// Erkannte Tage für `routine::day_type`: "vacation", "holiday", "home" oder nichts.
 pub async fn kind_on(db: &SqlitePool, user_id: i64, day: &str) -> AppResult<Option<&'static str>> {
     let kinds: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kind FROM calendar_days WHERE user_id = ? AND day = ?").bind(user_id).bind(day).fetch_all(db).await?;
     Ok(if kinds.iter().any(|k| k == "vacation") {
         Some("vacation")
     } else if kinds.iter().any(|k| k == "holiday") {
         Some("holiday")
+    } else if kinds.iter().any(|k| k == "home") {
+        Some("home")
     } else {
         None
     })
@@ -510,7 +523,7 @@ BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261230\r\nSUMMARY:Zahnarzt\r\nEND:VEVENT\r\
     #[test]
     fn detects_holidays_and_vacation() {
         let evs = parse_events(ICS, d(2026, 12, 1), d(2027, 2, 1));
-        let kinds: Vec<_> = evs.iter().map(|e| (e.title.as_str(), classify(e, &hw(), &vw()))).collect();
+        let kinds: Vec<_> = evs.iter().map(|e| (e.title.as_str(), classify(e, &hw(), &vw(), &words(None, HOME_WORDS)))).collect();
         assert!(kinds.contains(&("Urlaub, Skifahren", Some("vacation"))));
         assert!(kinds.contains(&("1. Weihnachtsfeiertag", Some("holiday"))));
         // Termin mit Uhrzeit zählt nicht als Urlaub

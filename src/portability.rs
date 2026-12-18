@@ -171,6 +171,10 @@ struct HabitFields {
     free_from: Option<String>,
     #[serde(default)]
     free_to: Option<String>,
+    #[serde(default)]
+    home_from: Option<String>,
+    #[serde(default)]
+    home_to: Option<String>,
     #[serde(default = "yes")]
     nudge: bool,
     #[serde(default = "build")]
@@ -279,6 +283,8 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 work_to: h.work_to.clone(),
                 free_from: h.free_from.clone(),
                 free_to: h.free_to.clone(),
+                home_from: h.home_from.clone(),
+                home_to: h.home_to.clone(),
                 nudge: h.nudge,
                 mode: h.mode.clone(),
                 minimal: h.minimal.clone(),
@@ -373,6 +379,8 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 work_to: f.work_to,
                 free_from: f.free_from,
                 free_to: f.free_to,
+                home_from: f.home_from,
+                home_to: f.home_to,
                 nudge: f.nudge,
                 mode: f.mode,
                 minimal: f.minimal,

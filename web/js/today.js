@@ -132,7 +132,7 @@ export async function renderToday(root, params) {
   const bar = h("div");
   const rows = new Map();
   let mode = localStorage.getItem("habits.view") === "plan" ? "plan" : "list";
-  const DAY_TYPES = { work: "Arbeitstag", free: "Wochenende", holiday: "Feiertag", vacation: "Urlaub" };
+  const DAY_TYPES = { work: "Arbeitstag", home: "Homeoffice", free: "Wochenende", holiday: "Feiertag", vacation: "Urlaub" };
   const viewSeg = h("div", { class: "seg view-seg", role: "group", "aria-label": "Ansicht" },
     ...[["list", "Liste"], ["plan", "Tagesplan"]].map(([v, label]) => h("button", { type: "button", "aria-pressed": String(mode === v), dataset: { v }, onclick: () => {
       mode = v;

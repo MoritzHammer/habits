@@ -821,3 +821,57 @@ async fn onboarding_migration_skips_users_with_habits() {
     let (_, me) = call(&app, Method::GET, "/api/me", None).await;
     assert_eq!(me["onboarding_state"], "erledigt");
 }
+
+#[tokio::test]
+async fn homeoffice_day_type_and_strict_windows() {
+    let (app, db) = app_with_db().await;
+    let mk = |title: &str, extra: Value| {
+        let mut b = json!({ "title": title });
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        b
+    };
+    call(&app, Method::POST, "/api/habits", Some(mk("Büro", json!({"work_from": "18:00"})))).await;
+    call(&app, Method::POST, "/api/habits", Some(mk("Zuhause", json!({"home_from": "07:00", "home_to": "08:00"})))).await;
+    call(&app, Method::POST, "/api/habits", Some(mk("Immer", json!({})))).await;
+    let titles = |t: &Value| t["items"].as_array().unwrap().iter().map(|i| i["habit"]["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 127, "nudge_minutes": 60, "homeoffice_days": 0}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["day_type"], "work");
+    assert_eq!(titles(&t), ["Büro", "Immer"], "nur Arbeitstag eingetragen: nicht im Homeoffice");
+
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 127, "nudge_minutes": 60, "homeoffice_days": 127}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["day_type"], "home");
+    assert_eq!(titles(&t), ["Zuhause", "Immer"]);
+    assert_eq!(t["items"][0]["slot"]["from"], "07:00");
+
+    // Frei (Wochenende, Feiertag, Urlaub): nur Habits mit freiem Fenster oder ohne Fenster. Homeoffice-Tage zählen nur an Arbeitstagen.
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 0, "nudge_minutes": 60}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["day_type"], "free");
+    assert_eq!(titles(&t), ["Immer"]);
+    let (_, r) = call(&app, Method::GET, "/api/routine", None).await;
+    assert_eq!(r["homeoffice_days"], 0, "Homeoffice-Tage ohne Arbeitstag zählen nicht");
+
+    let (st, _) = call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 31, "nudge_minutes": 60, "homeoffice_days": 200}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Der Wochentag-Rhythmus folgt: ein Habit nur für Büro-Tage ist an Wochenenden nicht planmäßig (Serie bricht nicht).
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 31, "nudge_minutes": 60, "homeoffice_days": 4}))).await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM habits WHERE title = 'Büro'").fetch_one(&db).await.unwrap();
+    let uid: i64 = sqlx::query_scalar("SELECT user_id FROM habits WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+    let hb = crate::habits::get_habit(&db, uid, id).await.unwrap();
+    assert_eq!(hb.schedule().weekdays, 0b0011011, "Mo, Di, Do, Fr im Büro, Mi Homeoffice, Sa und So frei");
+    assert_eq!(hb.blocked_days, 0b1100100);
+}
+
+#[test]
+fn calendar_home_event_is_detected_for_whole_days_only() {
+    use crate::calsub::{classify, Ev, HOME_WORDS};
+    let w = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let ev = |t: &str, whole| Ev { title: t.into(), start: chrono::NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(), end: chrono::NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(), whole_day: whole };
+    assert_eq!(classify(&ev("Homeoffice", true), &[], &[], &w(HOME_WORDS)), Some("home"));
+    assert_eq!(classify(&ev("Homeoffice", false), &[], &[], &w(HOME_WORDS)), None);
+    assert_eq!(classify(&ev("Urlaub im Homeoffice", true), &[], &w(&["urlaub"]), &w(HOME_WORDS)), Some("vacation"));
+}

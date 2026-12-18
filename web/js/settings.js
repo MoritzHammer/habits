@@ -203,14 +203,22 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const paintRoutine = async () => {
     const r = await api.get("/api/routine").catch(() => null);
     if (!r) { routineBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
-    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, jokers: r.jokers || 0 })); };
+    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, homeoffice_days: r.homeoffice_days || 0, nudge_minutes: r.nudge_minutes, jokers: r.jokers || 0 })); };
     const days = h("div", { class: "chips chips--wrap", role: "group", "aria-label": "Arbeitstage" }, DAY_LABELS.map((d, i) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!((r.workdays >> i) & 1)), onclick: (e) => {
       r.workdays ^= 1 << i;
       e.currentTarget.setAttribute("aria-pressed", String(!!((r.workdays >> i) & 1)));
       save();
     } }, d)));
+    const homeDays = h("div", { class: "chips chips--wrap", role: "group", "aria-label": "Homeoffice-Tage" }, DAY_LABELS.map((d, i) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!((r.homeoffice_days >> i) & 1)), onclick: (e) => {
+      r.homeoffice_days ^= 1 << i;
+      // Homeoffice gibt es nur an Arbeitstagen.
+      if ((r.homeoffice_days >> i) & 1) r.workdays |= 1 << i;
+      e.currentTarget.setAttribute("aria-pressed", String(!!((r.homeoffice_days >> i) & 1)));
+      days.children[i].setAttribute("aria-pressed", String(!!((r.workdays >> i) & 1)));
+      save();
+    } }, d)));
     const jokers = h("select", { class: "input", id: "jokers", "aria-label": "Joker-Tage pro Habit und Monat", onchange: async () => {
-      const res = await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, jokers: Number(jokers.value) }));
+      const res = await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, homeoffice_days: r.homeoffice_days || 0, jokers: Number(jokers.value) }));
       if (res) { r.jokers = res.jokers; toast(res.jokers ? `${res.jokers} Joker pro Habit und Monat.` : "Joker-Tage aus.", { kind: "ok" }); } else jokers.value = String(r.jokers || 0);
     } },
       ...[[0, "Aus, Überspringen ist unbegrenzt"], [1, "1 pro Habit und Monat"], [2, "2 pro Habit und Monat"], [3, "3 pro Habit und Monat"], [4, "4 pro Habit und Monat"], [5, "5 pro Habit und Monat"]]
@@ -219,8 +227,10 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       ...[[0, "Nie nachfragen"], [30, "Nach 30 Minuten"], [60, "Nach 1 Stunde"], [90, "Nach 90 Minuten"], [120, "Nach 2 Stunden"]]
         .map(([v, l]) => h("option", { value: String(v), selected: v === r.nudge_minutes }, l)));
     routineBox.replaceChildren(
-      h("p", { class: "hint" }, "Jedes Habit kann ein Zeitfenster für Arbeitstage und eines für freie Tage haben. Frei sind die nicht markierten Wochentage und Zeiten mit einer Pause für alle Habits (Urlaub)."),
+      h("p", { class: "hint" }, "Jedes Habit kann Zeitfenster für Arbeitstag (Büro), Homeoffice und frei haben. Ist nur für manche Tagestypen ein Fenster eingetragen, kommt das Habit und seine Erinnerung nur an diesen Tagen. Frei sind die nicht markierten Wochentage, Feiertage und Zeiten mit einer Pause für alle Habits (Urlaub)."),
       h("div", { class: "field" }, h("span", { class: "label" }, "Arbeitstage"), days),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Davon im Homeoffice"), homeDays,
+        h("p", { class: "hint" }, "Einzelne Tage markierst du im Kalender-Abo mit einem ganztägigen Termin, dessen Titel \"Homeoffice\" enthält.")),
       h("div", { class: "field" }, h("span", { class: "label" }, "Nachfragen, wenn offen"), nudge),
       h("p", { class: "hint" }, "Die Nachfrage kommt als Benachrichtigung, wenn ein Habit so lange nach Beginn seines Zeitfensters noch offen ist."),
       h("div", { class: "field" }, h("label", { for: "jokers" }, "Joker-Tage (optional)"), jokers,
@@ -269,8 +279,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     const found = h("div", { class: "stack-sm" });
     const hw = h("input", { class: "input", id: "sub-hw", value: d.holiday_words, placeholder: d.default_holiday_words, "aria-label": "Suchwörter für Feiertage" });
     const vw = h("input", { class: "input", id: "sub-vw", value: d.vacation_words, placeholder: d.default_vacation_words, "aria-label": "Suchwörter für Urlaub" });
+    const ow = h("input", { class: "input", id: "sub-ow", value: d.home_words, placeholder: d.default_home_words, "aria-label": "Suchwörter für Homeoffice" });
     subBox.replaceChildren(
-      h("p", { class: "hint" }, "Abonnierte Kalender werden nur gelesen und nicht angezeigt. Aus den Terminen erkennt die App Feiertage und Urlaubstage am Titel. Urlaub pausiert alle Habits, ein Feiertag zählt als freier Tag im Tagesplan."),
+      h("p", { class: "hint" }, "Abonnierte Kalender werden nur gelesen und nicht angezeigt. Aus den Terminen erkennt die App Feiertage, Urlaubstage und Homeoffice-Tage am Titel. Urlaub pausiert alle Habits, ein Feiertag zählt als freier Tag, ein Homeoffice-Termin macht aus einem Arbeitstag einen Homeoffice-Tag."),
       d.subs.length ? h("div", {}, d.subs.map((sub) => h("div", { class: "stat-row" },
         h("span", { class: "panel-title" }, sub.label || sub.url.replace(/^https?:\/\//, "")),
         h("button", { type: "button", class: "btn btn--sm", title: "Abo entfernen", onclick: async () => {
@@ -278,7 +289,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
           paintSubs();
           toast("Abo entfernt.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/calendar-subs", { url: sub.url, label: sub.label })); paintSubs(); } });
         } }, "Entfernen"),
-        h("span", { class: "meta-label" }, sub.error ? `Fehler: ${sub.error}` : sub.synced_at ? `${sub.holidays} ${sub.holidays === 1 ? "Feiertag" : "Feiertage"}, ${sub.vacation} ${sub.vacation === 1 ? "Urlaubstag" : "Urlaubstage"} erkannt` : "Wird abgeglichen"))))
+        h("span", { class: "meta-label" }, sub.error ? `Fehler: ${sub.error}` : sub.synced_at ? `${sub.holidays} ${sub.holidays === 1 ? "Feiertag" : "Feiertage"}, ${sub.vacation} ${sub.vacation === 1 ? "Urlaubstag" : "Urlaubstage"}, ${sub.home || 0} ${sub.home === 1 ? "Homeoffice-Tag" : "Homeoffice-Tage"} erkannt` : "Wird abgeglichen"))))
         : h("p", { class: "hint" }, "Noch kein Kalender abonniert."),
       h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
         h("button", { type: "button", class: "btn", onclick: async () => {
@@ -294,10 +305,11 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "field" }, h("label", { for: "sub-url" }, "Oder Adresse eintragen"), manual),
       h("button", { type: "button", class: "btn btn--primary", onclick: () => { if (manual.value.trim()) add(manual.value.trim(), ""); else toast("Bitte eine Adresse eintragen."); } }, "Abonnieren"),
       h("details", { class: "stack-sm" }, h("summary", { class: "panel-title" }, "Suchwörter anpassen"),
-        h("p", { class: "hint" }, "Kommagetrennt, Groß und Klein egal. Leer heißt Standardliste. Urlaub zählt nur bei Terminen über ganze Tage."),
+        h("p", { class: "hint" }, "Kommagetrennt, Groß und Klein egal. Leer heißt Standardliste. Urlaub und Homeoffice zählen nur bei Terminen über ganze Tage."),
         h("div", { class: "field" }, h("label", { for: "sub-hw" }, "Feiertag"), hw),
         h("div", { class: "field" }, h("label", { for: "sub-vw" }, "Urlaub"), vw),
-        h("button", { type: "button", class: "btn", onclick: async () => { const r = await guard(() => api.put("/api/calendar-subs/words", { holiday_words: hw.value, vacation_words: vw.value })); if (r) { toast("Gespeichert.", { kind: "ok" }); paintSubs(r); } } }, "Suchwörter speichern")));
+        h("div", { class: "field" }, h("label", { for: "sub-ow" }, "Homeoffice"), ow),
+        h("button", { type: "button", class: "btn", onclick: async () => { const r = await guard(() => api.put("/api/calendar-subs/words", { holiday_words: hw.value, vacation_words: vw.value, home_words: ow.value })); if (r) { toast("Gespeichert.", { kind: "ok" }); paintSubs(r); } } }, "Suchwörter speichern")));
   };
   paintSubs();
 

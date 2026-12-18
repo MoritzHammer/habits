@@ -101,6 +101,8 @@ pub async fn join(State(s): State<AppState>, Extension(u): Extension<CurrentUser
         work_to: src.work_to,
         free_from: src.free_from,
         free_to: src.free_to,
+        home_from: src.home_from,
+        home_to: src.home_to,
         nudge: src.nudge,
         mode: src.mode,
         minimal: src.minimal,

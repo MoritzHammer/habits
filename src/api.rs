@@ -140,7 +140,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, home_from = ?, home_to = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -164,6 +164,8 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.work_to)
     .bind(&input.free_from)
     .bind(&input.free_to)
+    .bind(&input.home_from)
+    .bind(&input.home_to)
     .bind(input.nudge)
     .bind(&input.mode)
     .bind(&input.minimal)
@@ -537,11 +539,13 @@ async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
             (None, false) => ("off", None),
             (None, true) => ("nocal", None),
             (Some(t), _) => {
+                // Zeitfenster nur für bestimmte Tagestypen: die Erinnerung kommt nur an den passenden Wochentagen.
+                let days = (h.reminder_days & 127) as u8 & !h.blocked_days;
                 let rh = ReminderHabit {
                     uid: h.uid.clone(),
                     title: h.title.clone(),
-                    reminder_time: h.reminder_time.clone(),
-                    reminder_days: (h.reminder_days & 127) as u8,
+                    reminder_time: if days == 0 { None } else { h.reminder_time.clone() },
+                    reminder_days: days,
                     extra_times: h.reminder_extra.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
                     lead_minutes: h.reminder_lead,
                     archived: h.archived,

@@ -48,19 +48,34 @@ pub struct Habit {
     pub work_to: Option<String>,
     pub free_from: Option<String>,
     pub free_to: Option<String>,
+    pub home_from: Option<String>,
+    pub home_to: Option<String>,
     pub nudge: bool,
     pub mode: String,
     pub minimal: String,
     pub minimal_target: Option<f64>,
+    /// Wochentage (Bit-Maske, Mo = 1), an denen das Habit wegen seiner Zeitfenster nie dran ist.
+    /// Wird beim Laden aus den Arbeits- und Homeoffice-Tagen des Nutzers berechnet.
+    #[sqlx(skip)]
+    #[serde(skip)]
+    pub blocked_days: u8,
 }
 
 impl Habit {
     pub fn schedule(&self) -> Schedule {
-        Schedule {
-            freq: Freq::parse(&self.freq).unwrap_or(Freq::Daily),
-            per_week: self.per_week.clamp(1, 7) as u32,
-            weekdays: (self.weekdays & 127) as u8,
+        let mut freq = Freq::parse(&self.freq).unwrap_or(Freq::Daily);
+        let mut weekdays = (self.weekdays & 127) as u8;
+        if self.blocked_days != 0 {
+            // Ein tägliches Habit mit Zeitfenstern nur für manche Tagestypen ist an den übrigen Wochentagen nicht dran.
+            if freq == Freq::Daily {
+                freq = Freq::Weekdays;
+                weekdays = 127;
+            }
+            if freq == Freq::Weekdays {
+                weekdays &= !self.blocked_days;
+            }
         }
+        Schedule { freq, per_week: self.per_week.clamp(1, 7) as u32, weekdays }
     }
 
     pub fn start(&self) -> NaiveDate {
@@ -109,6 +124,10 @@ pub struct HabitInput {
     pub free_from: Option<String>,
     #[serde(default)]
     pub free_to: Option<String>,
+    #[serde(default)]
+    pub home_from: Option<String>,
+    #[serde(default)]
+    pub home_to: Option<String>,
     #[serde(default = "yes")]
     pub nudge: bool,
     /// build (aufbauen) oder quit (abbauen).
@@ -236,7 +255,7 @@ impl HabitInput {
                 return Err(AppError::BadRequest("Uhrzeit im Format HH:MM erwartet.".into()));
             }
         }
-        for (from, to, label) in [(&mut self.work_from, &mut self.work_to, "Arbeitstag"), (&mut self.free_from, &mut self.free_to, "Wochenende und Urlaub")] {
+        for (from, to, label) in [(&mut self.work_from, &mut self.work_to, "Arbeitstag"), (&mut self.home_from, &mut self.home_to, "Homeoffice"), (&mut self.free_from, &mut self.free_to, "Frei")] {
             *from = from.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
             *to = to.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
             if from.is_none() {
@@ -274,14 +293,19 @@ impl HabitInput {
 }
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, work_from, work_to, free_from, free_to, nudge, mode, minimal, minimal_target";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, work_from, work_to, free_from, free_to, home_from, home_to, nudge, mode, minimal, minimal_target";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
         "SELECT {HABIT_COLS} FROM habits WHERE user_id = ? {} ORDER BY archived, sort, id",
         if with_archived { "" } else { "AND archived = 0" }
     );
-    Ok(sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?)
+    let mut list = sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?;
+    let masks = crate::routine::user_masks(db, user_id).await?;
+    for h in &mut list {
+        h.blocked_days = crate::routine::blocked_days(h, masks);
+    }
+    Ok(list)
 }
 
 /// Inserts a validated habit at the end of the list and returns its id.
@@ -290,8 +314,8 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
             reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
-            work_from, work_to, free_from, free_to, nudge, mode, minimal, minimal_target)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            work_from, work_to, free_from, free_to, home_from, home_to, nudge, mode, minimal, minimal_target)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -318,6 +342,8 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.work_to)
     .bind(&input.free_from)
     .bind(&input.free_to)
+    .bind(&input.home_from)
+    .bind(&input.home_to)
     .bind(input.nudge)
     .bind(&input.mode)
     .bind(&input.minimal)
@@ -329,12 +355,14 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
 
 pub async fn get_habit(db: &SqlitePool, user_id: i64, id: i64) -> AppResult<Habit> {
     let sql = format!("SELECT {HABIT_COLS} FROM habits WHERE id = ? AND user_id = ?");
-    sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql))
+    let mut h = sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .bind(user_id)
         .fetch_optional(db)
         .await?
-        .ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))
+        .ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))?;
+    h.blocked_days = crate::routine::blocked_days(&h, crate::routine::user_masks(db, user_id).await?);
+    Ok(h)
 }
 
 /// Verifies that the optional category and goal belong to the user.
@@ -707,7 +735,6 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
     let week_rows = load_week(db, user_id, week_start).await?;
     let empty = BTreeSet::new();
     let day_type = crate::routine::day_type(db, user_id, date).await?;
-    let free = crate::routine::is_free(day_type);
     let jokers: i64 = sqlx::query_scalar("SELECT jokers_per_month FROM users WHERE id = ?").bind(user_id).fetch_one(db).await?;
     let mut joker_used: HashMap<i64, i64> = HashMap::new();
     if jokers > 0 {
@@ -733,7 +760,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         let skipped = entry.status == "skip" || (paused && !done);
         let week_done = schedule::week_count(set, date);
         let week_target = if s.freq == Freq::Weekly { s.per_week } else { 0 };
-        let scheduled = s.scheduled_on(date);
+        let scheduled = s.scheduled_on(date) && h.applies(day_type);
         if !scheduled && !done {
             continue;
         }
@@ -753,7 +780,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
             week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),
-            slot: h.slot(free),
+            slot: h.slot_for(day_type),
             minimal_done: done && entry.level == "min",
             jokers_left: if jokers > 0 { Some((jokers - joker_used.get(&h.id).copied().unwrap_or(0)).max(0)) } else { None },
             done,
