@@ -70,7 +70,7 @@ export async function renderSettings(root) {
       }));
     if (lockEnabled()) {
       lockBox.append(h("span", { class: "label" }, "Sperren nach"),
-        seg([["0", "Sofort"], ["60", "1 Minute"], ["300", "5 Minuten"]], String(lockDelay()), (v) => setLockDelay(Number(v))));
+        seg([["0", "Sofort"], ["60", "1 Min"], ["300", "5 Min"], ["900", "15 Min"], ["3600", "1 Std"]], String(lockDelay()), (v) => setLockDelay(Number(v))));
     }
     lockBox.append(h("p", { class: "hint" }, "Die Sperre gilt nur auf diesem Gerät und schützt vor fremdem Zugriff. Die Anmeldung am Server bleibt davon unberührt."));
   };
