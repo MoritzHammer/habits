@@ -15,7 +15,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, daytypes, goals, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    achievements, calsub, daytypes, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -59,6 +59,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/calendar-subs/discover", get(calsub::discover))
         .route("/api/pauses", get(pauses::list).post(pauses::create))
         .route("/api/pauses/{id}", axum::routing::delete(pauses::delete))
+        .route("/api/workout-maps", get(healthsync::list_maps).put(healthsync::put_map))
+        .route("/api/workout-maps/{id}", axum::routing::delete(healthsync::delete_map))
         .route("/api/tokens", get(hooks::list).post(hooks::create))
         .route("/api/tokens/{id}", axum::routing::delete(hooks::delete))
         .route("/api/mood", put(mood::put))
@@ -108,6 +110,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/app", get(public::app_entry))
         .route("/api/hook", get(hooks::hook_list).post(hooks::hook_check))
         .route("/api/hook/all", post(hooks::hook_all))
+        .route("/api/hook/import", post(healthsync::import))
         .route("/widget/{*rest}", get(widget::widget_route))
         .merge(private)
 }

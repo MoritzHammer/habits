@@ -278,3 +278,39 @@ sensor:
 ```
 
 **Apple Health per Kurzbefehl** (Schritte, Training, Schlaf): **Gesundheitsproben finden** (Typ Schritte, Datum heute), **Statistik berechnen** (Summe), dann **Inhalte von URL abrufen** mit POST auf `https://habits.example.com/api/hook`, Header wie in Abschnitt 11 und JSON `{"habit": "Schritte", "value": <Summe>}`. Als **Automation** in der Kurzbefehle-App (Zeit des Tages, zum Beispiel 21:00, "Vor Ausführen fragen" aus) läuft das jeden Abend. Das Habit sollte ein Zahl-Habit mit passendem Ziel sein. Für ein Training reicht ein Ja/Nein-Habit und der Aufruf ohne `value`.
+
+## 19. Apple Health hochladen: Krafttraining und andere Workouts
+
+Ein Kurzbefehl liest Trainings aus Apple Health und lädt sie gesammelt hoch (`POST /api/hook/import`, mit dem Schlüssel aus Abschnitt 11, Ausnahme im Proxy steht in `deploy/nginx-authelia.conf`). Der Server ordnet jedes Training über eine **Zuordnung** einem Habit zu und setzt den Tag, auch rückwirkend (zum Beispiel "dieses Jahr"). Mehrere Trainings am selben Tag zählen als ein Tag. Ein erneuter Upload ändert nichts: Ein vorhandener Haken bleibt, ein vorhandener Wert wird nur größer, nie kleiner, übersprungene Tage bleiben übersprungen.
+
+**Zuordnung:** Einstellungen, Daten, **Apple Health**. Trainingsart eintragen oder aus der Liste wählen (zum Beispiel `Traditional Strength Training`, auf einem deutschen iPhone `Traditionelles Krafttraining` oder `Funktionelles Krafttraining`), Habit wählen, Zuordnen. Groß- und Kleinschreibung ist egal. Welche Namen dein iPhone liefert, siehst du nach dem ersten Lauf: Die Antwort des Servers nennt alle Arten ohne Zuordnung (`unmapped`), die kannst du dann eintragen und den Kurzbefehl noch einmal laufen lassen.
+- Ja/Nein-Habit (Gym): der Tag wird abgehakt.
+- Zahl-Habit in Minuten oder Stunden (Laufen, 30 Min): die Dauer aller Trainings des Tages wird als Wert gesetzt.
+- Zahl-Habit mit anderer Einheit: der Tag wird abgehakt (Ziel erreicht), außer der Kurzbefehl schickt `value`.
+
+**Format:** `{"items": [{"type": "Traditional Strength Training", "date": "2026-03-02", "duration": "55 min"}]}`. `date` im Format JJJJ-MM-TT (eine Uhrzeit dahinter wird ignoriert). `duration` ist eine Zahl in Minuten oder ein Text wie `55 min`, `1 hr 5 min`, `1 Std. 5 Min.`, `1:05:30`. Statt `type` geht auch `habit` (Name oder Id), `value` schickt einen fertigen Wert (Schritte). Höchstens 3000 Einträge pro Aufruf. Die Antwort: `written` (Tage gesetzt), `unchanged`, `habits`, `unmapped`, `missing`.
+
+**Test ohne Kurzbefehl** (Schlüssel nur im Terminal, nicht ins Repository):
+```
+curl -X POST https://habits.example.com/api/hook/import \
+  -H "Authorization: Bearer $HABITS_KEY" -H "Content-Type: application/json" \
+  -d '{"items":[{"type":"Traditional Strength Training","date":"2026-03-02","duration":"55 min"}]}'
+```
+
+**Kurzbefehl "Health hochladen"** (Aktionen in dieser Reihenfolge, `https://habits.example.com` ersetzen; die Aktionsnamen unterscheiden sich leicht je nach iOS-Version und Sprache):
+1. **Text**: dein Schlüssel `hbt_...`, danach **Zu Variable hinzufügen** `Schluessel`. Den Kurzbefehl nicht teilen, solange der Schlüssel darin steht.
+2. **Nach Eingabe fragen** (Zahl): "Wie viele Tage zurück?", Standard 30 (für das ganze Jahr 365). Danach **Datum anpassen**: Aktuelles Datum minus diese Zahl Tage, **Zu Variable hinzufügen** `Start`.
+3. **Gesundheitsproben suchen** (Find Health Samples): Typ **Trainings** (Workouts), Startdatum ist nach `Start`, Sortierung Startdatum.
+4. **Für jedes Element** in den gefundenen Proben:
+   - **Details der Gesundheitsprobe abrufen**: **Trainingsart** (Workout Type), **Zu Variable hinzufügen** `Art`.
+   - **Details der Gesundheitsprobe abrufen**: **Dauer**, **Zu Variable hinzufügen** `Dauer`.
+   - **Details der Gesundheitsprobe abrufen**: **Startdatum**, **Datum formatieren** (eigenes Format `yyyy-MM-dd`), **Zu Variable hinzufügen** `Tag`.
+   - **Wörterbuch** mit drei Textfeldern: `type` = `Art`, `date` = `Tag`, `duration` = `Dauer`. Danach **Zu Variable hinzufügen** `Eintraege`.
+   - Ende der Schleife.
+5. **Inhalte von URL abrufen**: URL `https://habits.example.com/api/hook/import`, Methode **POST**, Header `Authorization` = `Bearer ` plus Variable `Schluessel`, Anfragetext **JSON** mit dem Feld `items` vom Typ **Liste** und der Variable `Eintraege` als Wert.
+6. **Wert für Schlüssel abrufen** `written` und `unmapped`, dann **Mitteilung anzeigen**: "Tage gesetzt: [written]. Ohne Zuordnung: [unmapped]".
+
+Als **Automation** (Kurzbefehle-App, Zeit des Tages, "Vor Ausführen fragen" aus) läuft das jeden Abend mit 3 Tagen zurück. Für den Rückblick auf das ganze Jahr den Kurzbefehl einmal von Hand mit 365 starten.
+
+**Hinweis zur Datei:** Eine fertige `.shortcut`-Datei liegt nicht bei: iOS importiert nur signierte Kurzbefehle, der Schlüssel gehört nicht in eine geteilte Datei, und ein ungetesteter Kurzbefehl würde beim Import still falsch gebaut. Auf einem Mac lässt sich ein selbst gebauter Kurzbefehl mit `shortcuts sign --mode anyone -i in.shortcut -o out.shortcut` zum Teilen signieren (ohne Schlüssel darin, den trägt jede Person nach dem Import selbst ein).
+

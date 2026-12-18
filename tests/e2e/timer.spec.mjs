@@ -80,3 +80,23 @@ test.describe('Timer, Zusammenhänge, Import', () => {
     expect(rows).toEqual([]);
   });
 });
+
+test.describe('Apple Health', () => {
+  test('Zuordnung Trainingsart zu Habit anlegen und entfernen; Upload mit Schlüssel setzt den Tag', async ({ page, request }) => {
+    const gym = await mkHabit(request, { title: 'Gym' });
+    await page.goto('/#/mehr?s=daten&sec=Apple Health');
+    await expect(page.getByRole('heading', { name: 'Apple Health' })).toBeVisible();
+    await page.getByLabel('Trainingsart', { exact: true }).fill('Traditional Strength Training');
+    await page.getByLabel('Habit', { exact: true }).selectOption({ label: 'Gym' });
+    await page.getByRole('button', { name: 'Zuordnen' }).click();
+    await expect(page.getByText('zählt für Gym')).toBeVisible();
+    const key = (await (await request.post('/api/tokens', { data: { name: 'Health' } })).json()).token;
+    const day = ymd(-2);
+    const up = await request.post('/api/hook/import', { headers: { Authorization: `Bearer ${key}` }, data: { items: [{ type: 'traditional strength training', date: day, duration: '55 min' }] } });
+    expect((await up.json()).written).toBe(1);
+    const view = await (await request.get(`/api/today?date=${day}`)).json();
+    expect(view.items.find((i) => i.habit.id === gym.id).done).toBe(true);
+    await page.getByRole('button', { name: /Zuordnung Traditional Strength Training entfernen/i }).click();
+    await expect(page.getByText('Noch keine Zuordnung.')).toBeVisible();
+  });
+});

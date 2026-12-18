@@ -65,7 +65,7 @@ pub async fn delete(State(s): State<AppState>, Extension(u): Extension<CurrentUs
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn user_for_token(s: &AppState, headers: &HeaderMap) -> AppResult<i64> {
+pub(crate) async fn user_for_token(s: &AppState, headers: &HeaderMap) -> AppResult<i64> {
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -140,7 +140,7 @@ pub struct HookInput {
     minimal: Option<bool>,
 }
 
-async fn find(s: &AppState, user_id: i64, key: &Value) -> AppResult<Habit> {
+pub(crate) async fn find(s: &AppState, user_id: i64, key: &Value) -> AppResult<Habit> {
     let list = habits::list_habits(&s.db, user_id, false).await?;
     let found = match key {
         Value::Number(n) => n.as_i64().and_then(|id| list.iter().find(|h| h.id == id)),

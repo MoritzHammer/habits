@@ -10,6 +10,7 @@ mod daytypes;
 mod config;
 mod error;
 mod habits;
+mod healthsync;
 mod hooks;
 mod library;
 mod mood;
