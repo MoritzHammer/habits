@@ -87,9 +87,11 @@ export async function renderHabits(root, params) {
     h("span", {}, h("span", { class: "panel-title" }, hb.title), h("br"), h("span", { class: "meta-label" }, `${rhythmLabel(hb)}${hb.reminder_time ? `, ${hb.reminder_time} Uhr` : ""}`), typeChips(hb)),
     syncBadge(hb));
 
+  const kat = params.get("kat");
   const paint = () => {
   const groups = [];
   for (const c of cats) {
+    if (kat && kat !== String(c.id)) continue;
     const mine = active.filter((x) => x.category_id === c.id);
     groups.push(h("section", { class: "panel", style: { "--hc": colorVar(c.color) } },
       h("div", { class: "row row--between group-title" },
@@ -98,7 +100,7 @@ export async function renderHabits(root, params) {
       mine.length ? mine.map(row) : h("p", { class: "hint" }, "Noch leer.")));
   }
   const loose = active.filter((x) => !cats.some((c) => c.id === x.category_id));
-  if (loose.length || !cats.length) {
+  if ((loose.length || !cats.length) && (!kat || kat === "none")) {
     groups.push(h("section", { class: "panel" }, cats.length ? h("h3", { class: "shelf-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
   }
 

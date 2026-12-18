@@ -65,10 +65,10 @@ test.describe('Heute', () => {
     await mkHabit(request, { title: 'Früh', windows: [{ day_type_id: today.id ?? by.Arbeitstag.id, from: '07:00' }] });
     await mkHabit(request, { title: 'Spät', windows: [{ day_type_id: today.id ?? by.Arbeitstag.id, from: '20:00' }] });
     await page.goto('/#/');
-    await page.getByRole('button', { name: 'Tagesplan' }).click();
+    await page.locator('#main').getByRole('button', { name: 'Tagesplan' }).click();
     await expect(page.getByText('Früh').first()).toBeVisible();
     await expect(page.getByText('Spät').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Liste' }).click();
+    await page.locator('#main').getByRole('button', { name: 'Liste' }).click();
     await expect(row(page, 'Früh')).toBeVisible();
   });
 

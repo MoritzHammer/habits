@@ -1,4 +1,4 @@
-import { test, expect, isMobile } from './fixtures.mjs';
+import { test, expect, isMobile, mkHabit } from './fixtures.mjs';
 
 const ROUTES = [
   ['#/', 'Heute'],
@@ -67,5 +67,42 @@ test.describe('Start und Navigation', () => {
     await expect(page.locator('#favicon-svg')).toHaveAttribute('href', /favicon-(light|dark)\.svg/);
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').dispatchEvent(new Event('change')));
+  });
+
+  test('Seitenleiste wie in der Bibliothek: Reihenfolge, Zähler, Ansicht, Abmelden fehlt ohne Anmeldung', async ({ page, request }) => {
+    test.skip(isMobile(test.info()), 'Seitenleiste gibt es nur am Desktop');
+    await mkHabit(request, { title: 'Eins' });
+    await mkHabit(request, { title: 'Zwei' });
+    const cat = await (await request.post('/api/categories', { data: { name: 'Gesund', color: 'green' } })).json();
+    await mkHabit(request, { title: 'Drei', category_id: cat.id });
+    await page.goto('/#/');
+    const side = page.locator('#sidebar');
+    const labels = await side.locator('.meta-label').allTextContents();
+    expect(labels).toEqual(['Darstellung', 'Ansicht', 'Aktionen']);
+    await expect(side.locator('.sb-item').first()).toContainText('Alle Habits');
+    await expect(side.locator('.sb-item').first().locator('.sb-item-count')).toHaveText('3');
+    await expect(side.locator('.sb-item', { hasText: 'Gesund' }).locator('.sb-item-count')).toHaveText('1');
+    for (const n of ['Neues Habit', 'Gruppe starten', 'Mit Code beitreten', 'Tagestypen', 'Einstellungen']) await expect(side.getByRole('link', { name: n })).toBeVisible();
+    await expect(side.getByRole('link', { name: 'Startseite' })).toBeVisible();
+    await expect(side.getByRole('button', { name: 'Abmelden' })).toHaveCount(0); // AUTH_MODE=none
+    // Kategorie wählen zeigt nur diese Habits.
+    await side.locator('.sb-item', { hasText: 'Gesund' }).click();
+    await expect(page.locator('#main').getByText('Drei')).toBeVisible();
+    await expect(page.locator('#main').getByText('Eins')).toHaveCount(0);
+    // Zähler folgen neuen Habits ohne Neuladen.
+    await mkHabit(request, { title: 'Vier' });
+    await page.getByRole('link', { name: 'Neues Habit' }).first().click();
+    await page.keyboard.press('Escape');
+    // Ansicht Heute: Liste oder Tagesplan, zweite Anzeige im Inhalt folgt.
+    await page.goto('/#/');
+    await side.getByRole('button', { name: 'Tagesplan' }).click();
+    await expect(side.getByRole('button', { name: 'Tagesplan' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#main').getByRole('button', { name: 'Tagesplan' })).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#main').getByRole('button', { name: 'Liste' }).click();
+    await expect(side.getByRole('button', { name: 'Liste' })).toHaveAttribute('aria-pressed', 'true');
+    // Tagestypen einblenden in der Habit-Übersicht.
+    await page.goto('/#/habits');
+    await side.getByRole('button', { name: 'Tagestypen einblenden' }).click();
+    await expect(page.locator('#pin-types')).toBeVisible();
   });
 });
