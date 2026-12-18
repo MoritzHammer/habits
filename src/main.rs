@@ -9,6 +9,7 @@ mod habits;
 mod hooks;
 mod mood;
 mod pauses;
+mod public;
 mod portability;
 mod push;
 mod review;

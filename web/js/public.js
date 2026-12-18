@@ -1,0 +1,60 @@
+// Öffentliche Ansicht einer Person (/u/<name>). Läuft ohne Anmeldung, zeigt nur freigegebene Daten.
+import { h, clear, colorVar, parseYmd, ymd, plural } from "./util.js";
+import { heatGrid } from "/widget/render.js";
+
+const main = document.getElementById("main");
+const username = decodeURIComponent(location.pathname.split("/")[2] || "");
+
+function mondayOnOrBefore(str) {
+  const d = parseYmd(str);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return ymd(d);
+}
+
+function strip(habit) {
+  return h("div", { class: "pub-strip", role: "img", "aria-label": `Letzte 12 Wochen: ${[...habit.strip].filter((c) => c === "1").length} erledigt` },
+    [...habit.strip].map((c) => h("i", { class: c === "1" ? "on" : c === "2" ? "skip" : "", style: { "--c": colorVar(habit.color) } })));
+}
+
+function habitCard(habit) {
+  return h("article", { class: "pub-habit" },
+    h("div", { class: "pub-habit-head" },
+      h("span", { class: "pub-icon", style: { "--c": colorVar(habit.color) } }, habit.icon || ""),
+      h("h3", {}, habit.title),
+      h("span", { class: "pill" }, plural(habit.streak, "Tag", "Tage"))),
+    strip(habit),
+    h("p", { class: "hint" }, `Bestwert ${habit.best}, Stärke ${habit.strength} %`),
+    h("a", { class: "btn", href: `/#/habits?uebernehmen=${encodeURIComponent(habit.uid)}` }, "Übernehmen"));
+}
+
+function render(p) {
+  document.title = `${p.name} | Habits`;
+  const kpi = (n, label) => h("div", { class: "kpi" }, h("span", { class: "num" }, String(n)), h("span", { class: "meta-label" }, label));
+  const from = mondayOnOrBefore(p.from);
+  const weeks = Math.ceil(((parseYmd(p.today) - parseYmd(from)) / 86400000 + 1) / 7);
+  main.replaceChildren(...[
+    h("section", { class: "stack-sm pub-head" },
+      h("h1", { class: "shelf-title" }, p.name),
+      p.bio ? h("p", {}, p.bio) : null,
+      h("p", { class: "hint" }, `@${p.username}`)),
+    h("div", { class: "kpis" }, kpi(p.habits.length, "Habits"), kpi(p.total, "Erledigt"), kpi(p.best_streak, "Beste Serie"), kpi(p.badges.length, "Abzeichen")),
+    p.habits.length ? h("div", { class: "heat-scroll" }, heatGrid({ days: p.days, from, weeks, max: p.max, first: p.from, last: p.today, today: p.today, cell: 13, gap: 3 })) : null,
+    p.habits.length
+      ? h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Habits"), h("div", { class: "pub-grid" }, p.habits.map(habitCard)))
+      : h("p", { class: "hint" }, "Noch keine Habits freigegeben."),
+    p.badges.length
+      ? h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Abzeichen"),
+        h("div", { class: "badges" }, p.badges.map((b) => h("div", { class: "badge-card" }, h("strong", {}, `${b.icon} ${b.title}`), h("span", { class: "hint" }, b.desc)))))
+      : null].filter(Boolean));
+}
+
+(async () => {
+  try {
+    const res = await fetch(`/api/public/u/${encodeURIComponent(username)}`, { credentials: "omit" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Nicht gefunden.");
+    render(data);
+  } catch (e) {
+    clear(main).append(h("p", { class: "hint" }, e.message));
+  }
+})();

@@ -41,6 +41,7 @@ pub struct Habit {
     pub reminder_lead: i64,
     pub after_id: Option<i64>,
     pub share_code: Option<String>,
+    pub is_public: bool,
 }
 
 impl Habit {
@@ -207,7 +208,7 @@ impl HabitInput {
 }
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(

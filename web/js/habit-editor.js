@@ -103,6 +103,16 @@ export async function openEditor(habit, { onSaved } = {}) {
   };
   paintShare();
 
+  const pubBox = h("div", { class: "stack-sm" });
+  if (!habit) pubBox.append(h("p", { class: "hint" }, "Nach dem Speichern lässt sich das Habit im öffentlichen Profil zeigen."));
+  else {
+    const sw = h("input", { type: "checkbox", role: "switch", checked: !!habit.is_public, onchange: async () => {
+      const r = await guard(() => api.put(`/api/habits/${habit.id}/public`, { public: sw.checked }));
+      if (r) habit.is_public = r.public; else sw.checked = !!habit.is_public;
+    } });
+    pubBox.append(h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Im öffentlichen Profil zeigen"), h("br"), h("span", { class: "meta-label" }, "Titel, Serie und Aktivität, andere können es übernehmen")), sw));
+  }
+
   const time = h("input", { class: "input", type: "time", value: f.reminder_time || "", "aria-label": "Uhrzeit der Erinnerung" });
   let extras = (f.reminder_extra || "").split(",").filter(Boolean);
   const extraBox = h("div", { class: "stack-sm" });
@@ -140,6 +150,7 @@ export async function openEditor(habit, { onSaved } = {}) {
     remMore,
     remDays,
     h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
+    h("div", { class: "field" }, h("span", { class: "label" }, "Öffentlich"), pubBox),
   ];
   paintDetail();
 

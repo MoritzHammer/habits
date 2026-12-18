@@ -1,5 +1,5 @@
 // Service Worker: Shell offline, Daten zuerst vom Netz. Bei Änderungen unter web/ die Version erhöhen.
-const VERSION = "v9";
+const VERSION = "v10";
 const SHELL = `habits-shell-${VERSION}`;
 const DATA = `habits-data-${VERSION}`;
 const PRECACHE = [
@@ -39,6 +39,7 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
+  if (new URL(req.url).pathname.startsWith("/u/")) return; // öffentliche Seite: immer vom Server
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).catch(() => caches.match("/")));
     return;

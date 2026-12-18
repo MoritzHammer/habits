@@ -14,7 +14,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 `deploy/nginx-authelia.conf` in den Tab "Advanced" des Nginx Proxy Managers einfügen und die Authelia-URLs anpassen. Die Domain muss in Authelias `access_control.rules` und `session.cookies` stehen.
 
 - `TRUSTED_PROXIES` auf die **/32-Adresse des Proxys** setzen. Nur von dort werden `Remote-User` und `Remote-Name` akzeptiert (fail closed). Niemals breite Netze eintragen.
-- Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*` sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
+- Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*`, `/u/<name>` (öffentliche Profile) sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
 - Jeder Authelia-Benutzer bekommt automatisch eigene, getrennte Daten.
 
 ## 3. Radicale
@@ -46,6 +46,7 @@ Felder: `habit` (Name oder Id), optional `date`, `done` (`false` macht rückgän
 - **Pause und Urlaub** (Mehr): Tage in einer Pause belasten weder Serie noch Stärke. Die Radicale-Erinnerungen laufen trotzdem weiter.
 - **Gemeinsame Habits:** Im Habit auf "Teilen" tippen, den Code weitergeben, die andere Person gibt ihn unter Habits, "Mit Code beitreten" ein. Jede Person führt ihre eigene Kopie, sichtbar sind nur Name, Serie, Stärke und ob heute erledigt ist. Höchstens zehn Personen.
 - **Wochenrückblick:** Erscheint in der Heute-Ansicht als Karte (einmal pro Woche) und unter Statistik.
+- **Öffentliches Profil** (Mehr): Pro Person aus, bis sie es einschaltet. Die Seite `/u/<name>` zeigt nur freigegebene Habits (Freigabe im Habit-Editor) mit Serie, Stärke und Aktivität, optional Abzeichen und eine Kurzbeschreibung. Notizen, Werte, Stimmung, Erinnerungen und E-Mail sind nie sichtbar. Die Ausnahme für `/u/` und `/api/public/u/` steht in `deploy/nginx-authelia.conf`. Der Endpunkt ist auf 240 Anfragen pro Minute begrenzt.
 
 ## 7. Benachrichtigungen (Web-Push)
 
