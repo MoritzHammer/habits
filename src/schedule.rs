@@ -82,7 +82,7 @@ pub fn week_count(days: &BTreeSet<NaiveDate>, d: NaiveDate) -> u32 {
 /// Returns `(current, best)` streak. Daily and weekday habits count days (unscheduled days are
 /// skipped), weekly habits count weeks that reached the target. The still open current unit
 /// never breaks a streak.
-pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, today: NaiveDate) -> (u32, u32) {
+pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips: &BTreeSet<NaiveDate>, today: NaiveDate) -> (u32, u32) {
     let first = days.iter().next().copied().map_or(start, |f| f.min(start));
     if first > today {
         return (0, 0);
@@ -94,7 +94,8 @@ pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, today
             while d <= today {
                 if s.scheduled_on(d) {
                     let met = days.contains(&d);
-                    if met || d != today {
+                    // Übersprungene Tage zählen weder als Erfolg noch als Bruch.
+                    if met || (d != today && !skips.contains(&d)) {
                         units.push(met);
                     }
                 }
@@ -122,6 +123,61 @@ pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, today
     (run, best)
 }
 
+/// Habit strength between 0 and 1 (exponential smoothing, similar to Loop Habit Tracker).
+/// Daily and weekday habits step per scheduled day (half-life about 13 days), weekly habits
+/// step per finished week (half-life 6 weeks). Skipped days are neutral.
+pub fn strength(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips: &BTreeSet<NaiveDate>, today: NaiveDate) -> f64 {
+    let first = days.iter().next().copied().map_or(start, |f| f.min(start));
+    if first > today {
+        return 0.0;
+    }
+    let mut score = 0.0f64;
+    match s.freq {
+        Freq::Daily | Freq::Weekdays => {
+            let m = 0.5f64.powf(1.0 / 13.0);
+            let mut d = first;
+            while d <= today {
+                if s.scheduled_on(d) {
+                    let met = days.contains(&d);
+                    if met || (d != today && !skips.contains(&d)) {
+                        score = score * m + if met { 1.0 - m } else { 0.0 };
+                    }
+                }
+                d += Duration::days(1);
+            }
+        }
+        Freq::Weekly => {
+            let m = 0.5f64.powf(1.0 / 6.0);
+            let current = week_start(today);
+            let mut w = week_start(first);
+            while w <= current {
+                let v = (week_count(days, w) as f64 / s.per_week as f64).min(1.0);
+                if w != current || v >= 1.0 {
+                    score = score * m + v * (1.0 - m);
+                }
+                w += Duration::days(7);
+            }
+        }
+    }
+    score.clamp(0.0, 1.0)
+}
+
+/// Expected days between two completions.
+pub fn interval_days(s: &Schedule) -> f64 {
+    match s.freq {
+        Freq::Daily => 1.0,
+        Freq::Weekly => 7.0 / s.per_week.max(1) as f64,
+        Freq::Weekdays => 7.0 / s.weekdays.count_ones().max(1) as f64,
+    }
+}
+
+/// Days since the last completion relative to the usual interval (1.2 = 20 percent overdue).
+/// Without any completion the start date counts.
+pub fn overdue_ratio(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, today: NaiveDate) -> f64 {
+    let last = days.range(..=today).next_back().copied().unwrap_or(start);
+    ((today - last).num_days().max(0) as f64) / interval_days(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,20 +190,21 @@ mod tests {
         list.iter().map(|s| d(s)).collect()
     }
 
+    const NONE: BTreeSet<NaiveDate> = BTreeSet::new();
     const DAILY: Schedule = Schedule { freq: Freq::Daily, per_week: 1, weekdays: 127 };
 
     #[test]
     fn daily_streak_open_today_does_not_break() {
         // 2026-12-18 is a Friday
         let days = set(&["2026-12-15", "2026-12-16", "2026-12-17"]);
-        assert_eq!(streaks(&DAILY, d("2026-12-15"), &days, d("2026-12-18")), (3, 3));
+        assert_eq!(streaks(&DAILY, d("2026-12-15"), &days, &NONE, d("2026-12-18")), (3, 3));
     }
 
     #[test]
     fn daily_streak_counts_today_and_breaks_on_gap() {
         let days = set(&["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-14", "2026-12-15"]);
-        assert_eq!(streaks(&DAILY, d("2026-12-10"), &days, d("2026-12-15")), (2, 3));
-        assert_eq!(streaks(&DAILY, d("2026-12-10"), &days, d("2026-12-17")), (0, 3));
+        assert_eq!(streaks(&DAILY, d("2026-12-10"), &days, &NONE, d("2026-12-15")), (2, 3));
+        assert_eq!(streaks(&DAILY, d("2026-12-10"), &days, &NONE, d("2026-12-17")), (0, 3));
     }
 
     #[test]
@@ -155,10 +212,10 @@ mod tests {
         // Montag, Mittwoch, Freitag
         let s = Schedule { freq: Freq::Weekdays, per_week: 1, weekdays: 0b0010101 };
         let days = set(&["2026-12-14", "2026-12-16", "2026-12-18"]);
-        assert_eq!(streaks(&s, d("2026-12-14"), &days, d("2026-12-19")), (3, 3));
+        assert_eq!(streaks(&s, d("2026-12-14"), &days, &NONE, d("2026-12-19")), (3, 3));
         // Mittwoch verpasst
         let days = set(&["2026-12-14", "2026-12-18"]);
-        assert_eq!(streaks(&s, d("2026-12-14"), &days, d("2026-12-19")), (1, 1));
+        assert_eq!(streaks(&s, d("2026-12-14"), &days, &NONE, d("2026-12-19")), (1, 1));
     }
 
     #[test]
@@ -166,10 +223,10 @@ mod tests {
         let s = Schedule { freq: Freq::Weekly, per_week: 2, weekdays: 127 };
         // Wochen ab 2026-11-30 und 2026-12-07 erreicht, aktuelle Woche (ab 12-14) offen mit 1
         let days = set(&["2026-11-30", "2026-12-02", "2026-12-08", "2026-12-11", "2026-12-14"]);
-        assert_eq!(streaks(&s, d("2026-11-30"), &days, d("2026-12-16")), (2, 2));
+        assert_eq!(streaks(&s, d("2026-11-30"), &days, &NONE, d("2026-12-16")), (2, 2));
         let days = set(&["2026-11-30", "2026-12-02", "2026-12-14", "2026-12-15"]);
         // Woche 12-07 verpasst, aktuelle Woche erreicht
-        assert_eq!(streaks(&s, d("2026-11-30"), &days, d("2026-12-16")), (1, 1));
+        assert_eq!(streaks(&s, d("2026-11-30"), &days, &NONE, d("2026-12-16")), (1, 1));
     }
 
     #[test]
@@ -187,5 +244,32 @@ mod tests {
         assert_eq!(s.expected(d("2026-12-14"), d("2026-12-20")), 2.0);
         let w = Schedule { freq: Freq::Weekly, per_week: 2, weekdays: 127 };
         assert_eq!(w.expected(d("2026-12-14"), d("2026-12-20")), 2.0);
+    }
+
+    #[test]
+    fn skipped_days_do_not_break_streak() {
+        let days = set(&["2026-12-14", "2026-12-16", "2026-12-17"]);
+        let skips = set(&["2026-12-15"]);
+        assert_eq!(streaks(&DAILY, d("2026-12-14"), &days, &skips, d("2026-12-17")), (3, 3));
+        assert_eq!(streaks(&DAILY, d("2026-12-14"), &days, &NONE, d("2026-12-17")), (2, 2));
+    }
+
+    #[test]
+    fn strength_rises_and_falls() {
+        let all: Vec<String> = (1..=30).map(|i| format!("2026-11-{i:02}")).collect();
+        let days = set(&all.iter().map(String::as_str).collect::<Vec<_>>());
+        let high = strength(&DAILY, d("2026-11-01"), &days, &NONE, d("2026-11-30"));
+        assert!(high > 0.75 && high <= 1.0);
+        let after_gap = strength(&DAILY, d("2026-11-01"), &days, &NONE, d("2026-12-10"));
+        assert!(after_gap < high && after_gap > 0.3);
+        assert_eq!(strength(&DAILY, d("2026-12-20"), &NONE, &NONE, d("2026-12-18")), 0.0);
+    }
+
+    #[test]
+    fn overdue_uses_interval() {
+        let s = Schedule { freq: Freq::Weekly, per_week: 1, weekdays: 127 };
+        let days = set(&["2026-12-01"]);
+        assert!((overdue_ratio(&s, d("2026-11-01"), &days, d("2026-12-10")) - 9.0 / 7.0).abs() < 1e-9);
+        assert_eq!(overdue_ratio(&DAILY, d("2026-12-18"), &NONE, d("2026-12-18")), 0.0);
     }
 }

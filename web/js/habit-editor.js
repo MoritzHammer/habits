@@ -40,7 +40,7 @@ export async function openEditor(habit, { onSaved } = {}) {
   const [cats, goals] = await Promise.all([api.get("/api/categories"), api.get("/api/goals")]);
   const f = habit
     ? { ...habit }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: null, reminder_days: 127, archived: false };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "" };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -56,6 +56,10 @@ export async function openEditor(habit, { onSaved } = {}) {
       detail.append(h("div", { class: "field" }, h("span", { class: "label" }, "An welchen Tagen?"), dayPicker(f.weekdays, (m) => { f.weekdays = m; })));
     }
   };
+
+  const targetIn = h("input", { class: "input", type: "number", step: "any", min: 0, value: f.target, "aria-label": "Tagesziel", oninput: () => { f.target = Number(String(targetIn.value).replace(",", ".")) || 0; } });
+  const unitIn = h("input", { class: "input", maxLength: 12, value: f.unit, placeholder: "Einheit, z. B. Seiten", "aria-label": "Einheit", oninput: () => { f.unit = unitIn.value; } });
+  const countBox = h("div", { class: "field", hidden: f.kind !== "count" }, h("span", { class: "label" }, "Tagesziel"), h("div", { class: "row" }, targetIn, unitIn));
 
   const select = (items, value, labelKey, newLabel) => {
     const sel = h("select", { class: "input" },
@@ -79,6 +83,8 @@ export async function openEditor(habit, { onSaved } = {}) {
     h("div", { class: "field" }, h("label", { for: "f-title" }, "Name"), title),
     h("div", { class: "field" }, h("span", { class: "label" }, "Farbe"), colorPicker(f.color, (c) => { f.color = c; })),
     h("div", { class: "field" }, h("label", { for: "f-icon" }, "Symbol"), icon),
+    h("div", { class: "field" }, h("span", { class: "label" }, "Art"),
+      seg([["check", "Ja / Nein"], ["count", "Zahl"]], f.kind, (v) => { f.kind = v; countBox.hidden = v !== "count"; if (v === "count" && !(f.target > 0)) { f.target = 1; targetIn.value = 1; } }), countBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Rhythmus"),
       seg([["daily", "Täglich"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => { f.freq = v; paintDetail(); }), detail),
     h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),

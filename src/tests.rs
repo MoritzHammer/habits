@@ -113,3 +113,42 @@ async fn health_and_shell_are_served() {
     assert_eq!(res.status(), StatusCode::OK);
     assert!(res.headers().get("content-security-policy").is_some());
 }
+
+#[tokio::test]
+async fn counting_skip_and_notes() {
+    let app = app().await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Wasser", "kind": "count", "target": 2.0, "unit": "l"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let id = h["id"].as_i64().unwrap();
+    let put = format!("/api/habits/{id}/check");
+
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"value": 0.5}))).await;
+    assert_eq!(t["items"][0]["done"], false);
+    assert_eq!(t["items"][0]["value"], 0.5);
+    assert_eq!(t["items"][0]["open"], true);
+
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"value": 2.0, "note": "Nach dem Sport"}))).await;
+    assert_eq!(t["items"][0]["done"], true);
+    assert_eq!(t["items"][0]["note"], "Nach dem Sport");
+
+    // Notiz bleibt beim Zurücksetzen erhalten
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"done": false}))).await;
+    assert_eq!(t["items"][0]["done"], false);
+    assert_eq!(t["items"][0]["note"], "Nach dem Sport");
+
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"skip": true}))).await;
+    assert_eq!(t["items"][0]["skipped"], true);
+    assert_eq!(t["items"][0]["open"], false);
+    assert_eq!(t["summary"]["complete"], 1);
+
+    let (st, _) = call(&app, Method::PUT, &put, Some(json!({"value": -1.0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "kind": "count", "target": 0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Ja/Nein-Habit: erledigt ohne Wert
+    let (_, h2) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{}/check", h2["id"]), Some(json!({"done": true}))).await;
+    assert_eq!(t["items"][1]["done"], true);
+    assert!(t["items"][1]["strength"].as_f64().unwrap() > 0.0);
+}
