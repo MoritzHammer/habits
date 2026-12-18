@@ -2,7 +2,7 @@
 //! A token can only list habit names and write entries, nothing else. Only its SHA-256 hash is stored.
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     Extension, Json,
 };
@@ -79,16 +79,56 @@ async fn user_for_token(s: &AppState, headers: &HeaderMap) -> AppResult<i64> {
     Ok(user_id)
 }
 
-/// Habit names and ids, so that a shortcut can offer a choice.
-pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {
+#[derive(Deserialize)]
+pub struct ListQuery {
+    /// Nur offene Habits (heute noch zu erledigen).
+    open: Option<bool>,
+    date: Option<String>,
+}
+
+/// Habits des Tages für Kurzbefehle: Id, Titel, Zustand und ein fertiges `label` für "Aus Liste wählen".
+/// Mit `?open=true` nur die offenen. Die Reihenfolge ist die der App.
+pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<ListQuery>) -> AppResult<Json<Value>> {
     let user_id = user_for_token(&s, &headers).await?;
-    let list = habits::list_habits(&s.db, user_id, false).await?;
-    Ok(Json(json!({ "habits": list.iter().map(|h| json!({ "id": h.id, "title": h.title, "kind": h.kind })).collect::<Vec<_>>() })))
+    let date = habits::checked_day(q.date.as_deref())?;
+    let view = habits::today_view(&s.db, user_id, date).await?;
+    let only_open = q.open.unwrap_or(false);
+    let list: Vec<Value> = view
+        .items
+        .iter()
+        .filter(|it| !only_open || it.open)
+        .map(|it| {
+            let h = &it.habit;
+            let state = if it.done { "erledigt" } else if it.skipped || it.paused { "pausiert" } else { "offen" };
+            json!({
+                "id": h.id, "title": h.title, "icon": h.icon, "kind": h.kind, "target": h.target, "unit": h.unit,
+                "done": it.done, "open": it.open, "value": it.value, "streak": it.streak,
+                "label": format!("{}{} ({state})", if h.icon.is_empty() { String::new() } else { format!("{} ", h.icon) }, h.title),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "date": habits::fmt(date), "day_type": view.day_type, "open": view.summary.open, "total": view.summary.total, "habits": list,
+    })))
+}
+
+/// Alles erledigt: hakt alle heute offenen Habits ohne Zahl ab (Siri: "Alles erledigt").
+pub async fn hook_all(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {
+    let user_id = user_for_token(&s, &headers).await?;
+    let date = habits::checked_day(None)?;
+    let view = habits::today_view(&s.db, user_id, date).await?;
+    let mut n = 0;
+    for it in view.items.iter().filter(|it| it.open && it.habit.kind != "count") {
+        habits::apply_check(&s.db, &it.habit, date, CheckChange { done: true, skip: false, value: None, note: None, minimal: false }).await?;
+        n += 1;
+    }
+    let after = habits::today_view(&s.db, user_id, date).await?;
+    Ok(Json(json!({ "ok": true, "checked": n, "open_today": after.summary.open })))
 }
 
 #[derive(Deserialize)]
 pub struct HookInput {
-    /// Id or exact title (case insensitive).
+    /// Id or title (case insensitive, a unique partial match also works).
     habit: Value,
     date: Option<String>,
     /// Default is true. false clears the entry.
@@ -96,6 +136,8 @@ pub struct HookInput {
     skip: Option<bool>,
     value: Option<f64>,
     note: Option<String>,
+    /// Nur die Minimalversion geschafft.
+    minimal: Option<bool>,
 }
 
 async fn find(s: &AppState, user_id: i64, key: &Value) -> AppResult<Habit> {
@@ -104,7 +146,12 @@ async fn find(s: &AppState, user_id: i64, key: &Value) -> AppResult<Habit> {
         Value::Number(n) => n.as_i64().and_then(|id| list.iter().find(|h| h.id == id)),
         Value::String(t) => {
             let t = t.trim().to_lowercase();
-            list.iter().find(|h| h.title.to_lowercase() == t).or_else(|| t.parse::<i64>().ok().and_then(|id| list.iter().find(|h| h.id == id)))
+            // Genauer Titel, sonst Id, sonst ein eindeutiger Treffer, der den Text enthält oder darin vorkommt (Siri hört selten genau).
+            let fuzzy = || {
+                let hits: Vec<&Habit> = list.iter().filter(|h| { let n = h.title.to_lowercase(); !t.is_empty() && (n.contains(&t) || t.contains(&n)) }).collect();
+                (hits.len() == 1).then(|| hits[0])
+            };
+            list.iter().find(|h| h.title.to_lowercase() == t).or_else(|| t.parse::<i64>().ok().and_then(|id| list.iter().find(|h| h.id == id))).or_else(fuzzy)
         }
         _ => None,
     };
@@ -118,7 +165,7 @@ pub async fn hook_check(State(s): State<AppState>, headers: HeaderMap, Json(i): 
     let date = habits::checked_day(i.date.as_deref())?;
     let skip = i.skip.unwrap_or(false);
     let done = !skip && i.done.unwrap_or(i.value.is_none());
-    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value: i.value, note: i.note }).await?;
+    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value: i.value, note: i.note, minimal: i.minimal.unwrap_or(false) }).await?;
     let view = habits::today_view(&s.db, user_id, date).await?;
     let item = view.items.iter().find(|it| it.habit.id == habit.id);
     Ok(Json(json!({

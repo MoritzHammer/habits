@@ -4,6 +4,7 @@ import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
 import { performLogout } from "./session.js";
+import { backgroundPanel, sidebarSide, setSidebarSide } from "./background.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
 function seg(options, value, onChange) {
@@ -202,12 +203,18 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const paintRoutine = async () => {
     const r = await api.get("/api/routine").catch(() => null);
     if (!r) { routineBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
-    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes })); };
+    const save = async () => { await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, jokers: r.jokers || 0 })); };
     const days = h("div", { class: "chips chips--wrap", role: "group", "aria-label": "Arbeitstage" }, DAY_LABELS.map((d, i) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!((r.workdays >> i) & 1)), onclick: (e) => {
       r.workdays ^= 1 << i;
       e.currentTarget.setAttribute("aria-pressed", String(!!((r.workdays >> i) & 1)));
       save();
     } }, d)));
+    const jokers = h("select", { class: "input", id: "jokers", "aria-label": "Joker-Tage pro Habit und Monat", onchange: async () => {
+      const res = await guard(() => api.put("/api/routine", { workdays: r.workdays, nudge_minutes: r.nudge_minutes, jokers: Number(jokers.value) }));
+      if (res) { r.jokers = res.jokers; toast(res.jokers ? `${res.jokers} Joker pro Habit und Monat.` : "Joker-Tage aus.", { kind: "ok" }); } else jokers.value = String(r.jokers || 0);
+    } },
+      ...[[0, "Aus, Überspringen ist unbegrenzt"], [1, "1 pro Habit und Monat"], [2, "2 pro Habit und Monat"], [3, "3 pro Habit und Monat"], [4, "4 pro Habit und Monat"], [5, "5 pro Habit und Monat"]]
+        .map(([v, l]) => h("option", { value: String(v), selected: v === (r.jokers || 0) }, l)));
     const nudge = h("select", { class: "input", "aria-label": "Nachfragen nach", onchange: () => { r.nudge_minutes = Number(nudge.value); save(); } },
       ...[[0, "Nie nachfragen"], [30, "Nach 30 Minuten"], [60, "Nach 1 Stunde"], [90, "Nach 90 Minuten"], [120, "Nach 2 Stunden"]]
         .map(([v, l]) => h("option", { value: String(v), selected: v === r.nudge_minutes }, l)));
@@ -215,7 +222,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("p", { class: "hint" }, "Jedes Habit kann ein Zeitfenster für Arbeitstage und eines für freie Tage haben. Frei sind die nicht markierten Wochentage und Zeiten mit einer Pause für alle Habits (Urlaub)."),
       h("div", { class: "field" }, h("span", { class: "label" }, "Arbeitstage"), days),
       h("div", { class: "field" }, h("span", { class: "label" }, "Nachfragen, wenn offen"), nudge),
-      h("p", { class: "hint" }, "Die Nachfrage kommt als Benachrichtigung, wenn ein Habit so lange nach Beginn seines Zeitfensters noch offen ist."));
+      h("p", { class: "hint" }, "Die Nachfrage kommt als Benachrichtigung, wenn ein Habit so lange nach Beginn seines Zeitfensters noch offen ist."),
+      h("div", { class: "field" }, h("label", { for: "jokers" }, "Joker-Tage (optional)"), jokers,
+        h("p", { class: "hint" }, "Mit Jokern begrenzt du das Überspringen: Jeder übersprungene Tag kostet einen Joker, danach bricht die Serie wieder. Aus heißt unbegrenzt überspringen.")));
   };
   paintRoutine();
 
@@ -231,8 +240,14 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       toggle("Öffentliches Profil", "Standardmäßig aus", ps.enabled, (v) => save({ enabled: v })));
     if (ps.enabled) {
       pubBox.append(bio,
-        toggle("Abzeichen zeigen", null, ps.badges, (v) => save({ badges: v })),
-        h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Freigeben pro Habit im Editor.`),
+        h("span", { class: "label" }, "Was auf der Seite steht"),
+        toggle("Echter Name", "Aus: nur der Benutzername", ps.show.name, (v) => save({ show: { name: v } })),
+        toggle("Kennzahlen", "Erledigt gesamt und beste Serie", ps.show.stats, (v) => save({ show: { stats: v } })),
+        toggle("Aktivitätsraster", "Alle freigegebenen Habits zusammen", ps.show.heatmap, (v) => save({ show: { heatmap: v } })),
+        toggle("Level", "Level und Erfahrungspunkte", ps.show.level, (v) => save({ show: { level: v } })),
+        toggle("Abzeichen", null, ps.badges, (v) => save({ badges: v })),
+        toggle("Übernehmen erlauben", "Aus: kein Habit lässt sich übernehmen", ps.show.adopt, (v) => save({ show: { adopt: v } })),
+        h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Welche Angaben pro Habit sichtbar sind, stellst du im Editor ein.`),
         h("div", { class: "token-box" }, url),
         h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
           h("a", { class: "btn", href: `/u/${ps.username}`, target: "_blank", rel: "noopener" }, "Ansehen"),
@@ -240,6 +255,51 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     }
   };
   paintPub();
+
+  // Kalender-Abos: nur auswerten, nicht anzeigen
+  const subBox = h("div", { class: "stack-sm" });
+  const paintSubs = async (data) => {
+    const d = data || await api.get("/api/calendar-subs").catch(() => null);
+    if (!d) { subBox.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
+    const add = async (urlValue, label) => {
+      const r = await guard(() => api.post("/api/calendar-subs", { url: urlValue, label }));
+      if (r) { haptics.success(); const s = r.subs[r.subs.length - 1]; toast(s?.error ? `Abo angelegt, aber: ${s.error}.` : "Kalender abonniert.", { kind: s?.error ? "error" : "ok" }); paintSubs(r); }
+    };
+    const manual = h("input", { class: "input", id: "sub-url", type: "url", placeholder: "https://… .ics oder Radicale-Kalender", autocomplete: "off", "aria-label": "Adresse des Kalenders" });
+    const found = h("div", { class: "stack-sm" });
+    const hw = h("input", { class: "input", id: "sub-hw", value: d.holiday_words, placeholder: d.default_holiday_words, "aria-label": "Suchwörter für Feiertage" });
+    const vw = h("input", { class: "input", id: "sub-vw", value: d.vacation_words, placeholder: d.default_vacation_words, "aria-label": "Suchwörter für Urlaub" });
+    subBox.replaceChildren(
+      h("p", { class: "hint" }, "Abonnierte Kalender werden nur gelesen und nicht angezeigt. Aus den Terminen erkennt die App Feiertage und Urlaubstage am Titel. Urlaub pausiert alle Habits, ein Feiertag zählt als freier Tag im Tagesplan."),
+      d.subs.length ? h("div", {}, d.subs.map((sub) => h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, sub.label || sub.url.replace(/^https?:\/\//, "")),
+        h("button", { type: "button", class: "btn btn--sm", title: "Abo entfernen", onclick: async () => {
+          if (!(await guard(async () => { await api.del(`/api/calendar-subs/${sub.id}`); return true; }))) return;
+          paintSubs();
+          toast("Abo entfernt.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/calendar-subs", { url: sub.url, label: sub.label })); paintSubs(); } });
+        } }, "Entfernen"),
+        h("span", { class: "meta-label" }, sub.error ? `Fehler: ${sub.error}` : sub.synced_at ? `${sub.holidays} ${sub.holidays === 1 ? "Feiertag" : "Feiertage"}, ${sub.vacation} ${sub.vacation === 1 ? "Urlaubstag" : "Urlaubstage"} erkannt` : "Wird abgeglichen"))))
+        : h("p", { class: "hint" }, "Noch kein Kalender abonniert."),
+      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+        h("button", { type: "button", class: "btn", onclick: async () => {
+          const list = await guard(() => api.get("/api/calendar-subs/discover"));
+          if (!list) return;
+          const fresh = list.filter((c) => !d.subs.some((x) => x.url === c.url));
+          found.replaceChildren(fresh.length ? fresh.map((c) => h("div", { class: "row row--between" }, h("span", { class: "panel-title" }, c.name),
+            h("button", { type: "button", class: "btn btn--sm", title: `${c.name} abonnieren`, onclick: () => add(c.url, c.name) }, "Abonnieren")))
+            : h("p", { class: "hint" }, "Keine weiteren Kalender auf dem Radicale-Konto gefunden."));
+        } }, "Aus Radicale wählen"),
+        d.subs.length ? h("button", { type: "button", class: "btn", onclick: async () => { const r = await guard(() => api.post("/api/calendar-subs/sync")); if (r) { toast("Kalender abgeglichen.", { kind: "ok" }); paintSubs(r); } } }, "Jetzt abgleichen") : null),
+      found,
+      h("div", { class: "field" }, h("label", { for: "sub-url" }, "Oder Adresse eintragen"), manual),
+      h("button", { type: "button", class: "btn btn--primary", onclick: () => { if (manual.value.trim()) add(manual.value.trim(), ""); else toast("Bitte eine Adresse eintragen."); } }, "Abonnieren"),
+      h("details", { class: "stack-sm" }, h("summary", { class: "panel-title" }, "Suchwörter anpassen"),
+        h("p", { class: "hint" }, "Kommagetrennt, Groß und Klein egal. Leer heißt Standardliste. Urlaub zählt nur bei Terminen über ganze Tage."),
+        h("div", { class: "field" }, h("label", { for: "sub-hw" }, "Feiertag"), hw),
+        h("div", { class: "field" }, h("label", { for: "sub-vw" }, "Urlaub"), vw),
+        h("button", { type: "button", class: "btn", onclick: async () => { const r = await guard(() => api.put("/api/calendar-subs/words", { holiday_words: hw.value, vacation_words: vw.value })); if (r) { toast("Gespeichert.", { kind: "ok" }); paintSubs(r); } } }, "Suchwörter speichern")));
+  };
+  paintSubs();
 
   const keyBox = h("div", { class: "stack-sm" });
   const paintKey = (key) => {
@@ -265,9 +325,16 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       h("p", { class: "meta-label" }, "Breite am Desktop"),
-      seg([["960", "960"], ["1360", "1360"], ["1600", "1600"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
+      seg([["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
+      h("p", { class: "hint" }, "Leerraum links und rechts neben dem Inhalt. Gilt sofort."),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Menüleiste"),
+      h("p", { class: "hint" }, "Die Seitenleiste mit Aktionen, Ansicht und Konto gibt es am Desktop. Die Auswahl gilt sofort."),
+      toggle("Seitenleiste anzeigen", null, prefs.sidebar, (v) => { prefs.sidebar = v; }),
+      h("p", { class: "meta-label" }, "Seite"),
+      seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => { setSidebarSide(v); })),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Hintergrund"), backgroundPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
@@ -276,6 +343,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender-Abos"), subBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
@@ -325,12 +393,13 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const THEME = { auto: "System", day: "Tag", night: "Nacht" };
   const PAGES = [
     ["konto", "Konto", me.display_name || me.username, ["Konto"]],
-    ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung"]],
+    ["darstellung", "Darstellung", THEME[prefs.theme] || "", ["Darstellung", "Menüleiste", "Hintergrund"]],
     ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagesroutine", "Pause und Urlaub"]],
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
-    ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender (Radicale)"]],
+    ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
     ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
   ];
+  const ps0 = await api.get("/api/public-settings").catch(() => null);
   const wanted = params.get("s");
   const current = PAGES.find((x) => x[0] === wanted);
   const desktopPage = current || PAGES[0];
@@ -338,7 +407,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     h("a", { class: "settings-row", href: `#/mehr?s=${id}`, title, "aria-current": current && current[0] === id ? "true" : null },
       h("span", { class: "panel-title" }, title),
       h("span", { class: "meta-label" }, value),
-      h("span", { class: "chev", "aria-hidden": "true" }))));
+      h("span", { class: "chev", "aria-hidden": "true" }))),
+    ps0?.enabled ? h("a", { class: "settings-row", href: `/u/${encodeURIComponent(ps0.username)}`, target: "_blank", rel: "noopener", title: "Meine öffentliche Seite ansehen" },
+      h("span", { class: "panel-title" }, "Mein Profil"), h("span", { class: "meta-label" }, "Öffentliche Seite"), h("span", { class: "chev", "aria-hidden": "true" })) : null);
   const pageEl = h("div", { class: "settings-page stack" },
     h("a", { class: "back-link", href: "#/mehr", title: "Zurück zu Mehr" }, h("span", { "aria-hidden": "true" }, "←"), " Mehr"),
     bySec(desktopPage[3]));

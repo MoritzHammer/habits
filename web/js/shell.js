@@ -1,9 +1,10 @@
 // Seitenleiste und Kopfzeile am Desktop (ab 961 px), Aufbau wie in der Bibliothek.
 import { h, clear } from "./util.js";
+import { api } from "./api.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { performLogout } from "./session.js";
 
-const WIDTHS = [["960", "960"], ["1360", "1360"], ["1600", "1600"], ["full", "Voll"]];
+const WIDTHS = [["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]];
 const THEMES = [["auto", "Auto"], ["day", "Tag"], ["night", "Nacht"]];
 
 function modeSwitch(label, options, current, onPick) {
@@ -30,7 +31,8 @@ export function mountSidebar(me) {
     h("div", { class: "sidebar-block" }, h("span", { class: "meta-label" }, "Aktionen"),
       h("a", { class: "side-link", href: "#/habits?neu=1", title: "Neues Habit anlegen" }, "Neues Habit"),
       h("a", { class: "side-link", href: "#/groups?neu=1", title: "Gruppe starten" }, "Gruppe starten"),
-      h("a", { class: "side-link", href: "#/groups?beitreten=1", title: "Mit Einladungscode beitreten" }, "Mit Code beitreten")),
+      h("a", { class: "side-link", href: "#/groups?beitreten=1", title: "Mit Einladungscode beitreten" }, "Mit Code beitreten"),
+      profileLink()),
     h("div", { class: "sidebar-block" }, h("span", { class: "meta-label" }, "Darstellung"),
       modeSwitch("Modus", THEMES, prefs.theme, (v) => { prefs.theme = v; applyTheme(); }),
       h("span", { class: "meta-label" }, "Breite"),
@@ -40,4 +42,18 @@ export function mountSidebar(me) {
         h("span", { class: "user-initial", "aria-hidden": "true" }, (name.trim()[0] || "?").toUpperCase()),
         h("span", { class: "user-name" }, name)) : null,
       h("button", { type: "button", class: "side-link", title: "Abmelden", onclick: () => performLogout(me) }, "Abmelden")));
+}
+
+/** Link zur eigenen öffentlichen Seite. Ist sie aus, führt er zur Einrichtung. */
+export function profileLink() {
+  const a = h("a", { class: "side-link", href: "#/mehr?s=privat", title: "Öffentliches Profil einrichten" }, "Öffentliches Profil einrichten");
+  api.get("/api/public-settings").then((ps) => {
+    if (!ps?.enabled) return;
+    a.href = `/u/${encodeURIComponent(ps.username)}`;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.title = "Meine öffentliche Seite ansehen";
+    a.textContent = "Mein Profil";
+  }).catch(() => {});
+  return a;
 }
