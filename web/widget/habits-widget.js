@@ -1,6 +1,7 @@
 // Habits: iPhone-Widget für die App Scriptable (https://scriptable.app, kostenlos).
 // Zeigt Habits auf dem Home- oder Sperrbildschirm. Ein Tipp erhöht das Habit (Zahl +1, Ja/Nein erledigt).
-// Widget-Parameter (Widget bearbeiten): Name des Habits, z. B. "Wasser". Leer: Liste der Habits des Tages.
+// Widget-Parameter (Widget bearbeiten): Name des Habits, z. B. "Wasser"; "auswahl" für ein Widget, das beim Tippen alle Habits zur Auswahl zeigt.
+// Leer: Liste der Habits des Tages (Tipp auf eine Zeile erhöht sie, Tipp auf die Kopfzeile oder den Rand öffnet die Auswahl).
 // Beim ersten Start in der App fragt das Skript nach Adresse und Schlüssel (Einstellungen, Daten, Automationen).
 // Beides liegt nur im iOS-Schlüsselbund, nicht in diesem Skript.
 
@@ -72,7 +73,8 @@ function addRow(stack, h, size) {
   const row = stack.addStack();
   row.centerAlignContent();
   row.url = runUrl("inc=" + h.id);
-  const mark = row.addText(h.open ? "+" : "✓");
+  const more = h.open || h.kind === "count";
+  const mark = row.addText(more ? "+" : "✓");
   mark.font = Font.boldSystemFont(size + 2);
   mark.textColor = h.open ? RED : DONE;
   row.addSpacer(6);
@@ -101,6 +103,20 @@ async function buildWidget(param) {
     m.font = Font.systemFont(11);
     return w;
   }
+  if ((param || "").trim().toLowerCase() === "auswahl") {
+    w.url = runUrl("pick=1");
+    const t = w.addText("Habit erhöhen");
+    t.font = Font.boldSystemFont(15);
+    t.textColor = INK;
+    w.addSpacer();
+    const v = w.addText("+");
+    v.font = Font.boldSystemFont(44);
+    v.textColor = RED;
+    const sub = w.addText(data.open + " offen, Tipp zum Wählen");
+    sub.font = Font.systemFont(11);
+    sub.textColor = Color.gray();
+    return w;
+  }
   const one = find(data.habits, param);
   if (one) {
     w.url = runUrl("inc=" + one.id);
@@ -119,6 +135,7 @@ async function buildWidget(param) {
   }
   const size = config.widgetFamily || "medium";
   const max = size === "small" ? 3 : size === "large" ? 9 : 4;
+  w.url = runUrl("pick=1");
   const head = w.addText(data.open + " von " + data.total + " offen");
   head.font = Font.boldSystemFont(12);
   head.textColor = INK;
@@ -133,7 +150,8 @@ async function buildWidget(param) {
 
 async function pick() {
   const data = await list();
-  const open = data.habits.filter((h) => h.open);
+  // Alle Habits zur Auswahl: offene zuerst, Zahl-Habits auch wenn schon eingetragen (man kann weiter erhöhen).
+  const open = data.habits.filter((h) => h.open || h.kind === "count").sort((a, b) => Number(b.open) - Number(a.open));
   if (!open.length) {
     const a = new Alert();
     a.title = "Alles erledigt";
@@ -143,7 +161,7 @@ async function pick() {
   }
   const a = new Alert();
   a.title = "Welches Habit erhöhen?";
-  open.forEach((h) => a.addAction(h.label.replace(/ \(offen\)$/, "")));
+  open.forEach((h) => a.addAction(h.label));
   a.addCancelAction("Abbrechen");
   const i = await a.presentSheet();
   if (i >= 0) await done(open[i]);
@@ -166,6 +184,8 @@ if (!ok) {
   }
 } else if (config.runsInWidget) {
   Script.setWidget(await buildWidget(args.widgetParameter));
+} else if (args.queryParameters && args.queryParameters.pick) {
+  await pick();
 } else if (args.queryParameters && args.queryParameters.inc) {
   const data = await list();
   const h = data.habits.find((x) => String(x.id) === args.queryParameters.inc);
