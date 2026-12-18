@@ -273,3 +273,28 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 /* App-Sperre */
 .lock { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 1.5rem; background: var(--paper); }
 .lock-box { width: min(100%, 22rem); text-align: left; }
+
+/* Wochenstreifen und Kategorie-Chips (Aufteilung nach Habo, Gestaltung bleibt Bauhaus) */
+.chips { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; min-height: 2.5rem; padding: 0 .875rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; font-size: .875rem; font-weight: 600; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.week-head, .week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.week-head { margin-bottom: -.5rem; }
+.wh { display: grid; justify-items: center; font-size: .6875rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: .25rem 0; border-bottom: 2px solid transparent; }
+.wh b { font: 800 .9375rem/1.2 var(--font-display); color: var(--ink); }
+.wh.is-sel { border-bottom-color: var(--ink); }
+.wh.is-today b { color: var(--red); }
+.week-strip { padding: 0 0 .75rem; }
+.wc { min-height: 2.75rem; padding: 0; border: 1.5px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; font: 800 1.125rem/1 var(--font-display); color: var(--ink); touch-action: manipulation; }
+.wc--done { background: var(--hc); border-color: var(--hc); color: var(--on-accent); }
+.wc--part { background: linear-gradient(to top, var(--hc) 50%, transparent 50%); border-color: var(--hc); }
+.wc--skip { background: var(--yellow); border-color: var(--yellow); color: var(--on-yellow); }
+.wc--miss { border-color: var(--red); color: var(--red); }
+.wc--open { border-width: 2.5px; border-color: var(--ink); }
+.wc--none { border-style: dashed; }
+.wc--future, .wc--off { border-color: var(--line); opacity: .5; }
+.wc.is-sel { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+.wc:disabled { cursor: default; }
+.wc:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.empty-li { padding: 1rem 0; list-style: none; }

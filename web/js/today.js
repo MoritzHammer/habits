@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, s, clear, flame, icon, colorVar, longDate, addDays, todayStr, plural, rhythmLabel } from "./util.js";
+import { h, s, clear, flame, icon, colorVar, longDate, addDays, todayStr, plural, rhythmLabel, parseYmd, DAY_LABELS } from "./util.js";
 import { haptics } from "./haptics.js";
 import { burst, confetti, pop } from "./fx.js";
 import { pressable } from "./longpress.js";
@@ -34,8 +34,9 @@ export async function renderToday(root, params) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get("d") || "") ? params.get("d") : todayStr();
   const isToday = date === todayStr();
   let view;
+  let cats = [];
   try {
-    view = await api.get(`/api/today?date=${date}`);
+    [view, cats] = await Promise.all([api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => [])]);
   } catch (e) {
     clear(root).append(h("p", { class: "hint" }, e.message));
     return;
@@ -43,6 +44,31 @@ export async function renderToday(root, params) {
   await flushQueue();
 
   const list = h("ul", { class: "habit-list", "aria-label": "Habits" });
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Kategorie filtern" });
+  const weekHead = h("div", { class: "week-head", "aria-hidden": "true" });
+  let catFilter = sessionStorage.getItem("habits.cat") || "";
+  const shown = () => view.items.filter((i) => !catFilter || String(i.habit.category_id) === catFilter);
+  function paintChips() {
+    clear(chips);
+    const used = cats.filter((c) => view.items.some((i) => i.habit.category_id === c.id));
+    if (used.length < 1) return;
+    if (catFilter && !used.some((c) => String(c.id) === catFilter)) catFilter = "";
+    for (const [v, label] of [["", "Alle"], ...used.map((c) => [String(c.id), c.name])]) {
+      chips.append(h("button", { type: "button", class: "chip", "aria-pressed": String(catFilter === v), onclick: () => {
+        catFilter = v;
+        sessionStorage.setItem("habits.cat", v);
+        paintChips();
+        paintList();
+      } }, label));
+    }
+  }
+  function paintHead() {
+    clear(weekHead);
+    const first = view.items[0]?.week;
+    if (!first) return;
+    first.forEach((c, i) => weekHead.append(h("span", { class: `wh${c.d === date ? " is-sel" : ""}${c.d === todayStr() ? " is-today" : ""}` },
+      DAY_LABELS[i], h("b", {}, String(parseYmd(c.d).getDate())))));
+  }
   const ringHost = h("div");
   const bar = h("div");
   const rows = new Map();
@@ -55,7 +81,7 @@ export async function renderToday(root, params) {
       h("button", { type: "button", class: "icon-btn", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
       !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute"),
     ));
-  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), bar, list));
+  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), bar, chips, weekHead, list));
 
   function go(d) {
     location.hash = d === todayStr() ? "#/" : `#/?d=${d}`;
@@ -102,9 +128,10 @@ export async function renderToday(root, params) {
       h("span", {}, h("span", { class: "habit-title" }, hb.title), h("br"), h("span", { class: "habit-meta" }, meta(item))),
       h("span", { class: "streak" }),
     );
-    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) } }, main);
+    const strip = h("div", { class: "week-strip", role: "group", "aria-label": `Woche: ${hb.title}` });
+    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) } }, main, strip);
     pressable(main, { onTap: () => toggle(item.habit.id), onLong: () => openMenu(item.habit.id) });
-    rows.set(hb.id, { li, main, item });
+    rows.set(hb.id, { li, main, item, strip });
     patchRow(item);
     return li;
   }
@@ -117,12 +144,39 @@ export async function renderToday(root, params) {
     r.li.classList.toggle("is-skipped", !!item.skipped);
     r.main.setAttribute("aria-pressed", String(item.done));
     r.main.querySelector(".habit-meta").textContent = meta(item);
+    paintStrip(r, item);
     const st = r.main.querySelector(".streak");
     clear(st);
     if (item.streak >= 2) {
       st.classList.toggle("is-hot", item.streak >= 7);
       st.append(flame(), String(item.streak));
     }
+  }
+
+  const GLYPH = { done: "✓", part: "◐", skip: "»", miss: "×" };
+  const CELL_LABEL = { done: "erledigt", part: "teilweise", skip: "übersprungen", miss: "verpasst", open: "offen", none: "offen", future: "noch nicht", off: "nicht geplant" };
+
+  function paintStrip(r, item) {
+    clear(r.strip);
+    for (const c of item.week) {
+      const label = `${longDate(c.d)}: ${CELL_LABEL[c.s]}`;
+      r.strip.append(h("button", {
+        type: "button", class: `wc wc--${c.s}${c.d === date ? " is-sel" : ""}`, disabled: c.s === "future" || c.s === "off",
+        "aria-label": label, title: label, onclick: () => cycleDay(item.habit, c),
+      }, GLYPH[c.s] || ""));
+    }
+  }
+
+  /** Tippen auf einen Tag der Woche: offen, erledigt, übersprungen, wieder offen. */
+  async function cycleDay(hb, cell) {
+    if (cell.s === "future") return;
+    if (cell.d === date && cell.s !== "skip") return toggle(hb.id);
+    const body = cell.s === "done" || cell.s === "part" ? { skip: true } : cell.s === "skip" ? { done: false } : { done: true };
+    haptics.tap();
+    const res = await guard(() => api.put(`/api/habits/${hb.id}/check`, { date: cell.d, ...body }));
+    if (!res) return;
+    if (cell.d === date) absorb(res);
+    else absorb(await api.get(`/api/today?date=${date}`).catch(() => view));
   }
 
   function summarize() {
@@ -194,6 +248,14 @@ export async function renderToday(root, params) {
     paintSummary();
   }
 
+  function paintList() {
+    clear(list);
+    rows.clear();
+    const items = shown();
+    for (const it of items) list.append(rowEl(it));
+    if (!items.length && view.items.length) list.append(h("li", { class: "hint empty-li" }, "Keine Habits in dieser Kategorie."));
+  }
+
   function celebrate() {
     haptics.celebrate();
     confetti();
@@ -203,7 +265,7 @@ export async function renderToday(root, params) {
   }
 
   async function doAll() {
-    const open = view.items.filter((i) => i.open);
+    const open = shown().filter((i) => i.open);
     if (!open.length) return;
     const ids = open.map((i) => i.habit.id);
     open.forEach((item, i) => setTimeout(() => {
@@ -214,7 +276,14 @@ export async function renderToday(root, params) {
       burst(r.main.querySelector(".check"), item.habit.color);
       haptics.tap();
     }, i * 90));
-    const fresh = await guard(() => api.post("/api/check-all", { date }));
+    let fresh;
+    if (catFilter) {
+      // Mit Kategorie-Filter nur die sichtbaren Habits abhaken.
+      for (const id of ids) await guard(() => api.put(`/api/habits/${id}/check`, { date, done: true }));
+      fresh = await guard(() => api.get(`/api/today?date=${date}`));
+    } else {
+      fresh = await guard(() => api.post("/api/check-all", { date }));
+    }
     if (!fresh) return reload();
     setTimeout(() => {
       absorb(fresh);
@@ -319,7 +388,9 @@ export async function renderToday(root, params) {
       h("p", { class: "hint" }, "Noch keine Habits für diesen Tag."),
       h("a", { class: "btn btn--primary", href: "#/habits?neu=1" }, "Erstes Habit anlegen")));
   } else {
-    for (const it of view.items) list.append(rowEl(it));
+    paintChips();
+    paintHead();
+    paintList();
   }
   paintSummary();
 
