@@ -1,5 +1,14 @@
 import { toast } from "./ui.js";
 
+/** Leert den Daten-Cache des Service Workers (Tagesdaten, Einstellungen), z. B. beim Abmelden. */
+export async function clearDataCache() {
+  try {
+    if (!("caches" in window)) return;
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith("habits-data-")).map((k) => caches.delete(k)));
+  } catch { /* Cache nicht verfügbar */ }
+}
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -24,6 +33,8 @@ async function request(method, url, body) {
   }
   // Abgelaufene Authelia-Sitzung: Weiterleitung auf die Anmeldung erzwingen.
   if (res.type === "opaqueredirect" || res.status === 401) {
+    // Sitzung ist weg: zwischengespeicherte Daten nicht länger lesbar lassen.
+    await clearDataCache();
     if (!sessionStorage.getItem("habits.reauth")) {
       sessionStorage.setItem("habits.reauth", "1");
       location.reload();
