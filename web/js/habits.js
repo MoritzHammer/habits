@@ -108,11 +108,12 @@ export async function renderHabits(root, params) {
     const id = Number(params.get("bearbeiten"));
     history.replaceState(null, "", "#/habits");
     const habit = (await api.get("/api/habits").catch(() => [])).find((x) => x.id === id);
-    if (habit) openEditor(habit, { onSaved: load });
+    if (habit && !document.querySelector('[role="dialog"]')) openEditor(habit, { onSaved: load });
   }
   if (params.get("neu") === "1") {
     history.replaceState(null, "", "#/habits");
-    openEditor(null, { onSaved: load });
+    // Wird die Ansicht beim Start doppelt aufgebaut, soll trotzdem nur ein Editor aufgehen.
+    if (!document.querySelector('[role="dialog"]')) openEditor(null, { onSaved: load });
   }
 }
 

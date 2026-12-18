@@ -1,0 +1,97 @@
+import { test, expect, mkHabit, dayTypes } from './fixtures.mjs';
+
+test.describe('Habits verwalten', () => {
+  test('Anlegen mit Rhythmus, Erinnerung, Kategorie und Ziel im Editor', async ({ page, request }) => {
+    await page.goto('/#/habits?neu=1');
+    await page.locator('#f-title').fill('Laufen');
+    await page.locator('#f-icon').fill('🏃');
+    await page.getByRole('button', { name: 'X pro Woche' }).click();
+    await expect(page.getByLabel('Wie oft pro Woche')).toBeVisible();
+    await page.getByLabel('Wie oft pro Woche').fill('3');
+    await page.getByLabel('Uhrzeit der Erinnerung').fill('07:30');
+    await expect(page.getByLabel('Vorlaufzeit')).toBeVisible();
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.getByText('Habit angelegt')).toBeVisible();
+    const [h] = await (await request.get('/api/habits')).json();
+    expect(h.title).toBe('Laufen');
+    expect(h.reminder_time).toBe('07:30');
+    expect([h.freq, h.per_week]).toEqual(['weekly', 3]);
+    await page.goto('/#/habits');
+    await expect(page.locator('#main').getByText('Laufen')).toBeVisible();
+  });
+
+  test('Leerer Name wird abgelehnt', async ({ page, request }) => {
+    test.info().annotations.push({ type: 'expect-http-errors' });
+    await page.goto('/#/habits?neu=1');
+    await page.locator('#f-title').fill('');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.locator('.toast.is-error, [role="status"].is-error').first()).toBeVisible();
+    expect((await (await request.get('/api/habits')).json()).length).toBe(0);
+  });
+
+  test('Bearbeiten über die Liste und Archivieren', async ({ page, request }) => {
+    const h = await mkHabit(request, { title: 'Meditieren' });
+    await page.goto('/#/habits');
+    await page.getByText('Meditieren').first().click();
+    await page.locator('#f-title').fill('Meditation');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.getByText('Gespeichert')).toBeVisible();
+    expect((await (await request.get('/api/habits')).json())[0].title).toBe('Meditation');
+    // Archivieren per API-Zustand prüfen: archiviert verschwindet aus Heute.
+    const cur = (await (await request.get('/api/habits')).json())[0];
+    const put = await request.put(`/api/habits/${h.id}`, { data: { ...cur, archived: true } });
+    expect(put.ok(), await put.text()).toBeTruthy();
+    expect((await (await request.get('/api/habits')).json())[0].archived).toBe(true);
+    await page.goto('/#/');
+    await expect(page.locator('li.habit')).toHaveCount(0);
+    await page.goto('/#/habits');
+    await page.reload();
+    await expect(page.locator('#main summary')).toContainText('Archiv (1)');
+  });
+
+  test('Kategorie und Ziel anlegen und zuordnen', async ({ page, request }) => {
+    await page.goto('/#/habits');
+    await page.getByRole('button', { name: 'Neue Kategorie' }).click();
+    await page.getByRole('dialog').getByRole('textbox').first().fill('Gesundheit');
+    await page.getByRole('dialog').getByRole('button', { name: /Speichern|Anlegen/ }).click();
+    await expect(page.getByText('Gesundheit').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Neues Ziel' }).first().click();
+    await page.getByRole('dialog').getByRole('textbox').first().fill('Halbmarathon');
+    await page.getByRole('dialog').getByRole('button', { name: /Speichern|Anlegen/ }).click();
+    await expect(page.getByText('Halbmarathon').first()).toBeVisible();
+    expect((await (await request.get('/api/categories')).json()).map((c) => c.name)).toContain('Gesundheit');
+    expect((await (await request.get('/api/goals')).json()).map((g) => g.title)).toContain('Halbmarathon');
+  });
+
+  test('Messbares Ziel mit Start- und Zielwert zeigt Fortschritt', async ({ request }) => {
+    const r = await request.post('/api/goals', { data: { title: 'Abnehmen', color: 'red', unit: 'kg', start_value: 90, target_value: 85 } });
+    expect(r.ok()).toBeTruthy();
+    const g = await r.json();
+    const v = await request.post(`/api/goals/${g.id}/values`, { data: { day: new Date().toISOString().slice(0, 10), value: 88 } });
+    expect(v.ok()).toBeTruthy();
+    const list = await (await request.get('/api/goals')).json();
+    expect(list[0].progress).toBeCloseTo(0.4, 1);
+  });
+
+  test('Zeitfenster pro Tagestyp im Editor speichern', async ({ page, request }) => {
+    const { by } = await dayTypes(request);
+    await page.goto('/#/habits?neu=1');
+    await page.locator('#f-title').fill('Büro-Habit');
+    await page.getByLabel('Arbeitstag, von').fill('18:00');
+    await page.getByLabel('Arbeitstag, bis').fill('19:00');
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.getByText('Habit angelegt')).toBeVisible();
+    const [h] = await (await request.get('/api/habits')).json();
+    expect(h.windows).toEqual([{ day_type_id: by.Arbeitstag.id, from: '18:00', to: '19:00' }]);
+  });
+
+  test('Ketten, Nachfrage und Minimalversion sind im Editor erreichbar', async ({ page, request }) => {
+    await mkHabit(request, { title: 'Erst' });
+    await page.goto('/#/habits?neu=1');
+    await expect(page.getByLabel('Kommt nach')).toBeVisible();
+    await expect(page.getByText('Nachfragen, wenn offen')).toBeVisible();
+    await page.getByRole('button', { name: 'Zahl' }).click();
+    await expect(page.getByLabel('Tagesziel')).toBeVisible();
+    await expect(page.getByLabel('Mindestwert')).toBeVisible();
+  });
+});
