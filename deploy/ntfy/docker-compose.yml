@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # nötig, damit ntfy ohne Root-Rechte auf Port 80 lauschen darf
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=16m
@@ -42,7 +43,8 @@ services:
 
 networks:
   proxy:
-    # Gemeinsames Netz mit dem habits-Container (Name anpassen oder entfernen).
+    # Gemeinsames Netz mit dem habits-Container. MUSS bereits existieren (Portainer: Networks), sonst scheitert das Deploy.
+    # Name über HABITS_NETWORK setzen oder den ganzen Block networks/proxy entfernen.
     external: true
     name: ${HABITS_NETWORK:-proxy}
 
