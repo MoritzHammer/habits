@@ -391,6 +391,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
     ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
   ];
+  const ps0 = await api.get("/api/public-settings").catch(() => null);
   const wanted = params.get("s");
   const current = PAGES.find((x) => x[0] === wanted);
   const desktopPage = current || PAGES[0];
@@ -398,7 +399,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     h("a", { class: "settings-row", href: `#/mehr?s=${id}`, title, "aria-current": current && current[0] === id ? "true" : null },
       h("span", { class: "panel-title" }, title),
       h("span", { class: "meta-label" }, value),
-      h("span", { class: "chev", "aria-hidden": "true" }))));
+      h("span", { class: "chev", "aria-hidden": "true" }))),
+    ps0?.enabled ? h("a", { class: "settings-row", href: `/u/${encodeURIComponent(ps0.username)}`, target: "_blank", rel: "noopener", title: "Meine öffentliche Seite ansehen" },
+      h("span", { class: "panel-title" }, "Mein Profil"), h("span", { class: "meta-label" }, "Öffentliche Seite"), h("span", { class: "chev", "aria-hidden": "true" })) : null);
   const pageEl = h("div", { class: "settings-page stack" },
     h("a", { class: "back-link", href: "#/mehr", title: "Zurück zu Mehr" }, h("span", { "aria-hidden": "true" }, "←"), " Mehr"),
     bySec(desktopPage[3]));

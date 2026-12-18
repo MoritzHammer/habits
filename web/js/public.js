@@ -35,10 +35,13 @@ function render(p) {
   const from = mondayOnOrBefore(p.from);
   const weeks = Math.ceil(((parseYmd(p.today) - parseYmd(from)) / 86400000 + 1) / 7);
   main.replaceChildren(...[
-    h("section", { class: "stack-sm pub-head" },
-      h("h1", { class: "shelf-title" }, p.name),
-      p.bio ? h("p", {}, p.bio) : null,
-      h("p", { class: "hint" }, `@${p.username}`)),
+    h("section", { class: "pub-head" },
+      h("a", { class: "pub-logo", href: "/", title: "Zur Habit-App" },
+        h("img", { src: `/icons/icon-${document.documentElement.dataset.theme === "night" ? "dark" : "light"}.svg`, width: 112, height: 112, alt: "Habits" })),
+      h("div", { class: "stack-sm" },
+        h("h1", { class: "shelf-title" }, p.name),
+        p.bio ? h("p", {}, p.bio) : null,
+        h("p", { class: "hint" }, `@${p.username}`))),
     h("div", { class: "kpis" }, kpi(p.habits.length, "Habits"),
       p.total != null ? kpi(p.total, "Erledigt") : null, p.best_streak != null ? kpi(p.best_streak, "Beste Serie") : null,
       p.level ? kpi(`Level ${p.level.level}`, `${p.level.xp} XP`) : null,

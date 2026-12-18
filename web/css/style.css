@@ -376,6 +376,9 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 
 /* Öffentliche Ansicht */
 .pub { padding-block: 1.5rem 3rem; display: grid; gap: 1.5rem; }
+.pub-head { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+.pub-logo { display: block; line-height: 0; flex: none; }
+.pub-logo img { width: 7rem; height: 7rem; border-radius: 1.75rem; }
 .pub-head h1 { font-size: 2.25rem; }
 .pub-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
 .pub-habit { display: grid; gap: .5rem; padding: .875rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); align-content: start; }
