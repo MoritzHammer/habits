@@ -4,6 +4,8 @@ import { renderHabits } from "./habits.js";
 import { renderStats } from "./stats.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
+import { api } from "./api.js";
+import { mountUserPill, initSessionBanner, showAccessProblem } from "./session.js";
 
 const ROUTES = {
   "/": ["today", renderToday],
@@ -43,7 +45,22 @@ window.addEventListener("hashchange", route);
 window.addEventListener("online", flushQueue);
 applyTheme();
 initLock();
-route();
+initSessionBanner();
+
+/** Zuerst prüfen, wer angemeldet ist. Offline geht es mit dem Cache weiter, 401 und 403 bekommen eine eigene Seite. */
+async function boot() {
+  try {
+    mountUserPill(await api.get("/api/me"));
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) {
+      showAccessProblem(main, e);
+      return;
+    }
+    // Offline oder Serverfehler: App trotzdem öffnen, die Ansichten zeigen ihre Fehler selbst.
+  }
+  route();
+}
+boot();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -81,7 +81,7 @@ impl Config {
             header_email: header("AUTH_HEADER_EMAIL", "Remote-Email")?,
             default_user: var("DEFAULT_USER").unwrap_or_else(|| "local".into()),
             trusted_proxies: parse_trusted_proxies(var("TRUSTED_PROXIES").as_deref().or(Some("127.0.0.1/32")))?,
-            logout_url: var("LOGOUT_URL"),
+            logout_url: var("LOGOUT_URL").or_else(|| var("AUTHELIA_LOGOUT_URL")),
             caldav_url: var("CALDAV_URL"),
             caldav_user: var("CALDAV_USER"),
             caldav_password: var("CALDAV_PASSWORD"),

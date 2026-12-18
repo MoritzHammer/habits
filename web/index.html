@@ -33,6 +33,7 @@
           </svg>
           <span class="wordmark">Habits</span>
         </a>
+        <a class="user-pill" id="user-pill" href="#/mehr" hidden></a>
       </div>
       <nav class="nav" aria-label="Hauptnavigation">
         <a href="#/" data-tab="today">
@@ -46,6 +47,12 @@
       </nav>
     </div>
   </header>
+  <div class="session-banner" id="session-banner" role="alert" hidden>
+    <div class="wrap session-banner-inner">
+      <span>Sitzung abgelaufen. Bitte neu anmelden.</span>
+      <button type="button" class="btn btn--sm" id="session-relogin">Neu anmelden</button>
+    </div>
+  </div>
   <main class="wrap" id="main" tabindex="-1"><p class="hint">Lädt</p></main>
   <div class="toast-stack" id="toasts" aria-live="polite"></div>
   <noscript><p class="wrap">Diese App braucht JavaScript.</p></noscript>

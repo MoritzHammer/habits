@@ -1,6 +1,11 @@
 import { toast } from "./ui.js";
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function request(method, url, body) {
   let res;
@@ -22,13 +27,15 @@ async function request(method, url, body) {
     if (!sessionStorage.getItem("habits.reauth")) {
       sessionStorage.setItem("habits.reauth", "1");
       location.reload();
+    } else {
+      window.dispatchEvent(new Event("habits:unauthorized"));
     }
-    throw new ApiError("Bitte neu anmelden.");
+    throw new ApiError("Bitte neu anmelden.", 401);
   }
   sessionStorage.removeItem("habits.reauth");
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.error || `Fehler ${res.status}`);
+  if (!res.ok) throw new ApiError(data?.error || `Fehler ${res.status}`, res.status);
   return data;
 }
 

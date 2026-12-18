@@ -3,6 +3,7 @@ import { h, clear, todayStr, addDays, DAY_LABELS } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
+import { performLogout } from "./session.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
 function seg(options, value, onChange) {
@@ -306,8 +307,12 @@ export async function renderSettings(root) {
         if (st.widget_key) confirmSheet("Neuen Schlüssel erzeugen?", "Bisher eingebettete Widgets zeigen dann nichts mehr an.", "Neu erzeugen", make); else make();
       } }, st.widget_key ? "Schlüssel erneuern" : "Schlüssel erzeugen")),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Konto"),
-      h("p", {}, me.display_name),
-      me.logout_url ? h("a", { class: "btn", href: me.logout_url }, "Abmelden") : null,
+      h("div", { class: "account-row" },
+        h("span", { class: "user-initial", "aria-hidden": "true" }, (me.display_name || "?").trim()[0].toUpperCase()),
+        h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}`))),
+      me.auth_mode === "none"
+        ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
+        : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),
       h("p", { class: "hint" }, "Tipp: Im Browser „Zum Home-Bildschirm“ wählen. Ein langer Druck auf das App-Symbol bietet Schnellaktionen wie „Alle erledigt“.")),
   ));
 }

@@ -357,3 +357,17 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .week-head[hidden] { display: none; }
 .day-type { margin-top: .5rem; }
 .chips--wrap { flex-wrap: wrap; overflow: visible; }
+
+/* Anmeldung */
+.user-pill { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding-inline: .25rem; text-decoration: none; color: var(--ink); max-width: 11rem; }
+.user-pill[hidden] { display: none; }
+.user-initial { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; flex: none; background: var(--blue); color: #fff; font: 800 .875rem var(--font-display); }
+.user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 .875rem var(--font-sans); }
+.account-row { display: flex; align-items: center; gap: .75rem; }
+.account-row .user-initial { width: 2.5rem; height: 2.5rem; font-size: 1.25rem; }
+.session-banner { background: var(--ink); color: var(--paper); }
+.session-banner[hidden] { display: none; }
+.session-banner-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .5rem; }
+.session-banner .btn { background: var(--paper); color: var(--ink); }
+.access-card { display: grid; gap: .75rem; padding-block: 2rem; border-top: 6px solid var(--red); }
+.access-tips { padding-left: 1.25rem; display: grid; gap: .5rem; }

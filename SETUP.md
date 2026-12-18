@@ -17,6 +17,16 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 - Ohne Anmeldung erreichbar sind nur `/api/health`, `/api/widget`, `/api/hook`, `/widget/*`, `/u/<name>` (öffentliche Profile), `/api/ntfy/done/*` sowie `/css/` und `/fonts/`. `/api/hook` verlangt einen persönlichen Schlüssel.
 - Jeder Authelia-Benutzer bekommt automatisch eigene, getrennte Daten.
 
+### Anmeldung, Abmelden, Fehlerseiten
+
+Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**.
+
+- **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
+- **Sitzung abgelaufen** während der Nutzung: Die App lädt einmal neu (der Proxy leitet zur Anmeldung). Klappt das nicht, erscheint oben ein Banner "Neu anmelden".
+- **Beim Start** prüft die App zuerst, wer angemeldet ist. Bei 401 oder 403 zeigt sie eine eigene Seite statt leerer Ansichten. Offline öffnet sie weiter mit dem Cache.
+- **403 "Zugriff nur über den Reverse Proxy erlaubt"** heißt: Die Anfrage kam nicht von einer Adresse in `TRUSTED_PROXIES`. Die Adresse steht im Log (`docker logs habits`, Zeile "request from untrusted address rejected" mit `ip=`). Genau diese /32-Adresse eintragen, nicht das ganze Netz. Wer die App direkt über Port oder IP aufruft, bekommt ebenfalls 403.
+- **401 "Kein Benutzer-Header"** heißt: Der Proxy sendet `Remote-User` nicht. In `deploy/nginx-authelia.conf` die `auth_request_set`- und `proxy_set_header`-Zeilen prüfen.
+
 ## 3. Radicale
 
 Unter **Mehr, Kalender** die Adresse der Kalender-Sammlung eintragen, z. B. `https://radicale.example.com/moritz/habits/`, dazu Benutzer und Passwort (am besten ein eigenes App-Passwort). "Verbindung testen" prüft den Zugriff. Alternativ Vorgaben für alle per `CALDAV_URL` (mit `{user}`), `CALDAV_USER`, `CALDAV_PASSWORD`.

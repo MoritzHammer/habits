@@ -89,6 +89,10 @@ async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> 
         "username": u.username,
         "display_name": u.display_name.clone().unwrap_or_else(|| u.username.clone()),
         "logout_url": s.config.logout_url,
+        "auth_mode": match s.config.auth_mode {
+            crate::config::AuthMode::Authelia => "authelia",
+            crate::config::AuthMode::None => "none",
+        },
         "today": habits::fmt(habits::today()),
         "weekday": habits::today().weekday().num_days_from_monday(),
     }))

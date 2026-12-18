@@ -548,3 +548,12 @@ async fn routine_slots_follow_day_type() {
     let (_, r) = call(&app, Method::GET, "/api/routine", None).await;
     assert_eq!(r["nudge_minutes"], 45);
 }
+
+#[tokio::test]
+async fn me_reports_user_and_auth_mode() {
+    let app = app().await;
+    let (st, me) = call(&app, Method::GET, "/api/me", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me["username"], "tester");
+    assert_eq!(me["auth_mode"], "none");
+}
