@@ -104,6 +104,12 @@ export async function renderHabits(root, params) {
     history.replaceState(null, "", "#/habits");
     adoptSheet(uid, load);
   }
+  if (params.get("bearbeiten")) {
+    const id = Number(params.get("bearbeiten"));
+    history.replaceState(null, "", "#/habits");
+    const habit = (await api.get("/api/habits").catch(() => [])).find((x) => x.id === id);
+    if (habit) openEditor(habit, { onSaved: load });
+  }
   if (params.get("neu") === "1") {
     history.replaceState(null, "", "#/habits");
     openEditor(null, { onSaved: load });

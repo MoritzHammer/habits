@@ -1,27 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" rx="128" fill="#121212" />
-  <g id="habit-grid-nacht" transform="translate(21 21)">
-    <g>
-      <rect x="42" y="42" width="118" height="118" fill="#0A58EA" />
-      <polygon points="71,100 81,90 95,104 119,80 129,90 95,124" fill="#121212" />
+  <g id="habit-matrix-dark">
+    <path d="M 100 100 H 244 V 144 H 144 V 244 H 100 Z" fill="#F5F3ED" />
+    <g fill="#E6231C">
+      <polygon points="268,100 312,100 268,144" />
+      <polygon points="340,100 412,100 412,116 268,260 268,228" />
+      <polygon points="412,148 412,244 336,244" />
     </g>
-    <path d="M 235 42 A 59 59 0 1 0 235 160 A 59 59 0 1 0 235 42 Z M 235 72 A 29 29 0 1 1 235 130 A 29 29 0 1 1 235 72 Z" fill="#FBBF00" fill-rule="evenodd" />
-    <polygon points="310,160 428,42 428,160" fill="#E6231C" />
-    <polygon points="71,234 81,224 95,238 119,214 129,224 95,258" fill="#F5F3ED" />
-    <g>
-      <path d="M 235 176 A 59 59 0 1 0 235 294 A 59 59 0 1 0 235 176 Z M 235 202 A 33 33 0 1 1 235 268 A 33 33 0 1 1 235 202 Z" fill="#0A58EA" fill-rule="evenodd" />
-      <circle cx="235" cy="235" r="18" fill="#0A58EA" />
+    <g fill="#FBBF00">
+      <rect x="100" y="268" width="144" height="28" rx="2" />
+      <rect x="100" y="320" width="144" height="28" rx="2" />
+      <rect x="100" y="372" width="144" height="28" rx="2" />
     </g>
-    <path d="M 310,176 L 428,176 A 118,118 0 0,1 310,294 Z" fill="#E6231C" />
-    <rect x="50" y="352" width="102" height="34" fill="#FBBF00" />
-    <polygon points="185,310 285,310 285,428 235,390 185,428" fill="#E6231C" />
-    <g>
-      <rect x="310" y="310" width="118" height="118" fill="#F5F3ED" />
-      <polygon points="339,368 349,358 363,372 387,348 397,358 363,392" fill="#121212" />
-    </g>
-    <line x1="168" y1="42" x2="168" y2="428" stroke="#F5F3ED" stroke-width="2" opacity="0.15" />
-    <line x1="302" y1="42" x2="302" y2="428" stroke="#F5F3ED" stroke-width="2" opacity="0.15" />
-    <line x1="42" y1="168" x2="428" y2="168" stroke="#F5F3ED" stroke-width="2" opacity="0.15" />
-    <line x1="42" y1="302" x2="428" y2="302" stroke="#F5F3ED" stroke-width="2" opacity="0.15" />
+    <path d="M 340,268 A 72,72 0 1 0 412,340 H 340 Z" fill="#0A58EA" />
   </g>
 </svg>

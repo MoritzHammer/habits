@@ -5,6 +5,8 @@ import { renderStats } from "./stats.js";
 import { renderGroups } from "./groups.js";
 import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
+import { renderSearchPage, initSearchKeys } from "./search.js";
+import { initShortcuts } from "./shortcuts.js";
 import { toast } from "./ui.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
@@ -17,6 +19,7 @@ const ROUTES = {
   "/stats": ["stats", renderStats],
   "/habits": ["habits", renderHabits],
   "/mehr": ["mehr", renderSettings],
+  "/suche": ["suche", renderSearchPage],
 };
 
 const main = document.getElementById("main");
@@ -55,6 +58,8 @@ syncOnline();
 applyTheme();
 applyBackground();
 initLock();
+initSearchKeys();
+initShortcuts();
 initSessionBanner();
 
 // Einrichtung und Tour (dynamisch geladen, nur wenn nötig).

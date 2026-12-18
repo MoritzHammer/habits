@@ -3,6 +3,7 @@ import { h, errorBox, fmtDate, clear, pageHead, todayStr, addDays, DAY_LABELS } 
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
+import { shortcutList, openShortcutsDialog } from "./shortcuts.js";
 import { dayTypesPanel } from "./daytypes.js";
 import { performLogout } from "./session.js";
 import { backgroundPanel, sidebarSide, setSidebarSide } from "./background.js";
@@ -362,6 +363,9 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => { setSidebarSide(v); })),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Hintergrund"), backgroundPanel()),
     h("section", { class: "panel stack-sm", id: "sec-einrichtung" }, h("h2", { class: "shelf-title" }, "Einrichtung"), setupBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tastenkürzel"),
+      h("p", { class: "hint" }, "Schneller navigieren mit der Tastatur. Mit ? öffnest du die Übersicht überall in der App."), shortcutList(),
+      h("button", { type: "button", class: "btn btn--sm", onclick: () => openShortcutsDialog() }, "Als Fenster öffnen")),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
@@ -425,7 +429,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagestypen", "Tagesroutine", "Pause und Urlaub"]],
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
-    ["hilfe", "Einrichtung und Tour", me.onboarding_state === "erledigt" ? "Erledigt" : "", ["Einrichtung"]],
+    ["hilfe", "Einrichtung und Tour", me.onboarding_state === "erledigt" ? "Erledigt" : "", ["Einrichtung", "Tastenkürzel"]],
     ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
   ];
   const ps0 = await api.get("/api/public-settings").catch(() => null);
@@ -444,4 +448,15 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     bySec(desktopPage[3]));
   root.replaceChildren();
   clear(root).append(pageHead("", "Mehr"), h("div", { class: `settings-layout${current ? " has-page" : ""}` }, list, pageEl));
+  // Sprung aus der Suche: zum Abschnitt scrollen und ihn kurz hervorheben.
+  const sec = params.get("sec");
+  const target = sec && [...pageEl.querySelectorAll("section")].find((x) => secTitle(x) === sec);
+  if (target) {
+    target.id ||= `sec-${encodeURIComponent(sec)}`;
+    target.setAttribute("tabindex", "-1");
+    target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+    target.classList.add("is-found");
+    setTimeout(() => target.classList.remove("is-found"), 2500);
+  }
 }

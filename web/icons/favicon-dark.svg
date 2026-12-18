@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="128" fill="#121212" />
-  <g id="habit-mark">
-    <polygon points="125,215 215,270 200,385" fill="#F5F3ED" />
-    <polygon points="200,385 215,270 248,308" fill="#FBBF00" />
-    <polygon points="215,270 395,115 248,308" fill="#E6231C" />
-    <polygon points="200,385 248,308 395,115 245,375" fill="#0A58EA" />
+  <rect width="512" height="512" rx="112" fill="#121212" />
+  <g id="habit-matrix-small">
+    <path d="M 72 72 H 244 V 128 H 128 V 244 H 72 Z" fill="#F5F3ED" />
+    <polygon points="268,72 440,72 440,244" fill="#E6231C" />
+    <rect x="72" y="268" width="172" height="72" rx="2" fill="#FBBF00" />
+    <rect x="72" y="368" width="172" height="72" rx="2" fill="#FBBF00" />
+    <path d="M 354 268 A 86 86 0 1 0 440 354 H 354 Z" fill="#0A58EA" />
   </g>
 </svg>
