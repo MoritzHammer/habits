@@ -196,3 +196,12 @@ Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) e
 ## 14. Darstellung: Menüleiste, Hintergrund, Breite
 
 Unter **Mehr, Darstellung** (Desktop auch in der Seitenleiste): Modus Tag und Nacht, Breite (Schmal, Mittel, Breit, Voll), die Menüleiste (Seitenleiste links oder rechts, ein oder aus) und der Hintergrund. Die Hintergründe (Verläufe, Muster, Szenen, Stärke, Mustergröße) stammen 1:1 aus der Bibliothek. Alles ist nur auf diesem Gerät gespeichert und kostet keine Serveranfrage. Die Dateien liegen im Repository (`web/js/bg-patterns.js`) und werden mit der App ausgeliefert, damit sie ohne Fremdserver, offline und mit der strengen Inhaltsrichtlinie funktionieren. Ein gemeinsames Nachladen aus der Bibliothek wäre nur über deren Domain möglich und würde die App von ihr abhängig machen.
+
+## 15. Einrichtung und Funktions-Tour
+
+Neue Nutzer sehen beim ersten Start einen Einrichtungsassistenten, aufgebaut wie in der Bibliothek: Willkommen, Darstellung (Modus, Breite, Menüleiste, Hintergrund), erste Habits (Vorschläge zum Anhaken), Erinnerungen (Standardzeit, optional für die neuen Habits), öffentliche Seite (standardmäßig aus) und ein Monatsziel. Jeder Schritt ist überspringbar und speichert beim Weitergehen.
+
+- **Später** merkt sich nur der Browser, frühestens bis morgen. **Nicht mehr anzeigen** gilt serverseitig auf allen Geräten. Wer mitten drin aufhört, sieht auf Heute einen Hinweis zum Fortsetzen.
+- Nutzer, die schon Habits haben (auch beim Update von einer älteren Version), sehen den Assistenten nicht.
+- Unter **Mehr, Einrichtung und Tour** startest du ihn jederzeit neu und kannst das Anbieten abschalten. Die **Tour** hebt Elemente der echten Oberfläche hervor (Heute, Ziele, Gruppen, Statistik, Einstellungen), startet nie von selbst und endet mit Beenden oder Esc.
+- Der Fortschritt liegt in der Datenbank (`onboarding_done_at`, `onboarding_skipped`, `tour_done_at`), nichts davon verlässt den Server.
