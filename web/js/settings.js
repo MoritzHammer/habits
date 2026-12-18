@@ -43,6 +43,16 @@ export async function renderSettings(root) {
     return res;
   };
 
+  const importInput = h("input", { type: "file", accept: "application/json,.json", hidden: true, "aria-label": "JSON-Datei wählen", onchange: async () => {
+    const file = importInput.files[0];
+    importInput.value = "";
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { toast("Die Datei ist kein gültiges JSON"); return; }
+    const r = await guard(() => api.post("/api/import", data));
+    if (r) { haptics.success(); toast(`${r.created} neu, ${r.matched} vorhanden, ${r.checks} Einträge`); }
+  } });
+
   const keyBox = h("div", { class: "stack-sm" });
   const paintKey = (key) => {
     clear(keyBox);
@@ -91,6 +101,14 @@ export async function renderSettings(root) {
           const bad = list.filter((x) => x.sync_status === "error" || x.sync_status === "nocal").length;
           toast(bad ? `${bad} Erinnerungen nicht gesendet` : "Erinnerungen aktualisiert");
         } }, "Erinnerungen neu schreiben"))),
+    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Daten sichern"),
+      h("p", { class: "hint" }, "Export enthält Habits, Einträge, Werte und Notizen. JSON lässt sich wieder importieren, CSV öffnet sich in jeder Tabellenkalkulation."),
+      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+        h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
+        h("a", { class: "btn", href: "/api/export?format=csv", download: "" }, "Export als CSV"),
+        h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Aus JSON importieren")),
+      importInput,
+      h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
     h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
       h("button", { type: "button", class: "btn", onclick: () => {
         const make = async () => { const r = await guard(() => api.post("/api/settings/widget-key")); if (r) paintKey(r.widget_key); };

@@ -212,6 +212,39 @@ pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> 
     Ok(sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?)
 }
 
+/// Inserts a validated habit at the end of the list and returns its id.
+pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, start: &str) -> AppResult<i64> {
+    let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(user_id).fetch_one(db).await?;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
+            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(ulid::Ulid::new().to_string().to_lowercase())
+    .bind(&input.title)
+    .bind(&input.icon)
+    .bind(&input.color)
+    .bind(input.category_id)
+    .bind(input.goal_id)
+    .bind(&input.freq)
+    .bind(input.per_week)
+    .bind(input.weekdays)
+    .bind(&input.reminder_time)
+    .bind(input.reminder_days)
+    .bind(start)
+    .bind(input.archived)
+    .bind(sort)
+    .bind(&input.kind)
+    .bind(input.target)
+    .bind(&input.unit)
+    .bind(&input.reminder_extra)
+    .bind(input.reminder_lead)
+    .fetch_one(db)
+    .await?;
+    Ok(id)
+}
+
 pub async fn get_habit(db: &SqlitePool, user_id: i64, id: i64) -> AppResult<Habit> {
     let sql = format!("SELECT {HABIT_COLS} FROM habits WHERE id = ? AND user_id = ?");
     sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql))

@@ -5,6 +5,7 @@ mod caldav;
 mod config;
 mod error;
 mod habits;
+mod portability;
 mod schedule;
 mod state;
 mod widget;

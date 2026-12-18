@@ -176,3 +176,54 @@ async fn reminder_options() {
     let (st, _) = call(&app, Method::PUT, "/api/settings", Some(json!({"caldav_url": "", "caldav_user": "", "default_reminder_time": "99:99"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn calendar_export_and_import() {
+    let app = app().await;
+    let (_, cat) = call(&app, Method::POST, "/api/categories", Some(json!({"name": "Gesundheit", "color": "green"}))).await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Wasser", "kind": "count", "target": 2.0, "unit": "l", "category_id": cat["id"]}))).await;
+    let id = h["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"value": 2.5, "note": "=SUMME(A1)"}))).await;
+
+    let month = crate::habits::fmt(crate::habits::today())[..7].to_string();
+    let (st, cal) = call(&app, Method::GET, &format!("/api/calendar?month={month}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(cal["habits"], 1);
+    let day = crate::habits::fmt(crate::habits::today());
+    assert_eq!(cal["days"][&day]["done"], 1);
+    assert_eq!(cal["days"][&day]["note"], true);
+    let (_, cal) = call(&app, Method::GET, &format!("/api/calendar?month={month}&habit={id}"), None).await;
+    assert_eq!(cal["days"][&day]["value"], 2.5);
+    let (st, _) = call(&app, Method::GET, "/api/calendar?month=abc", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::GET, &format!("/api/calendar?month={month}&habit=999"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // CSV schützt vor Formeln
+    let res = app.clone().oneshot(Request::builder().uri("/api/export?format=csv").body(Body::empty()).unwrap()).await.unwrap();
+    let csv = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(csv.contains("'=SUMME(A1)"));
+
+    let (st, export) = call(&app, Method::GET, "/api/export", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(export["habits"][0]["category"], "Gesundheit");
+
+    // In eine frische Instanz importieren, danach nochmal (Titel wird erkannt)
+    let other = self::app().await;
+    let (st, r) = call(&other, Method::POST, "/api/import", Some(export.clone())).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((r["created"].clone(), r["checks"].clone()), (json!(1), json!(1)));
+    let (_, r) = call(&other, Method::POST, "/api/import", Some(export)).await;
+    assert_eq!((r["created"].clone(), r["matched"].clone()), (json!(0), json!(1)));
+    let (_, today) = call(&other, Method::GET, "/api/today", None).await;
+    assert_eq!(today["items"][0]["value"], 2.5);
+    assert_eq!(today["summary"]["total"], 1);
+    let (_, cats) = call(&other, Method::GET, "/api/categories", None).await;
+    assert_eq!(cats.as_array().unwrap().len(), 1);
+
+    let bad = json!({"habits": [{"title": "x", "checks": [{"day": "2099-01-01"}]}]});
+    let (st, _) = call(&other, Method::POST, "/api/import", Some(bad)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&other, Method::POST, "/api/import", Some(json!({"format": "andere", "habits": []}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}

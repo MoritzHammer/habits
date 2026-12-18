@@ -14,6 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
+    portability,
     state::AppState,
     widget,
 };
@@ -32,6 +33,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/goals", get(list_goals).post(create_goal))
         .route("/api/goals/{id}", put(update_goal).delete(delete_goal))
         .route("/api/stats", get(stats))
+        .route("/api/calendar", get(portability::calendar))
+        .route("/api/export", get(portability::export))
+        .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/api/widget-data", get(widget_data))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/settings/caldav-test", post(caldav_test))
@@ -74,34 +78,7 @@ async fn list_habits(State(s): State<AppState>, Extension(u): Extension<CurrentU
 async fn create_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(mut input): Json<HabitInput>) -> AppResult<(StatusCode, Json<Habit>)> {
     input.validate()?;
     habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
-    let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
-            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?) RETURNING id",
-    )
-    .bind(u.id)
-    .bind(ulid::Ulid::new().to_string().to_lowercase())
-    .bind(&input.title)
-    .bind(&input.icon)
-    .bind(&input.color)
-    .bind(input.category_id)
-    .bind(input.goal_id)
-    .bind(&input.freq)
-    .bind(input.per_week)
-    .bind(input.weekdays)
-    .bind(&input.reminder_time)
-    .bind(input.reminder_days)
-    .bind(habits::fmt(habits::today()))
-    .bind(input.archived)
-    .bind(sort)
-    .bind(&input.kind)
-    .bind(input.target)
-    .bind(&input.unit)
-    .bind(&input.reminder_extra)
-    .bind(input.reminder_lead)
-    .fetch_one(&s.db)
-    .await?;
+    let id = habits::insert_habit(&s.db, u.id, &input, &habits::fmt(habits::today())).await?;
     spawn_sync(&s, &u, vec![id]);
     Ok((StatusCode::CREATED, Json(habits::get_habit(&s.db, u.id, id).await?)))
 }
@@ -439,7 +416,7 @@ async fn sync_all(State(s): State<AppState>, Extension(u): Extension<CurrentUser
     Ok(Json(habits::list_habits(&s.db, u.id, true).await?))
 }
 
-fn spawn_sync(s: &AppState, u: &CurrentUser, ids: Vec<i64>) {
+pub(crate) fn spawn_sync(s: &AppState, u: &CurrentUser, ids: Vec<i64>) {
     let (s, u) = (s.clone(), u.clone());
     tokio::spawn(async move { sync_habits(&s, &u, &ids).await });
 }
