@@ -34,6 +34,8 @@ pub struct Config {
     pub ntfy_token: Option<String>,
     /// Öffentliche Adresse der App, für den Link und den Knopf Erledigt in ntfy-Nachrichten.
     pub public_url: Option<String>,
+    /// Zusätzlich erlaubte Ziele für serverseitige Abrufe (Hostnamen, IP, CIDR), siehe netguard.
+    pub outbound_allow: Vec<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -90,6 +92,7 @@ impl Config {
             ntfy_url: var("NTFY_URL").map(|u| u.trim_end_matches('/').to_string()),
             ntfy_token: var("NTFY_TOKEN"),
             public_url: var("PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
+            outbound_allow: var("OUTBOUND_ALLOW").map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
         })
     }
 
@@ -111,6 +114,7 @@ impl Config {
             ntfy_url: None,
             ntfy_token: None,
             public_url: None,
+            outbound_allow: vec![],
         }
     }
 }

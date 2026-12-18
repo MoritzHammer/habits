@@ -120,8 +120,8 @@ pub async fn send(s: &AppState, user_id: i64, payload: &Value) -> bool {
 }
 
 /// Ohne Anmeldung erreichbar: der Einmal-Link ist die Berechtigung. Gilt für heute und gestern.
-pub async fn done(State(s): State<AppState>, Path(token): Path<String>) -> AppResult<StatusCode> {
-    if !crate::public::allow(&s) {
+pub async fn done(State(s): State<AppState>, parts: axum::http::request::Parts, Path(token): Path<String>) -> AppResult<StatusCode> {
+    if !crate::ratelimit::hit(&s, crate::ratelimit::Class::NtfyDone, &parts) {
         return Err(AppError::BadRequest("Zu viele Anfragen.".into()));
     }
     let bad = || AppError::Forbidden("Der Link ist ungültig.".into());
@@ -172,6 +172,10 @@ pub async fn test(State(s): State<AppState>, Extension(u): Extension<CurrentUser
 mod tests {
     use super::*;
 
+    fn no_parts() -> axum::http::request::Parts {
+        axum::http::Request::builder().body(()).unwrap().into_parts().0
+    }
+
     #[test]
     fn hmac_matches_rfc_4231_case_2() {
         let mac = hmac(b"Jefe", b"what do ya want for nothing?");
@@ -190,7 +194,7 @@ mod tests {
         let h1: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(mk("u1"))).fetch_one(&db).await.unwrap();
         let h2: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(mk("u2"))).fetch_one(&db).await.unwrap();
         let token = sign(&s, h1, &today).unwrap();
-        assert_eq!(done(State(s.clone()), Path(token.clone())).await.unwrap(), StatusCode::NO_CONTENT);
+        assert_eq!(done(State(s.clone()), no_parts(), Path(token.clone())).await.unwrap(), StatusCode::NO_CONTENT);
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = ? AND day = ?").bind(h1).bind(&today).fetch_one(&db).await.unwrap();
         assert_eq!(n, 1);
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = ?").bind(h2).fetch_one(&db).await.unwrap();
@@ -202,8 +206,8 @@ mod tests {
         assert!(verify(&s, "1.2026-01-01.abc").is_none());
         // Zu alte Tage sind abgelaufen.
         let old = habits::fmt(habits::today() - Duration::days(5));
-        assert!(done(State(s.clone()), Path(sign(&s, h1, &old).unwrap())).await.is_err());
-        assert!(done(State(s), Path("müll".into())).await.is_err());
+        assert!(done(State(s.clone()), no_parts(), Path(sign(&s, h1, &old).unwrap())).await.is_err());
+        assert!(done(State(s), no_parts(), Path("müll".into())).await.is_err());
     }
 
     #[test]

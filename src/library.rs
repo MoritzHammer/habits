@@ -67,14 +67,15 @@ pub fn clean_key(raw: &str) -> Option<String> {
 
 async fn fetch(state: &AppState, base: &str, key: &str) -> anyhow::Result<Reading> {
     let want = endpoint(base)?;
+    crate::netguard::check_str(&state.allow, &want).await?;
     let res = state.http.get(&want).bearer_auth(key).header("Accept", "application/json").timeout(std::time::Duration::from_secs(15)).send().await
-        .map_err(|e| anyhow::anyhow!("Bibliothek nicht erreichbar ({})", if e.is_timeout() { "Zeitüberschreitung".to_string() } else if e.is_connect() { "Verbindung fehlgeschlagen, Adresse und Zertifikat prüfen".to_string() } else { e.to_string() }))?;
+        .map_err(|e| crate::netguard::net_err("Bibliothek nicht erreichbar", e))?;
     let status = res.status().as_u16();
     // Umleitung zu einer anderen Adresse: fast immer die Anmeldeseite von Authelia.
     let final_url = res.url().clone();
     let asked = url::Url::parse(&want)?;
     if final_url.host_str() != asked.host_str() || final_url.path() != asked.path() {
-        bail!("Die Anfrage wurde umgeleitet nach {}{} (Status {status}). Vermutlich steht Authelia vor /api/widget. In der nginx-Konfiguration der Bibliothek muss der Pfad /api/widget an Authelia vorbei gehen (deploy/nginx-authelia.conf der Bibliothek, Abschnitt 5b)", final_url.host_str().unwrap_or("?"), final_url.path());
+        bail!("Die Anfrage wurde umgeleitet (Status {status}). Vermutlich steht Authelia vor /api/widget. In der nginx-Konfiguration der Bibliothek muss der Pfad /api/widget an Authelia vorbei gehen (deploy/nginx-authelia.conf der Bibliothek, Abschnitt 5b)");
     }
     let ctype = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
     let has_challenge = res.headers().contains_key("www-authenticate");

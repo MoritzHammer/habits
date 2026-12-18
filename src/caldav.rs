@@ -190,9 +190,10 @@ fn auth(req: reqwest::RequestBuilder, t: &Target) -> reqwest::RequestBuilder {
 /// Writes or removes the event of one habit.
 pub async fn sync_habit(state: &AppState, t: &Target, h: &ReminderHabit, today: NaiveDate) -> anyhow::Result<()> {
     check_url(&t.url)?;
+    crate::netguard::check_str(&state.allow, &t.url).await?;
     let url = event_url(t, &h.uid);
     if h.archived || h.reminder_time.is_none() {
-        let res = auth(state.http.delete(&url), t).send().await.context("Radicale nicht erreichbar")?;
+        let res = auth(state.http.delete(&url), t).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
         return match res.status() {
             s if s.is_success() || s == StatusCode::NOT_FOUND => Ok(()),
             s => bail!("Radicale antwortete beim Löschen mit {s}"),
@@ -205,7 +206,7 @@ pub async fn sync_habit(state: &AppState, t: &Target, h: &ReminderHabit, today: 
         .body(body)
         .send()
         .await
-        .context("Radicale nicht erreichbar")?;
+        .map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
     match res.status() {
         s if s.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => bail!("Radicale lehnt die Zugangsdaten ab"),
@@ -217,12 +218,13 @@ pub async fn sync_habit(state: &AppState, t: &Target, h: &ReminderHabit, today: 
 /// Checks that the collection exists and the credentials work.
 pub async fn test_connection(state: &AppState, t: &Target) -> anyhow::Result<()> {
     check_url(&t.url)?;
+    crate::netguard::check_str(&state.allow, &t.url).await?;
     let method = Method::from_bytes(b"PROPFIND")?;
     let res = auth(state.http.request(method, &t.url), t)
         .header("Depth", "0")
         .send()
         .await
-        .context("Radicale nicht erreichbar")?;
+        .map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
     match res.status().as_u16() {
         200..=299 => Ok(()),
         401 | 403 => bail!("Zugangsdaten abgelehnt"),
@@ -235,6 +237,7 @@ pub async fn test_connection(state: &AppState, t: &Target) -> anyhow::Result<()>
 /// Ist sie schon da, wird sie weiterverwendet.
 pub async fn create_collection(state: &AppState, t: &Target, slug: &str, name: &str, color: &str, todo: bool) -> anyhow::Result<String> {
     check_url(&t.url)?;
+    crate::netguard::check_str(&state.allow, &t.url).await?;
     let (parent, _) = t.url.rsplit_once('/').context("Kalender-URL hat keinen übergeordneten Pfad")?;
     let url = format!("{parent}/{slug}");
     let comp = if todo { "VTODO" } else { "VEVENT" };
@@ -244,7 +247,7 @@ pub async fn create_collection(state: &AppState, t: &Target, slug: &str, name: &
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><C:mkcalendar xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\" xmlns:A=\"http://apple.com/ns/ical/\"><D:set><D:prop><D:displayname>{name_x}</D:displayname><A:calendar-color>{color}</A:calendar-color><C:supported-calendar-component-set><C:comp name=\"{comp}\"/></C:supported-calendar-component-set></D:prop></D:set></C:mkcalendar>"
     );
     let method = Method::from_bytes(b"MKCALENDAR")?;
-    let res = auth(state.http.request(method, &url), t).header("Content-Type", "application/xml; charset=utf-8").body(body).send().await.context("Radicale nicht erreichbar")?;
+    let res = auth(state.http.request(method, &url), t).header("Content-Type", "application/xml; charset=utf-8").body(body).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
     match res.status().as_u16() {
         200..=299 | 405 | 409 => Ok(url),
         401 | 403 => bail!("Radicale lehnt die Zugangsdaten ab oder erlaubt hier keine neue Sammlung"),
@@ -282,7 +285,8 @@ pub fn completed_on(ics: &str, day: NaiveDate) -> bool {
 /// Liest die Erinnerung eines Habits und meldet, ob sie heute erledigt wurde.
 pub async fn completed_today(state: &AppState, t: &Target, uid: &str, today: NaiveDate) -> anyhow::Result<bool> {
     check_url(&t.url)?;
-    let res = auth(state.http.get(event_url(t, uid)), t).send().await.context("Radicale nicht erreichbar")?;
+    crate::netguard::check_str(&state.allow, &t.url).await?;
+    let res = auth(state.http.get(event_url(t, uid)), t).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
     if !res.status().is_success() {
         return Ok(false);
     }

@@ -1026,3 +1026,12 @@ async fn backfills_count_in_stats_but_not_in_streaks() {
     let (_, stats) = call(&app, Method::GET, "/api/stats", None).await;
     assert_eq!(stats["total"], 0);
 }
+
+#[tokio::test]
+async fn fetching_internal_addresses_is_refused_without_leaking_them() {
+    let (_, db) = app_with_db().await;
+    let state = AppState::new(db, Config::test());
+    let ok = crate::netguard::check_str(&state.allow, "http://169.254.169.254/").await.unwrap_err().to_string();
+    assert!(!ok.contains("169.254"));
+    assert!(crate::netguard::check_str(&state.allow, "http://127.0.0.1:5232/").await.is_err());
+}
