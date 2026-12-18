@@ -146,6 +146,22 @@ pub async fn period_progress(s: &AppState, user: i64, now: NaiveDate) -> AppResu
             .fetch_one(&s.db)
             .await?,
         };
+        // Nachgetragene Summen zählen, wenn ihr Zeitraum ganz in diesem Monat oder Jahr liegt.
+        let extra: i64 = match habit_id {
+            Some(hid) => sqlx::query_scalar("SELECT COALESCE(SUM(count), 0) FROM habit_backfills WHERE habit_id = ? AND from_day >= ? AND to_day <= ?")
+                .bind(hid)
+                .bind(habits::fmt(from))
+                .bind(habits::fmt(to))
+                .fetch_one(&s.db)
+                .await?,
+            None => sqlx::query_scalar("SELECT COALESCE(SUM(b.count), 0) FROM habit_backfills b JOIN habits h ON h.id = b.habit_id WHERE h.user_id = ? AND b.from_day >= ? AND b.to_day <= ?")
+                .bind(user)
+                .bind(habits::fmt(from))
+                .bind(habits::fmt(to))
+                .fetch_one(&s.db)
+                .await?,
+        };
+        let count = count + extra;
         let total = (to - from).num_days() + 1;
         let elapsed = ((now - from).num_days() + 1).clamp(0, total);
         let expected = target as f64 * elapsed as f64 / total as f64;

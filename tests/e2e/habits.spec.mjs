@@ -1,4 +1,4 @@
-import { test, expect, mkHabit, dayTypes } from './fixtures.mjs';
+import { test, expect, ymd, mkHabit, dayTypes } from './fixtures.mjs';
 
 test.describe('Habits verwalten', () => {
   test('Anlegen mit Rhythmus, Erinnerung, Kategorie und Ziel im Editor', async ({ page, request }) => {
@@ -126,5 +126,29 @@ test.describe('Habits verwalten', () => {
     await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Tagestypen' }).click();
     await expect(page.locator('#pin-types')).toHaveCount(0);
     await expect(page.locator('.hb-types')).toHaveCount(0);
+  });
+
+  test('Summe nachtragen: 35 mal dieses Jahr, zählt in Statistik und Jahresziel, nicht in Serien', async ({ page, request }) => {
+    const gym = await mkHabit(request, { title: 'Gym', freq: 'weekly', per_week: 4 });
+    await request.post('/api/period-goals', { data: { period: 'year', habit_id: gym.id, target: 100 } });
+    await page.goto(`/#/habits?bearbeiten=${gym.id}`);
+    const dlg = page.getByRole('dialog');
+    await expect(dlg.getByText('Summe nachtragen')).toBeVisible();
+    await dlg.locator('#bf-count').fill('35');
+    await dlg.getByRole('button', { name: 'Dieses Jahr' }).click();
+    await dlg.getByRole('button', { name: 'Nachtragen', exact: true }).click();
+    await expect(dlg.getByText('35 mal')).toBeVisible();
+    await expect(dlg.getByText('Nachgetragen insgesamt: 35')).toBeVisible();
+    const stats = await (await request.get('/api/stats')).json();
+    expect(stats.total).toBe(35);
+    expect(stats.active_days).toBe(0);
+    const goals = await (await request.get('/api/period-goals')).json();
+    expect(goals[0].count).toBe(35);
+    // Zu viele für den Zeitraum und Zukunft werden abgelehnt.
+    const bad = await request.post(`/api/habits/${gym.id}/backfills`, { data: { from: ymd(-2), to: ymd(-1), count: 5 } });
+    expect(bad.status()).toBe(400);
+    await dlg.getByRole('button', { name: /Nachtrag 35 mal löschen/ }).click();
+    await page.getByRole('dialog').last().getByRole('button', { name: 'Löschen', exact: true }).click();
+    await expect.poll(async () => (await (await request.get('/api/stats')).json()).total).toBe(0);
   });
 });

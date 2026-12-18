@@ -999,3 +999,30 @@ async fn library_pages_tick_habits_and_never_undo() {
     let (st, _) = call(&app, Method::PUT, "/api/library", Some(json!({"base_url": "https://lib.example.org"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "ohne Schlüssel keine Verknüpfung");
 }
+
+#[tokio::test]
+async fn backfills_count_in_stats_but_not_in_streaks() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gym"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let day = |off: i64| crate::habits::fmt(crate::habits::today() - chrono::Duration::days(off));
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/backfills"), Some(json!({"from": day(40), "to": day(1), "count": 35, "note": "Jahr bisher"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    // Mehr als einmal pro Tag, umgedrehter Zeitraum, Zukunft: abgelehnt.
+    for body in [json!({"from": day(2), "to": day(1), "count": 3}), json!({"from": day(1), "to": day(2), "count": 1}), json!({"from": day(1), "to": crate::habits::fmt(crate::habits::today() + chrono::Duration::days(3)), "count": 1}), json!({"from": day(5), "to": day(1), "count": 0})] {
+        let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/backfills"), Some(body)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+    let (_, stats) = call(&app, Method::GET, "/api/stats", None).await;
+    assert_eq!(stats["total"], 35);
+    assert_eq!(stats["habits"][0]["total"], 35);
+    assert_eq!(stats["habits"][0]["streak"], 0, "Serien bleiben unberührt");
+    assert_eq!(stats["active_days"], 0, "keine erfundenen Einzeltage");
+    let (_, l) = call(&app, Method::GET, &format!("/api/habits/{id}/backfills"), None).await;
+    assert_eq!(l["total"], 35);
+    let bid = l["items"][0]["id"].as_i64().unwrap();
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/backfills/{bid}"), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, stats) = call(&app, Method::GET, "/api/stats", None).await;
+    assert_eq!(stats["total"], 0);
+}

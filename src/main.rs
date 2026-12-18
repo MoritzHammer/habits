@@ -2,6 +2,7 @@ mod achievements;
 mod api;
 mod assets;
 mod auth;
+mod backfill;
 mod caldav;
 mod goals;
 mod calsub;

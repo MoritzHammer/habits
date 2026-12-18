@@ -1,3 +1,4 @@
+use crate::backfill;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -29,6 +30,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/habits/order", put(order_habits))
         .route("/api/habits/{id}", put(update_habit).delete(delete_habit))
         .route("/api/habits/{id}/check", put(check_habit))
+        .route("/api/habits/{id}/backfills", get(backfill::list).post(backfill::create))
+        .route("/api/backfills/{id}", delete(backfill::delete))
         .route("/api/categories", get(list_categories).post(create_category))
         .route("/api/categories/{id}", put(update_category).delete(delete_category))
         .route("/api/goals", get(list_goals).post(create_goal))

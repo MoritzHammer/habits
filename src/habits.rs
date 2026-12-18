@@ -933,6 +933,23 @@ pub async fn stats(db: &SqlitePool, user_id: i64, year: Option<i32>, f: &Filter)
     let mut months = [0u32; 12];
     let mut year_days = BTreeMap::new();
     let mut year_total = 0;
+    // Nachgetragene Summen: zählen in Gesamt, Jahr und Monat (nach Enddatum), nicht in Serien, Heatmap und Wochentagen.
+    for (hid, _from, to, n) in crate::backfill::all_for_user(db, user_id).await? {
+        if !habits.iter().any(|h| h.id == hid) {
+            continue;
+        }
+        let n = n.max(0) as u32;
+        total += n;
+        if let Some(st) = stats_out.iter_mut().find(|x| x.id == hid) {
+            st.total += n;
+        }
+        if let Ok(d) = parse_day(&to) {
+            if d.year() == year {
+                months[d.month0() as usize] += n;
+                year_total += n;
+            }
+        }
+    }
     for (d, n) in &per_day {
         weekdays[d.weekday().num_days_from_monday() as usize] += n;
         if d.year() == year {
