@@ -5,6 +5,7 @@ import { renderStats } from "./stats.js";
 import { renderGroups } from "./groups.js";
 import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
+import { toast } from "./ui.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
 import { api } from "./api.js";
@@ -37,6 +38,7 @@ async function route() {
   });
   await render(main, params);
   if (mine === token) window.scrollTo(0, 0);
+  if (mine === token && path === "/") showResumeHint();
 }
 
 // Link aus einer öffentlichen Profilseite: /?uebernehmen=<id> (Anmeldung behält die Query, nicht den Hash).
@@ -55,12 +57,31 @@ applyBackground();
 initLock();
 initSessionBanner();
 
+// Einrichtung und Tour (dynamisch geladen, nur wenn nötig).
+const guide = { me: null };
+function startTourFromApp() {
+  import("./tour.js").then((m) => m.startTour({ state: guide })).catch(() => toast("Die Tour konnte nicht geladen werden.", { kind: "error" }));
+}
+document.addEventListener("click", (e) => {
+  const t = e.target instanceof Element ? e.target.closest("[data-onb-start],[data-tour-start]") : null;
+  if (!t || !guide.me) return;
+  e.preventDefault();
+  if (t.hasAttribute("data-onb-start")) {
+    import("./onboarding.js").then((m) => m.openOnboarding({ me: guide.me, manual: true, startTour: startTourFromApp })).catch(() => toast("Die Einrichtung konnte nicht geladen werden.", { kind: "error" }));
+  } else startTourFromApp();
+});
+function showResumeHint() {
+  if (guide.me?.onboarding_done !== false || parseHash().path !== "/") return;
+  import("./onboarding.js").then((m) => m.mountResumeHint(main, { me: guide.me, startTour: startTourFromApp })).catch(() => {});
+}
+
 /** Zuerst prüfen, wer angemeldet ist. Offline geht es mit dem Cache weiter, 401 und 403 bekommen eine eigene Seite. */
 async function boot() {
   try {
     const me = await api.get("/api/me");
     mountUserPill(me);
     mountSidebar(me);
+    guide.me = me;
   } catch (e) {
     if (e.status === 401 || e.status === 403) {
       showAccessProblem(main, e);
@@ -69,7 +90,10 @@ async function boot() {
     mountSidebar(null);
     // Offline oder Serverfehler: App trotzdem öffnen, die Ansichten zeigen ihre Fehler selbst.
   }
-  route();
+  await route();
+  if (guide.me?.onboarding_done === false) {
+    import("./onboarding.js").then((m) => m.startOnboardingIfDue({ me: guide.me, startTour: startTourFromApp })).catch(() => {});
+  }
 }
 boot();
 

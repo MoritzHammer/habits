@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, errorBox, clear, pageHead, todayStr, addDays, DAY_LABELS } from "./util.js";
+import { h, errorBox, fmtDate, clear, pageHead, todayStr, addDays, DAY_LABELS } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
@@ -321,6 +321,31 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   };
   paintKey(st.widget_key);
 
+  // Einrichtung und Tour: Zustand, Schalter fürs Anbieten, Knöpfe zum Starten (die Klicks fängt app.js ab).
+  const ONB = { erledigt: "Erledigt", uebersprungen: "Übersprungen", offen: "Noch offen" };
+  const setupBox = h("div", { class: "stack-sm" });
+  const paintSetup = (m) => {
+    const st = m.onboarding_state || (m.onboarding_done ? "erledigt" : "offen");
+    const line = h("p", { class: "meta-label" }, st === "erledigt" && m.onboarding_at ? `Erledigt am ${fmtDate(m.onboarding_at.slice(0, 10))}` : ONB[st]);
+    const offer = h("input", { type: "checkbox", id: "onb-offer", checked: st === "offen" });
+    offer.addEventListener("change", async () => {
+      const res = await guard(() => api.put("/api/me/onboarding", { skipped: !offer.checked }));
+      if (!res) { offer.checked = !offer.checked; return; }
+      Object.assign(me, res);
+      paintSetup(me);
+      toast(offer.checked ? "Einrichtung wird wieder angeboten." : "Einrichtung wird nicht mehr angeboten.");
+    });
+    setupBox.replaceChildren(
+      h("p", { class: "hint" }, "Zeigt die wichtigsten Schritte: Darstellung, erste Habits, Erinnerungen, öffentliche Seite und ein Monatsziel."),
+      line,
+      h("label", { class: "check-row", for: "onb-offer" }, offer, " Beim Start anbieten"),
+      h("div", { class: "row" }, h("button", { type: "button", class: "btn btn--outline btn--sm", dataset: { onbStart: "1" }, title: "Einrichtung von Anfang an starten" }, "Einrichtung starten")),
+      h("p", { class: "panel-title" }, "Funktionen"),
+      h("p", { class: "meta-label" }, m.tour_done ? "Schon einmal durchlaufen" : "Noch nicht gemacht"),
+      h("div", { class: "row" }, h("button", { type: "button", class: "btn btn--outline btn--sm", dataset: { tourStart: "1" }, title: "Funktionen in einer kurzen Tour zeigen" }, "Tour starten")));
+  };
+  paintSetup(me);
+
   const sections = [
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
@@ -335,6 +360,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("p", { class: "meta-label" }, "Seite"),
       seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => { setSidebarSide(v); })),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Hintergrund"), backgroundPanel()),
+    h("section", { class: "panel stack-sm", id: "sec-einrichtung" }, h("h2", { class: "shelf-title" }, "Einrichtung"), setupBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
@@ -397,6 +423,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["benachrichtigungen", "Benachrichtigungen und Routine", "", ["Benachrichtigungen", "Tagesroutine", "Pause und Urlaub"]],
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
+    ["hilfe", "Einrichtung und Tour", me.onboarding_state === "erledigt" ? "Erledigt" : "", ["Einrichtung"]],
     ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
   ];
   const ps0 = await api.get("/api/public-settings").catch(() => null);

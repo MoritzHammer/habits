@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, goals, hooks, mood, ntfy, pauses, portability, public, push, review, routine, sharing,
+    achievements, calsub, goals, hooks, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -22,6 +22,7 @@ use crate::{
 pub fn router(state: AppState) -> Router<AppState> {
     let private = Router::new()
         .route("/api/me", get(me))
+        .route("/api/me/onboarding", put(onboarding::put_onboarding))
         .route("/api/today", get(today))
         .route("/api/check-all", post(check_all))
         .route("/api/habits", get(list_habits).post(create_habit))
@@ -95,7 +96,7 @@ struct DateQuery {
 }
 
 async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> Json<Value> {
-    Json(json!({
+    let mut out = json!({
         "username": u.username,
         "display_name": u.display_name.clone().unwrap_or_else(|| u.username.clone()),
         "logout_url": s.config.logout_url,
@@ -105,7 +106,11 @@ async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> 
         },
         "today": habits::fmt(habits::today()),
         "weekday": habits::today().weekday().num_days_from_monday(),
-    }))
+    });
+    if let (Some(o), Value::Object(extra)) = (out.as_object_mut(), onboarding::json_for(&onboarding::progress(&s.db, u.id).await)) {
+        o.extend(extra);
+    }
+    Json(out)
 }
 
 async fn today(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<DateQuery>) -> AppResult<Json<habits::Today>> {

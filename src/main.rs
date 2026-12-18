@@ -11,6 +11,7 @@ mod habits;
 mod hooks;
 mod mood;
 mod ntfy;
+mod onboarding;
 mod pauses;
 mod public;
 mod portability;

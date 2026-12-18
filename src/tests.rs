@@ -788,3 +788,36 @@ async fn secrets_are_stored_encrypted() {
     assert!(stored.starts_with("enc:v1:"));
     assert_eq!(crate::secrets::open(&stored).unwrap(), "alt-pw");
 }
+
+#[tokio::test]
+async fn onboarding_progress_is_per_user_and_reversible() {
+    let app = app().await;
+    let (_, me) = call(&app, Method::GET, "/api/me", None).await;
+    assert_eq!(me["onboarding_state"], "offen");
+    assert_eq!(me["onboarding_done"], false);
+    assert_eq!(me["tour_done"], false);
+    let (_, r) = call(&app, Method::PUT, "/api/me/onboarding", Some(json!({"skipped": true}))).await;
+    assert_eq!(r["onboarding_state"], "uebersprungen");
+    assert_eq!(r["onboarding_done"], true);
+    let (_, r) = call(&app, Method::PUT, "/api/me/onboarding", Some(json!({"onboarding_done": true, "tour_done": true}))).await;
+    assert_eq!(r["onboarding_state"], "erledigt");
+    assert!(r["onboarding_at"].is_string());
+    assert_eq!(r["tour_done"], true);
+    // Überspringen ändert einen Abschluss nicht, Wieder-Anbieten öffnet ihn.
+    let (_, r) = call(&app, Method::PUT, "/api/me/onboarding", Some(json!({"skipped": true}))).await;
+    assert_eq!(r["onboarding_state"], "erledigt");
+    let (_, r) = call(&app, Method::PUT, "/api/me/onboarding", Some(json!({"skipped": false}))).await;
+    assert_eq!(r["onboarding_state"], "offen");
+    let (_, me) = call(&app, Method::GET, "/api/me", None).await;
+    assert_eq!(me["onboarding_done"], false);
+}
+
+#[tokio::test]
+async fn onboarding_migration_skips_users_with_habits() {
+    let (app, db) = app_with_db().await;
+    call(&app, Method::POST, "/api/habits", Some(json!({"title": "Alt"}))).await;
+    sqlx::query("UPDATE users SET onboarding_done_at = NULL").execute(&db).await.unwrap();
+    sqlx::query("UPDATE users SET onboarding_done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id IN (SELECT user_id FROM habits)").execute(&db).await.unwrap();
+    let (_, me) = call(&app, Method::GET, "/api/me", None).await;
+    assert_eq!(me["onboarding_state"], "erledigt");
+}
