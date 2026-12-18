@@ -1,0 +1,23 @@
+{
+  "name": "Habits",
+  "short_name": "Habits",
+  "description": "Habit Tracker: abhaken, Serien aufbauen, Ziele erreichen.",
+  "id": "/",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#101113",
+  "theme_color": "#101113",
+  "lang": "de",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Alle erledigt", "short_name": "Alle erledigt", "description": "Alle offenen Habits von heute abhaken", "url": "/#/?alle=1", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Neues Habit", "short_name": "Neu", "url": "/#/habits?neu=1", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Statistik", "short_name": "Statistik", "url": "/#/stats", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

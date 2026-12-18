@@ -1,0 +1,44 @@
+# Docker Compose Stack: habits (Portainer: Stacks -> Add stack -> Repository)
+services:
+  habits:
+    build: .
+    image: ghcr.io/moritzhammer/habits:latest
+    container_name: habits
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: ${HABITS_MEM_LIMIT:-256m}
+    pids_limit: 128
+    ports:
+      # Bei dediziertem Proxy-Netz diesen Block entfernen und im Proxy habits:8080 eintragen.
+      - "${HABITS_BIND_ADDR:-0.0.0.0}:${HABITS_PORT:-8086}:8080"
+    environment:
+      - TZ=Europe/Berlin
+      - MALLOC_ARENA_MAX=2
+      - DATA_DIR=/data
+      # 'authelia' liest Remote-User / Remote-Name aus den Headern des Reverse Proxys.
+      - AUTH_MODE=${AUTH_MODE:-authelia}
+      - DEFAULT_USER=${DEFAULT_USER:-local}
+      # Nur diese Proxy-IPs dürfen Authelia-Header senden. Niemals breite Netze wie 10.0.0.0/8 eintragen.
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1/32}
+      - LOGOUT_URL=${LOGOUT_URL:-}
+      # Radicale-Voreinstellung (jeder Nutzer kann sie unter Mehr überschreiben). {user} wird ersetzt.
+      - CALDAV_URL=${CALDAV_URL:-}
+      - CALDAV_USER=${CALDAV_USER:-}
+      - CALDAV_PASSWORD=${CALDAV_PASSWORD:-}
+      # Wer /widget/* einbetten darf (CSP frame-ancestors), z. B. 'self' https://home.example.com
+      - WIDGET_FRAME_ANCESTORS=${WIDGET_FRAME_ANCESTORS:-'self'}
+    volumes:
+      - habits_data:/data
+    labels:
+      - "wud.watch=false"
+      - "homepage.group=Alltag"
+      - "homepage.name=Habits"
+      - "homepage.href=${HABITS_PUBLIC_URL:-https://habits.example.com}"
+      - "homepage.siteMonitor=${HABITS_MONITOR_URL:-http://127.0.0.1:8086/api/health}"
+
+volumes:
+  habits_data:

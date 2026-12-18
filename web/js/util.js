@@ -1,0 +1,93 @@
+// DOM-Helfer ohne Framework. Nutzerdaten gelangen nur über textContent in die Seite.
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+export function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") for (const [a, b] of Object.entries(v)) el.style.setProperty(a, b);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === "for") el.htmlFor = v;
+    else if (k === "dataset") Object.assign(el.dataset, v);
+    else if (k in el && !k.startsWith("aria") && k !== "list") el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  append(el, kids);
+  return el;
+}
+
+export function s(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+  append(el, kids);
+  return el;
+}
+
+function append(el, kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k == null || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+}
+
+export function clear(el) {
+  el.replaceChildren();
+  return el;
+}
+
+const ICONS = {
+  today: "M5 12.5l4.5 4.5L19 7.5",
+  stats: "M5 20V10M12 20V4M19 20v-7",
+  habits: "M5 7h14M5 12h14M5 17h9",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  plus: "M12 5v14M5 12h14",
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
+  close: "M6 6l12 12M18 6L6 18",
+  bell: "M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4",
+};
+
+export function icon(name) {
+  return s("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "square", "aria-hidden": "true", focusable: "false" }, s("path", { d: ICONS[name] }));
+}
+
+export function flame() {
+  return s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, s("path", { d: "M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z" }));
+}
+
+export const COLORS = ["red", "blue", "yellow", "green", "ink"];
+export const colorVar = (c) => `var(--${COLORS.includes(c) ? c : "blue"})`;
+export const DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const DAY_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+export const monthShort = (i) => MONTHS[i].slice(0, 3);
+
+export const pad = (n) => String(n).padStart(2, "0");
+export function ymd(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+export function parseYmd(str) {
+  const [y, m, d] = str.split("-").map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+export function addDays(str, n) {
+  const d = parseYmd(str);
+  d.setDate(d.getDate() + n);
+  return ymd(d);
+}
+export const todayStr = () => ymd(new Date());
+export function longDate(str) {
+  const d = parseYmd(str);
+  return `${DAY_LONG[d.getDay()]}, ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+export function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+export function rhythmLabel(hb) {
+  if (hb.freq === "weekly") return `${hb.per_week}× pro Woche`;
+  if (hb.freq === "weekdays") return DAY_LABELS.filter((_, i) => hb.weekdays & (1 << i)).join(" ");
+  return "Täglich";
+}
+export const pct = (x) => `${Math.round(x * 100)} %`;
+export const pctW = (x) => `${Math.round(x * 100)}%`;

@@ -1,0 +1,523 @@
+//! Data access and read models for habits, today view, statistics and widgets.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use chrono::{Datelike, Duration, NaiveDate};
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+
+use crate::{
+    error::{AppError, AppResult},
+    schedule::{self, Freq, Schedule},
+};
+
+pub const COLORS: [&str; 5] = ["red", "blue", "yellow", "green", "ink"];
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Habit {
+    pub id: i64,
+    #[serde(skip)]
+    pub uid: String,
+    pub title: String,
+    pub icon: String,
+    pub color: String,
+    pub category_id: Option<i64>,
+    pub goal_id: Option<i64>,
+    pub freq: String,
+    pub per_week: i64,
+    pub weekdays: i64,
+    pub reminder_time: Option<String>,
+    pub reminder_days: i64,
+    pub start_date: String,
+    pub archived: bool,
+    pub sort: i64,
+    pub sync_status: String,
+    pub sync_error: Option<String>,
+}
+
+impl Habit {
+    pub fn schedule(&self) -> Schedule {
+        Schedule {
+            freq: Freq::parse(&self.freq).unwrap_or(Freq::Daily),
+            per_week: self.per_week.clamp(1, 7) as u32,
+            weekdays: (self.weekdays & 127) as u8,
+        }
+    }
+
+    pub fn start(&self) -> NaiveDate {
+        parse_day(&self.start_date).unwrap_or_else(|_| today())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HabitInput {
+    pub title: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default = "default_color")]
+    pub color: String,
+    pub category_id: Option<i64>,
+    pub goal_id: Option<i64>,
+    #[serde(default = "default_freq")]
+    pub freq: String,
+    #[serde(default = "one")]
+    pub per_week: i64,
+    #[serde(default = "all_days")]
+    pub weekdays: i64,
+    pub reminder_time: Option<String>,
+    #[serde(default = "all_days")]
+    pub reminder_days: i64,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+fn default_color() -> String {
+    "blue".into()
+}
+fn default_freq() -> String {
+    "daily".into()
+}
+fn one() -> i64 {
+    1
+}
+fn all_days() -> i64 {
+    127
+}
+
+pub fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+pub fn parse_day(s: &str) -> AppResult<NaiveDate> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| AppError::BadRequest("Datum im Format JJJJ-MM-TT erwartet.".into()))
+}
+
+/// Accepts dates up to one day ahead (clients in other time zones) and at most 5 years back.
+pub fn checked_day(s: Option<&str>) -> AppResult<NaiveDate> {
+    let Some(s) = s else { return Ok(today()) };
+    let d = parse_day(s)?;
+    if d > today() + Duration::days(1) {
+        return Err(AppError::BadRequest("Zukünftige Tage können nicht abgehakt werden.".into()));
+    }
+    if d < today() - Duration::days(365 * 5) {
+        return Err(AppError::BadRequest("Datum liegt zu weit zurück.".into()));
+    }
+    Ok(d)
+}
+
+pub fn fmt(d: NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+impl HabitInput {
+    pub fn validate(&mut self) -> AppResult<()> {
+        self.title = self.title.trim().to_string();
+        if self.title.is_empty() || self.title.chars().count() > 80 {
+            return Err(AppError::BadRequest("Der Name braucht 1 bis 80 Zeichen.".into()));
+        }
+        self.icon = self.icon.trim().chars().take(4).collect();
+        if !COLORS.contains(&self.color.as_str()) {
+            return Err(AppError::BadRequest("Unbekannte Farbe.".into()));
+        }
+        if Freq::parse(&self.freq).is_none() {
+            return Err(AppError::BadRequest("Unbekannter Rhythmus.".into()));
+        }
+        if !(1..=7).contains(&self.per_week) {
+            return Err(AppError::BadRequest("Pro Woche sind 1 bis 7 Mal möglich.".into()));
+        }
+        self.weekdays &= 127;
+        if self.freq == "weekdays" && self.weekdays == 0 {
+            return Err(AppError::BadRequest("Mindestens ein Wochentag nötig.".into()));
+        }
+        self.reminder_days &= 127;
+        if self.reminder_days == 0 {
+            self.reminder_days = 127;
+        }
+        self.reminder_time = self.reminder_time.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        if let Some(t) = &self.reminder_time {
+            let ok = t.len() == 5
+                && t.as_bytes()[2] == b':'
+                && t[..2].parse::<u32>().is_ok_and(|h| h < 24)
+                && t[3..].parse::<u32>().is_ok_and(|m| m < 60);
+            if !ok {
+                return Err(AppError::BadRequest("Uhrzeit im Format HH:MM erwartet.".into()));
+            }
+        }
+        Ok(())
+    }
+}
+
+const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
+    reminder_days, start_date, archived, sort, sync_status, sync_error";
+
+pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
+    let sql = format!(
+        "SELECT {HABIT_COLS} FROM habits WHERE user_id = ? {} ORDER BY archived, sort, id",
+        if with_archived { "" } else { "AND archived = 0" }
+    );
+    Ok(sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql)).bind(user_id).fetch_all(db).await?)
+}
+
+pub async fn get_habit(db: &SqlitePool, user_id: i64, id: i64) -> AppResult<Habit> {
+    let sql = format!("SELECT {HABIT_COLS} FROM habits WHERE id = ? AND user_id = ?");
+    sqlx::query_as::<_, Habit>(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))
+}
+
+/// Verifies that the optional category and goal belong to the user.
+pub async fn check_refs(db: &SqlitePool, user_id: i64, category: Option<i64>, goal: Option<i64>) -> AppResult<()> {
+    if let Some(c) = category {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ? AND user_id = ?")
+            .bind(c)
+            .bind(user_id)
+            .fetch_one(db)
+            .await?;
+        if n == 0 {
+            return Err(AppError::BadRequest("Kategorie unbekannt.".into()));
+        }
+    }
+    if let Some(g) = goal {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE id = ? AND user_id = ?")
+            .bind(g)
+            .bind(user_id)
+            .fetch_one(db)
+            .await?;
+        if n == 0 {
+            return Err(AppError::BadRequest("Ziel unbekannt.".into()));
+        }
+    }
+    Ok(())
+}
+
+/// All completion days of the user's habits.
+pub async fn load_days(db: &SqlitePool, user_id: i64) -> AppResult<HashMap<i64, BTreeSet<NaiveDate>>> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT c.habit_id, c.day FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let mut map: HashMap<i64, BTreeSet<NaiveDate>> = HashMap::new();
+    for (id, day) in rows {
+        if let Ok(d) = parse_day(&day) {
+            map.entry(id).or_default().insert(d);
+        }
+    }
+    Ok(map)
+}
+
+pub async fn set_check(db: &SqlitePool, habit_id: i64, day: NaiveDate, done: bool) -> AppResult<()> {
+    if done {
+        sqlx::query("INSERT OR IGNORE INTO checks (habit_id, day) VALUES (?, ?)").bind(habit_id).bind(fmt(day)).execute(db).await?;
+    } else {
+        sqlx::query("DELETE FROM checks WHERE habit_id = ? AND day = ?").bind(habit_id).bind(fmt(day)).execute(db).await?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- Heute
+
+#[derive(Debug, Serialize)]
+pub struct Item {
+    pub habit: Habit,
+    pub done: bool,
+    /// Needs a check on this day (open and scheduled).
+    pub open: bool,
+    /// Done today or, for weekly habits, the weekly target is already met.
+    pub complete: bool,
+    pub week_done: u32,
+    pub week_target: u32,
+    pub streak: u32,
+    pub best: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    pub total: u32,
+    pub complete: u32,
+    pub open: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Today {
+    pub date: String,
+    pub is_today: bool,
+    pub items: Vec<Item>,
+    pub summary: Summary,
+}
+
+pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppResult<Today> {
+    let habits = list_habits(db, user_id, false).await?;
+    let days = load_days(db, user_id).await?;
+    let empty = BTreeSet::new();
+    let mut items = Vec::new();
+    for h in habits {
+        let s = h.schedule();
+        let set = days.get(&h.id).unwrap_or(&empty);
+        let done = set.contains(&date);
+        let week_done = schedule::week_count(set, date);
+        let week_target = if s.freq == Freq::Weekly { s.per_week } else { 0 };
+        let scheduled = s.scheduled_on(date);
+        if !scheduled && !done {
+            continue;
+        }
+        if h.start() > date && !done {
+            continue;
+        }
+        let weekly_met = s.freq == Freq::Weekly && week_done >= s.per_week;
+        let (streak, best) = schedule::streaks(&s, h.start(), set, date);
+        items.push(Item {
+            open: !done && !weekly_met,
+            complete: done || weekly_met,
+            done,
+            week_done,
+            week_target,
+            streak,
+            best,
+            habit: h,
+        });
+    }
+    let summary = Summary {
+        total: items.len() as u32,
+        complete: items.iter().filter(|i| i.complete).count() as u32,
+        open: items.iter().filter(|i| i.open).count() as u32,
+    };
+    Ok(Today { date: fmt(date), is_today: date == today(), items, summary })
+}
+
+// ---------------------------------------------------------------- Statistik
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Filter {
+    pub habit: Option<i64>,
+    pub category: Option<i64>,
+    pub goal: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HabitStat {
+    pub id: i64,
+    pub title: String,
+    pub icon: String,
+    pub color: String,
+    pub streak: u32,
+    pub best: u32,
+    pub total: u32,
+    pub rate30: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Stats {
+    pub year: i32,
+    pub first_year: i32,
+    pub days: BTreeMap<String, u32>,
+    pub max: u32,
+    pub total: u32,
+    pub year_total: u32,
+    pub active_days: u32,
+    pub best_streak: u32,
+    pub current_streak: u32,
+    pub rate30: f64,
+    pub weekdays: [u32; 7],
+    pub months: [u32; 12],
+    pub habits: Vec<HabitStat>,
+}
+
+fn matches(h: &Habit, f: &Filter) -> bool {
+    f.habit.is_none_or(|v| v == h.id)
+        && f.category.is_none_or(|v| Some(v) == h.category_id)
+        && f.goal.is_none_or(|v| Some(v) == h.goal_id)
+}
+
+fn rate(h: &Habit, set: &BTreeSet<NaiveDate>, end: NaiveDate, window: i64) -> f64 {
+    let from = (end - Duration::days(window - 1)).max(h.start());
+    let expected = h.schedule().expected(from, end);
+    if expected <= 0.0 {
+        return 0.0;
+    }
+    let done = set.range(from..=end).count() as f64;
+    (done / expected).min(1.0)
+}
+
+pub async fn stats(db: &SqlitePool, user_id: i64, year: Option<i32>, f: &Filter) -> AppResult<Stats> {
+    let now = today();
+    let year = year.unwrap_or_else(|| now.year()).clamp(2000, now.year() + 1);
+    let all = list_habits(db, user_id, f.habit.is_some()).await?;
+    let habits: Vec<Habit> = all.into_iter().filter(|h| matches(h, f)).collect();
+    let days = load_days(db, user_id).await?;
+    let empty = BTreeSet::new();
+
+    let mut per_day: BTreeMap<NaiveDate, u32> = BTreeMap::new();
+    let mut stats_out = Vec::new();
+    let (mut total, mut rate_sum, mut rate_n) = (0u32, 0.0, 0u32);
+    let mut best_streak = 0;
+    let mut current_streak = 0;
+    let mut first_year = now.year();
+    for h in &habits {
+        let set = days.get(&h.id).unwrap_or(&empty);
+        for d in set {
+            *per_day.entry(*d).or_default() += 1;
+        }
+        if let Some(first) = set.iter().next() {
+            first_year = first_year.min(first.year());
+        }
+        let (streak, best) = schedule::streaks(&h.schedule(), h.start(), set, now);
+        let r = rate(h, set, now, 30);
+        total += set.len() as u32;
+        rate_sum += r;
+        rate_n += 1;
+        best_streak = best_streak.max(best);
+        current_streak = current_streak.max(streak);
+        stats_out.push(HabitStat {
+            id: h.id,
+            title: h.title.clone(),
+            icon: h.icon.clone(),
+            color: h.color.clone(),
+            streak,
+            best,
+            total: set.len() as u32,
+            rate30: r,
+        });
+    }
+
+    let mut weekdays = [0u32; 7];
+    let mut months = [0u32; 12];
+    let mut year_days = BTreeMap::new();
+    let mut year_total = 0;
+    for (d, n) in &per_day {
+        weekdays[d.weekday().num_days_from_monday() as usize] += n;
+        if d.year() == year {
+            months[d.month0() as usize] += n;
+            year_total += n;
+            year_days.insert(fmt(*d), *n);
+        }
+    }
+    Ok(Stats {
+        year,
+        first_year,
+        max: year_days.values().copied().max().unwrap_or(0),
+        days: year_days,
+        total,
+        year_total,
+        active_days: per_day.len() as u32,
+        best_streak,
+        current_streak,
+        rate30: if rate_n > 0 { rate_sum / rate_n as f64 } else { 0.0 },
+        weekdays,
+        months,
+        habits: stats_out,
+    })
+}
+
+// ---------------------------------------------------------------- Ziele
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub sort: i64,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct GoalRow {
+    pub id: i64,
+    pub title: String,
+    pub color: String,
+    pub target_date: Option<String>,
+    pub archived: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GoalOut {
+    #[serde(flatten)]
+    pub goal: GoalRow,
+    pub habit_ids: Vec<i64>,
+    pub rate30: f64,
+}
+
+pub async fn goals(db: &SqlitePool, user_id: i64) -> AppResult<Vec<GoalOut>> {
+    let rows = sqlx::query_as::<_, GoalRow>(
+        "SELECT id, title, color, target_date, archived FROM goals WHERE user_id = ? ORDER BY archived, id",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let habits = list_habits(db, user_id, false).await?;
+    let days = load_days(db, user_id).await?;
+    let empty = BTreeSet::new();
+    let now = today();
+    Ok(rows
+        .into_iter()
+        .map(|g| {
+            let mine: Vec<&Habit> = habits.iter().filter(|h| h.goal_id == Some(g.id)).collect();
+            let rate30 = if mine.is_empty() {
+                0.0
+            } else {
+                mine.iter().map(|h| rate(h, days.get(&h.id).unwrap_or(&empty), now, 30)).sum::<f64>() / mine.len() as f64
+            };
+            GoalOut { habit_ids: mine.iter().map(|h| h.id).collect(), rate30, goal: g }
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------- Widgets
+
+#[derive(Debug, Serialize)]
+pub struct StreakEntry {
+    pub title: String,
+    pub icon: String,
+    pub color: String,
+    pub streak: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WidgetData {
+    pub name: String,
+    pub date: String,
+    pub total: u32,
+    pub complete: u32,
+    pub streaks: Vec<StreakEntry>,
+    /// Completions per day for the last 18 weeks, ending today.
+    pub heat: BTreeMap<String, u32>,
+    pub max: u32,
+    pub week_start: String,
+}
+
+pub async fn widget_data(db: &SqlitePool, user_id: i64, name: String) -> AppResult<WidgetData> {
+    let now = today();
+    let view = today_view(db, user_id, now).await?;
+    let mut streaks: Vec<StreakEntry> = view
+        .items
+        .iter()
+        .filter(|i| i.streak > 0)
+        .map(|i| StreakEntry { title: i.habit.title.clone(), icon: i.habit.icon.clone(), color: i.habit.color.clone(), streak: i.streak })
+        .collect();
+    streaks.sort_by(|a, b| b.streak.cmp(&a.streak));
+    streaks.truncate(5);
+    let from = schedule::week_start(now) - Duration::days(7 * 17);
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT c.day, COUNT(*) FROM checks c JOIN habits h ON h.id = c.habit_id
+         WHERE h.user_id = ? AND h.archived = 0 AND c.day >= ? AND c.day <= ? GROUP BY c.day",
+    )
+    .bind(user_id)
+    .bind(fmt(from))
+    .bind(fmt(now))
+    .fetch_all(db)
+    .await?;
+    let heat: BTreeMap<String, u32> = rows.into_iter().map(|(d, n)| (d, n as u32)).collect();
+    Ok(WidgetData {
+        name,
+        date: view.date,
+        total: view.summary.total,
+        complete: view.summary.complete,
+        max: heat.values().copied().max().unwrap_or(0),
+        streaks,
+        heat,
+        week_start: fmt(from),
+    })
+}

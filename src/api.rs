@@ -1,0 +1,441 @@
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    middleware,
+    routing::{get, post, put},
+    Extension, Json, Router,
+};
+use chrono::Datelike;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::{
+    auth::{require_user, CurrentUser},
+    caldav::{self, ReminderHabit},
+    error::{AppError, AppResult},
+    habits::{self, Filter, Habit, HabitInput, COLORS},
+    state::AppState,
+    widget,
+};
+
+pub fn router(state: AppState) -> Router<AppState> {
+    let private = Router::new()
+        .route("/api/me", get(me))
+        .route("/api/today", get(today))
+        .route("/api/check-all", post(check_all))
+        .route("/api/habits", get(list_habits).post(create_habit))
+        .route("/api/habits/order", put(order_habits))
+        .route("/api/habits/{id}", put(update_habit).delete(delete_habit))
+        .route("/api/habits/{id}/check", put(check_habit))
+        .route("/api/categories", get(list_categories).post(create_category))
+        .route("/api/categories/{id}", put(update_category).delete(delete_category))
+        .route("/api/goals", get(list_goals).post(create_goal))
+        .route("/api/goals/{id}", put(update_goal).delete(delete_goal))
+        .route("/api/stats", get(stats))
+        .route("/api/widget-data", get(widget_data))
+        .route("/api/settings", get(get_settings).put(put_settings))
+        .route("/api/settings/caldav-test", post(caldav_test))
+        .route("/api/settings/widget-key", post(rotate_widget_key))
+        .route("/api/sync", post(sync_all))
+        .route_layer(middleware::from_fn_with_state(state, require_user));
+    Router::new()
+        .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/api/widget", get(widget::widget_json))
+        .route("/widget/{*rest}", get(widget::widget_route))
+        .merge(private)
+}
+
+#[derive(Deserialize)]
+struct DateQuery {
+    date: Option<String>,
+}
+
+async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> Json<Value> {
+    Json(json!({
+        "username": u.username,
+        "display_name": u.display_name.clone().unwrap_or_else(|| u.username.clone()),
+        "logout_url": s.config.logout_url,
+        "today": habits::fmt(habits::today()),
+        "weekday": habits::today().weekday().num_days_from_monday(),
+    }))
+}
+
+async fn today(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<DateQuery>) -> AppResult<Json<habits::Today>> {
+    let date = habits::checked_day(q.date.as_deref())?;
+    Ok(Json(habits::today_view(&s.db, u.id, date).await?))
+}
+
+// ------------------------------------------------------------ Habits
+
+async fn list_habits(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Vec<Habit>>> {
+    Ok(Json(habits::list_habits(&s.db, u.id, true).await?))
+}
+
+async fn create_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(mut input): Json<HabitInput>) -> AppResult<(StatusCode, Json<Habit>)> {
+    input.validate()?;
+    habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
+    let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
+            reminder_time, reminder_days, start_date, archived, sort, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING id",
+    )
+    .bind(u.id)
+    .bind(ulid::Ulid::new().to_string().to_lowercase())
+    .bind(&input.title)
+    .bind(&input.icon)
+    .bind(&input.color)
+    .bind(input.category_id)
+    .bind(input.goal_id)
+    .bind(&input.freq)
+    .bind(input.per_week)
+    .bind(input.weekdays)
+    .bind(&input.reminder_time)
+    .bind(input.reminder_days)
+    .bind(habits::fmt(habits::today()))
+    .bind(input.archived)
+    .bind(sort)
+    .fetch_one(&s.db)
+    .await?;
+    spawn_sync(&s, &u, vec![id]);
+    Ok((StatusCode::CREATED, Json(habits::get_habit(&s.db, u.id, id).await?)))
+}
+
+async fn update_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(mut input): Json<HabitInput>) -> AppResult<Json<Habit>> {
+    habits::get_habit(&s.db, u.id, id).await?;
+    input.validate()?;
+    habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
+    sqlx::query(
+        "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, sync_status = 'pending', sync_error = NULL
+         WHERE id = ? AND user_id = ?",
+    )
+    .bind(&input.title)
+    .bind(&input.icon)
+    .bind(&input.color)
+    .bind(input.category_id)
+    .bind(input.goal_id)
+    .bind(&input.freq)
+    .bind(input.per_week)
+    .bind(input.weekdays)
+    .bind(&input.reminder_time)
+    .bind(input.reminder_days)
+    .bind(input.archived)
+    .bind(id)
+    .bind(u.id)
+    .execute(&s.db)
+    .await?;
+    spawn_sync(&s, &u, vec![id]);
+    Ok(Json(habits::get_habit(&s.db, u.id, id).await?))
+}
+
+async fn delete_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    let h = habits::get_habit(&s.db, u.id, id).await?;
+    sqlx::query("DELETE FROM habits WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
+    // Remove the calendar event of the deleted habit in the background.
+    let reminder = ReminderHabit { uid: h.uid, title: h.title, reminder_time: None, reminder_days: 127, archived: true };
+    let (state, user) = (s.clone(), u.clone());
+    tokio::spawn(async move {
+        if let Ok(Some(t)) = target_for(&state, &user).await {
+            if let Err(e) = caldav::sync_habit(&state, &t, &reminder, habits::today()).await {
+                tracing::warn!("Kalenderereignis konnte nicht gelöscht werden: {e:#}");
+            }
+        }
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Order {
+    ids: Vec<i64>,
+}
+
+async fn order_habits(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(o): Json<Order>) -> AppResult<StatusCode> {
+    let mut tx = s.db.begin().await?;
+    for (i, id) in o.ids.iter().enumerate() {
+        sqlx::query("UPDATE habits SET sort = ? WHERE id = ? AND user_id = ?").bind(i as i64 + 1).bind(id).bind(u.id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct CheckBody {
+    date: Option<String>,
+    done: bool,
+}
+
+async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
+    let date = habits::checked_day(b.date.as_deref())?;
+    habits::get_habit(&s.db, u.id, id).await?;
+    habits::set_check(&s.db, id, date, b.done).await?;
+    Ok(Json(habits::today_view(&s.db, u.id, date).await?))
+}
+
+/// Marks everything that is still open on that day as done.
+async fn check_all(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(b): Json<DateQuery>) -> AppResult<Json<habits::Today>> {
+    let date = habits::checked_day(b.date.as_deref())?;
+    let view = habits::today_view(&s.db, u.id, date).await?;
+    for item in view.items.iter().filter(|i| i.open) {
+        habits::set_check(&s.db, item.habit.id, date, true).await?;
+    }
+    Ok(Json(habits::today_view(&s.db, u.id, date).await?))
+}
+
+// ------------------------------------------------------------ Kategorien und Ziele
+
+#[derive(Deserialize)]
+struct NameInput {
+    name: Option<String>,
+    title: Option<String>,
+    #[serde(default = "red")]
+    color: String,
+    target_date: Option<String>,
+    #[serde(default)]
+    archived: bool,
+}
+
+fn red() -> String {
+    "red".into()
+}
+
+fn clean_name(v: &Option<String>) -> AppResult<String> {
+    let v = v.as_deref().unwrap_or("").trim().to_string();
+    if v.is_empty() || v.chars().count() > 60 {
+        return Err(AppError::BadRequest("Der Name braucht 1 bis 60 Zeichen.".into()));
+    }
+    Ok(v)
+}
+
+fn clean_color(c: &str) -> AppResult<()> {
+    COLORS.contains(&c).then_some(()).ok_or_else(|| AppError::BadRequest("Unbekannte Farbe.".into()))
+}
+
+async fn list_categories(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Vec<habits::Category>>> {
+    Ok(Json(sqlx::query_as("SELECT id, name, color, sort FROM categories WHERE user_id = ? ORDER BY sort, id").bind(u.id).fetch_all(&s.db).await?))
+}
+
+async fn create_category(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<NameInput>) -> AppResult<(StatusCode, Json<habits::Category>)> {
+    let name = clean_name(&i.name)?;
+    clean_color(&i.color)?;
+    let row = sqlx::query_as(
+        "INSERT INTO categories (user_id, name, color, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM categories WHERE user_id = ?))
+         RETURNING id, name, color, sort",
+    )
+    .bind(u.id)
+    .bind(name)
+    .bind(&i.color)
+    .bind(u.id)
+    .fetch_one(&s.db)
+    .await?;
+    Ok((StatusCode::CREATED, Json(row)))
+}
+
+async fn update_category(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(i): Json<NameInput>) -> AppResult<Json<habits::Category>> {
+    let name = clean_name(&i.name)?;
+    clean_color(&i.color)?;
+    let row = sqlx::query_as("UPDATE categories SET name = ?, color = ? WHERE id = ? AND user_id = ? RETURNING id, name, color, sort")
+        .bind(name)
+        .bind(&i.color)
+        .bind(id)
+        .bind(u.id)
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Kategorie nicht gefunden.".into()))?;
+    Ok(Json(row))
+}
+
+async fn delete_category(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    sqlx::query("DELETE FROM categories WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_goals(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Vec<habits::GoalOut>>> {
+    Ok(Json(habits::goals(&s.db, u.id).await?))
+}
+
+fn clean_target(i: &NameInput) -> AppResult<Option<String>> {
+    match i.target_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(d) => Ok(Some(habits::fmt(habits::parse_day(d)?))),
+        None => Ok(None),
+    }
+}
+
+async fn create_goal(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<NameInput>) -> AppResult<(StatusCode, Json<Value>)> {
+    let title = clean_name(&i.title)?;
+    clean_color(&i.color)?;
+    let target = clean_target(&i)?;
+    let id: i64 = sqlx::query_scalar("INSERT INTO goals (user_id, title, color, target_date) VALUES (?, ?, ?, ?) RETURNING id")
+        .bind(u.id)
+        .bind(title)
+        .bind(&i.color)
+        .bind(target)
+        .fetch_one(&s.db)
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
+}
+
+async fn update_goal(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(i): Json<NameInput>) -> AppResult<StatusCode> {
+    let title = clean_name(&i.title)?;
+    clean_color(&i.color)?;
+    let target = clean_target(&i)?;
+    let r = sqlx::query("UPDATE goals SET title = ?, color = ?, target_date = ?, archived = ? WHERE id = ? AND user_id = ?")
+        .bind(title)
+        .bind(&i.color)
+        .bind(target)
+        .bind(i.archived)
+        .bind(id)
+        .bind(u.id)
+        .execute(&s.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound("Ziel nicht gefunden.".into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_goal(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    sqlx::query("DELETE FROM goals WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------------------------ Statistik und Widgets
+
+#[derive(Deserialize)]
+struct StatsQuery {
+    year: Option<i32>,
+    habit: Option<i64>,
+    category: Option<i64>,
+    goal: Option<i64>,
+}
+
+async fn stats(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<StatsQuery>) -> AppResult<Json<habits::Stats>> {
+    let f = Filter { habit: q.habit, category: q.category, goal: q.goal };
+    Ok(Json(habits::stats(&s.db, u.id, q.year, &f).await?))
+}
+
+async fn widget_data(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<habits::WidgetData>> {
+    let name = u.display_name.clone().unwrap_or_else(|| u.username.clone());
+    Ok(Json(habits::widget_data(&s.db, u.id, name).await?))
+}
+
+// ------------------------------------------------------------ Einstellungen und Radicale
+
+#[derive(sqlx::FromRow)]
+struct UserRow {
+    caldav_url: Option<String>,
+    caldav_user: Option<String>,
+    caldav_password: Option<String>,
+    widget_key: Option<String>,
+}
+
+async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
+    Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
+}
+
+async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
+    let r = user_row(s, u.id).await?;
+    Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), r.caldav_password.as_deref()))
+}
+
+async fn get_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
+    let r = user_row(&s, u.id).await?;
+    let target = target_for(&s, &u).await?;
+    Ok(Json(json!({
+        "caldav_url": r.caldav_url.unwrap_or_default(),
+        "caldav_user": r.caldav_user.unwrap_or_default(),
+        "has_password": r.caldav_password.is_some_and(|p| !p.is_empty()),
+        "caldav_configured": target.is_some(),
+        "caldav_default_url": s.config.caldav_url,
+        "widget_key": r.widget_key,
+    })))
+}
+
+#[derive(Deserialize)]
+struct SettingsInput {
+    caldav_url: String,
+    caldav_user: String,
+    /// `None` keeps the stored password, an empty string removes it.
+    password: Option<String>,
+}
+
+async fn put_settings(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<SettingsInput>) -> AppResult<Json<Value>> {
+    let url = i.caldav_url.trim();
+    if !url.is_empty() {
+        let parsed = url::Url::parse(url).map_err(|_| AppError::BadRequest("Die Kalender-URL ist ungültig.".into()))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(AppError::BadRequest("Die Kalender-URL muss mit http oder https beginnen.".into()));
+        }
+    }
+    sqlx::query("UPDATE users SET caldav_url = ?, caldav_user = ? WHERE id = ?")
+        .bind(url)
+        .bind(i.caldav_user.trim())
+        .bind(u.id)
+        .execute(&s.db)
+        .await?;
+    if let Some(p) = &i.password {
+        sqlx::query("UPDATE users SET caldav_password = ? WHERE id = ?").bind(p).bind(u.id).execute(&s.db).await?;
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?;
+    spawn_sync(&s, &u, ids);
+    get_settings(State(s), Extension(u)).await
+}
+
+async fn caldav_test(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
+    let Some(t) = target_for(&s, &u).await? else {
+        return Err(AppError::BadRequest("Noch kein Kalender eingetragen.".into()));
+    };
+    caldav::test_connection(&s, &t).await.map_err(|e| AppError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn rotate_widget_key(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
+    let key = widget::new_key()?;
+    sqlx::query("UPDATE users SET widget_key = ? WHERE id = ?").bind(&key).bind(u.id).execute(&s.db).await?;
+    Ok(Json(json!({ "widget_key": key })))
+}
+
+/// Writes all reminders again, waits for the result and reports the per-habit status.
+async fn sync_all(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Vec<Habit>>> {
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?;
+    sync_habits(&s, &u, &ids).await;
+    Ok(Json(habits::list_habits(&s.db, u.id, true).await?))
+}
+
+fn spawn_sync(s: &AppState, u: &CurrentUser, ids: Vec<i64>) {
+    let (s, u) = (s.clone(), u.clone());
+    tokio::spawn(async move { sync_habits(&s, &u, &ids).await });
+}
+
+async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
+    let target = match target_for(s, u).await {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!("Kalender-Einstellungen nicht lesbar: {e}");
+            return;
+        }
+    };
+    for id in ids {
+        let Ok(h) = habits::get_habit(&s.db, u.id, *id).await else { continue };
+        let (status, error) = match (&target, h.reminder_time.is_some() || h.archived) {
+            (_, false) if h.sync_status == "off" => ("off", None),
+            (None, false) => ("off", None),
+            (None, true) => ("nocal", None),
+            (Some(t), _) => {
+                let rh = ReminderHabit {
+                    uid: h.uid.clone(),
+                    title: h.title.clone(),
+                    reminder_time: h.reminder_time.clone(),
+                    reminder_days: (h.reminder_days & 127) as u8,
+                    archived: h.archived,
+                };
+                match caldav::sync_habit(s, t, &rh, habits::today()).await {
+                    Ok(()) if h.reminder_time.is_none() || h.archived => ("off", None),
+                    Ok(()) => ("ok", None),
+                    Err(e) => ("error", Some(format!("{e:#}"))),
+                }
+            }
+        };
+        let _ = sqlx::query("UPDATE habits SET sync_status = ?, sync_error = ? WHERE id = ?").bind(status).bind(error).bind(id).execute(&s.db).await;
+    }
+}
