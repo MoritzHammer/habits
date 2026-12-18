@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, hooks, mood, pauses, portability, public, push, review, sharing,
+    achievements, hooks, mood, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -33,6 +33,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/goals", get(list_goals).post(create_goal))
         .route("/api/goals/{id}", put(update_goal).delete(delete_goal))
         .route("/api/stats", get(stats))
+        .route("/api/routine", get(routine::get).put(routine::put))
         .route("/api/pauses", get(pauses::list).post(pauses::create))
         .route("/api/pauses/{id}", axum::routing::delete(pauses::delete))
         .route("/api/tokens", get(hooks::list).post(hooks::create))
@@ -117,7 +118,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, nudge = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -137,6 +138,11 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
     .bind(input.after_id)
+    .bind(&input.work_from)
+    .bind(&input.work_to)
+    .bind(&input.free_from)
+    .bind(&input.free_to)
+    .bind(input.nudge)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)

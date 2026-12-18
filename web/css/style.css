@@ -341,3 +341,19 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .cheer-row { display: flex; gap: .5rem; }
 .cheer-btn { min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--paper); font-size: 1.25rem; cursor: pointer; }
 .cheer-btn:disabled { opacity: .4; cursor: default; }
+
+/* Tagesroutine */
+.routine-label { min-width: 5.5rem; }
+.view-seg { margin-block: .5rem; }
+.day-type { display: inline-block; padding: .125rem .5rem; border: 1px solid var(--line-strong); border-radius: 999px; font: 600 .75rem var(--font-sans); }
+.day-type--free { border-color: var(--blue); color: var(--blue); }
+.day-type--vacation { border-color: var(--yellow); }
+.plan-time { display: flex; align-items: baseline; gap: .5rem; margin: 1rem 0 .25rem; font: 700 .875rem var(--font-sans); }
+.plan-time.is-now { color: var(--red); }
+.plan-time.is-late { color: var(--red); }
+.plan-time small { font-weight: 500; color: var(--muted); }
+.plan-list { list-style: none; padding: 0; margin: 0; }
+.plan-mode .week-strip { display: none; }
+.week-head[hidden] { display: none; }
+.day-type { margin-top: .5rem; }
+.chips--wrap { flex-wrap: wrap; overflow: visible; }

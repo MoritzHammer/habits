@@ -515,3 +515,36 @@ async fn group_cheers_and_group_streak() {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cheers WHERE to_user = ? AND seen = 0").bind(anna).fetch_one(&db).await.unwrap();
     assert_eq!(n, 1);
 }
+
+#[tokio::test]
+async fn routine_slots_follow_day_type() {
+    let (app, db) = app_with_db().await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({
+        "title": "Lesen", "work_from": "18:00", "work_to": "19:00", "free_from": "09:00",
+    }))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(h["work_from"], "18:00");
+    assert!(h["free_to"].is_null());
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "work_from": "19:00", "work_to": "18:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "work_from": "25:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Alle Tage Arbeitstag: Fenster vom Arbeitstag.
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 127, "nudge_minutes": 45}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["day_type"], "work");
+    assert_eq!(t["items"][0]["slot"]["from"], "18:00");
+    // Kein Tag Arbeitstag: freies Fenster.
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 0, "nudge_minutes": 45}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!((t["day_type"].clone(), t["items"][0]["slot"]["from"].clone()), (json!("free"), json!("09:00")));
+    // Urlaub für alle Habits geht vor.
+    call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 127, "nudge_minutes": 45}))).await;
+    sqlx::query("INSERT INTO pauses (user_id, habit_id, start_date, end_date) SELECT id, NULL, ?, ? FROM users").bind(day(-1)).bind(day(1)).execute(&db).await.unwrap();
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!((t["day_type"].clone(), t["items"][0]["slot"]["from"].clone()), (json!("vacation"), json!("09:00")));
+    let (st, _) = call(&app, Method::PUT, "/api/routine", Some(json!({"workdays": 200, "nudge_minutes": 45}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, r) = call(&app, Method::GET, "/api/routine", None).await;
+    assert_eq!(r["nudge_minutes"], 45);
+}

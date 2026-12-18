@@ -40,7 +40,7 @@ export async function openEditor(habit, { onSaved } = {}) {
   const [cats, goals, st, all] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits")]);
   const f = habit
     ? { ...habit }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, work_from: null, work_to: null, free_from: null, free_to: null, nudge: true };
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -133,6 +133,14 @@ export async function openEditor(habit, { onSaved } = {}) {
   const remDays = h("div", { class: "field", hidden: !f.reminder_time }, h("span", { class: "label" }, "Erinnern an"), dayPicker(f.reminder_days, (m) => { f.reminder_days = m; }));
   time.addEventListener("input", () => { remDays.hidden = !time.value; remMore.hidden = !time.value; });
 
+  const tin = (key, label) => h("input", { class: "input", type: "time", value: f[key] || "", "aria-label": label, oninput: (e) => { f[key] = e.target.value || null; } });
+  const nudgeSw = h("input", { type: "checkbox", role: "switch", checked: !!f.nudge, onchange: () => { f.nudge = nudgeSw.checked; } });
+  const routineBox = h("div", { class: "stack-sm" },
+    h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, "Arbeitstag"), tin("work_from", "Arbeitstag, von"), h("span", { class: "meta-label" }, "bis"), tin("work_to", "Arbeitstag, bis")),
+    h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, "Frei"), tin("free_from", "Wochenende und Urlaub, von"), h("span", { class: "meta-label" }, "bis"), tin("free_to", "Wochenende und Urlaub, bis")),
+    h("p", { class: "hint" }, "Wann im Tag das Habit drankommt. Frei gilt am Wochenende und im Urlaub, leer heißt: wie am Arbeitstag. Die Tagesroutine steht in der Heute-Ansicht."),
+    h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Nachfragen, wenn offen"), h("br"), h("span", { class: "meta-label" }, "Eine Stunde nach Beginn, Zeit einstellbar unter Mehr")), nudgeSw));
+
   const body = [
     h("div", { class: "field" }, h("label", { for: "f-title" }, "Name"), title),
     h("div", { class: "field" }, h("span", { class: "label" }, "Farbe"), colorPicker(f.color, (c) => { f.color = c; })),
@@ -149,6 +157,7 @@ export async function openEditor(habit, { onSaved } = {}) {
       h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
     remMore,
     remDays,
+    h("div", { class: "field" }, h("span", { class: "label" }, "Tagesroutine"), routineBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Öffentlich"), pubBox),
   ];
