@@ -207,3 +207,16 @@ Neue Nutzer sehen beim ersten Start einen Einrichtungsassistenten, aufgebaut wie
 - Nutzer, die schon Habits haben (auch beim Update von einer älteren Version), sehen den Assistenten nicht.
 - Unter **Mehr, Einrichtung und Tour** startest du ihn jederzeit neu und kannst das Anbieten abschalten. Die **Tour** hebt Elemente der echten Oberfläche hervor (Heute, Ziele, Gruppen, Statistik, Einstellungen), startet nie von selbst und endet mit Beenden oder Esc.
 - Der Fortschritt liegt in der Datenbank (`onboarding_done_at`, `onboarding_skipped`, `tour_done_at`), nichts davon verlässt den Server.
+
+## 16. Bibliothek verknüpfen: Lesen-Habit abhaken lassen
+
+Die App kann deine [Bibliothek](https://github.com/MoritzHammer/library) (library) abfragen und ein Lesen-Habit abhaken, sobald du dort gelesen hast. Die Bibliothek wird nur gelesen und nicht verändert, es ist keine Änderung an ihr nötig.
+
+1. In der Bibliothek einen **Widget-Schlüssel** anlegen (Einstellungen, Widgets, beginnt mit `wgt_`).
+2. In Habits unter Mehr, Daten und Automationen, **Bibliothek verknüpfen**: Adresse der Bibliothek (zum Beispiel `https://library.example.org`) und den Schlüssel eintragen. Der Schlüssel wird verschlüsselt gespeichert (Abschnitt Geheimnisse) und nur an diese Adresse geschickt. Er gehört nie ins Repository.
+3. Unten die Habits wählen, die abgehakt werden sollen. Bei einem Ja/Nein-Habit stellst du ein, ab wie vielen Seiten es als erledigt gilt (Standard 1). Ein Zahl-Habit (zum Beispiel "Seiten lesen", Ziel 20) bekommt die gelesenen Seiten als Wert.
+
+Der Abgleich läuft alle fünf Minuten und mit "Jetzt abgleichen". Die Bibliothek nennt die Seiten dieses Monats. Die App rechnet daraus den Zuwachs seit dem letzten Abgleich und zählt ihn zum heutigen Tag. Nach dem ersten Verbinden gilt der aktuelle Stand als Ausgangspunkt, vorher Gelesenes hakt also nichts ab. Es wird nie etwas zurückgenommen: Von Hand Abgehaktes oder Übersprungenes bleibt, und ein Zahlwert wird nie kleiner.
+
+**Optional und genauer:** Liefert die Bibliothek in `/api/widget` zusätzlich das Feld `seiten_heute` (Seiten heute, aus den Lesesitzungen des Tages), nutzt die App es direkt und rechnet nicht mehr über den Monatswert. Das ist eine kleine Änderung in der Bibliothek (die Zahl `pages_today` gibt es dort intern schon), die App funktioniert auch ohne.
+

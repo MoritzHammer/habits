@@ -10,6 +10,7 @@ mod config;
 mod error;
 mod habits;
 mod hooks;
+mod library;
 mod mood;
 mod ntfy;
 mod onboarding;
@@ -94,6 +95,7 @@ async fn main() -> anyhow::Result<()> {
     secrets::migrate(&state.db).await.context("Geheimnisse konnten nicht verschlüsselt werden")?;
     push::spawn_scheduler(state.clone());
     calsub::spawn_scheduler(state.clone());
+    library::spawn_scheduler(state.clone());
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| format!("Bind auf {addr} fehlgeschlagen"))?;
     tracing::info!("habits läuft auf {addr}");

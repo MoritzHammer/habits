@@ -4,6 +4,7 @@ import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
 import { shortcutList, openShortcutsDialog } from "./shortcuts.js";
+import { libraryPanel } from "./library-link.js";
 import { dayTypesPanel } from "./daytypes.js";
 import { performLogout } from "./session.js";
 import { backgroundPanel, sidebarSide, setSidebarSide } from "./background.js";
@@ -406,6 +407,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
         h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Aus JSON importieren")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Bibliothek verknüpfen"), libraryPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
       h("button", { type: "button", class: "btn", onclick: () => {
         const make = async () => { const r = await guard(() => api.post("/api/settings/widget-key")); if (r) paintKey(r.widget_key); };
@@ -430,7 +432,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["privat", "Öffentlich und Sicherheit", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
     ["hilfe", "Einrichtung und Tour", me.onboarding_state === "erledigt" ? "Erledigt" : "", ["Einrichtung", "Tastenkürzel"]],
-    ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Widgets einbetten"]],
+    ["daten", "Daten und Automationen", "", ["Daten sichern", "Automationen", "Bibliothek verknüpfen", "Widgets einbetten"]],
   ];
   const ps0 = await api.get("/api/public-settings").catch(() => null);
   const wanted = params.get("s");

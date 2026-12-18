@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, daytypes, goals, hooks, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    achievements, calsub, daytypes, goals, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -39,6 +39,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/period-goals/{id}", delete(goals::delete_period))
         .route("/api/stats", get(stats))
         .route("/api/routine", get(routine::get).put(routine::put))
+        .route("/api/library", get(library::get).put(library::put).delete(library::delete))
+        .route("/api/library/sync", post(library::sync))
+        .route("/api/library/habit", axum::routing::put(library::put_habit))
         .route("/api/day-types", get(daytypes::list).post(daytypes::create))
         .route("/api/day-types/{id}", axum::routing::put(daytypes::update).delete(daytypes::remove))
         .route("/api/day-types/holiday", axum::routing::put(daytypes::put_holiday))

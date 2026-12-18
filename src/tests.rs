@@ -947,3 +947,42 @@ fn calendar_type_words_match_whole_day_events_only() {
     assert_eq!(classify_type(&ev("Homeoffice", false), &types), None);
     assert_eq!(classify_type(&ev("Zahnarzt", true), &types), None);
 }
+
+#[tokio::test]
+async fn library_pages_tick_habits_and_never_undo() {
+    let (app, db) = app_with_db().await;
+    let (_, check) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let (_, count) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Seiten", "kind": "count", "target": 20}))).await;
+    let (_, other) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Sport"}))).await;
+    let (cid, nid, oid) = (check["id"].as_i64().unwrap(), count["id"].as_i64().unwrap(), other["id"].as_i64().unwrap());
+    for (id, min) in [(cid, 10), (nid, 1)] {
+        let (st, _) = call(&app, Method::PUT, "/api/library/habit", Some(json!({"habit_id": id, "enabled": true, "min_pages": min}))).await;
+        assert_eq!(st, StatusCode::OK);
+    }
+    let (st, _) = call(&app, Method::PUT, "/api/library/habit", Some(json!({"habit_id": cid, "enabled": true, "min_pages": 0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users LIMIT 1").fetch_one(&db).await.unwrap();
+    let status = |id: i64| {
+        let db = db.clone();
+        async move { sqlx::query_as::<_, (String, Option<f64>)>("SELECT status, value FROM checks WHERE habit_id = ? AND day = ?").bind(id).bind(crate::habits::fmt(crate::habits::today())).fetch_optional(&db).await.unwrap() }
+    };
+    // Weniger als die Mindestzahl: Ja/Nein bleibt offen, Zahl bekommt den Wert.
+    crate::library::apply(&db, uid, 5).await.unwrap();
+    assert!(status(cid).await.is_none());
+    assert_eq!(status(nid).await.unwrap().1, Some(5.0));
+    // Mehr gelesen: Ja/Nein wird erledigt, Zahl wächst, nicht verknüpftes Habit bleibt unberührt.
+    crate::library::apply(&db, uid, 25).await.unwrap();
+    assert_eq!(status(cid).await.unwrap().0, "done");
+    assert_eq!(status(nid).await.unwrap(), ("done".to_string(), Some(25.0)));
+    assert!(status(oid).await.is_none());
+    // Ein kleinerer Wert nimmt nie etwas zurück.
+    crate::library::apply(&db, uid, 3).await.unwrap();
+    assert_eq!(status(nid).await.unwrap().1, Some(25.0));
+    // Übersicht ohne Schlüssel, Verknüpfung entfernen.
+    let (_, o) = call(&app, Method::GET, "/api/library", None).await;
+    assert_eq!((o["linked"].clone(), o["habits"].as_array().unwrap().len()), (json!(false), 2));
+    let (st, _) = call(&app, Method::PUT, "/api/library", Some(json!({"base_url": "ftp://x"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::PUT, "/api/library", Some(json!({"base_url": "https://lib.example.org"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "ohne Schlüssel keine Verknüpfung");
+}
