@@ -29,4 +29,4 @@ web/sw.js          Service Worker (Version bei Änderungen erhöhen)
 ## Workflow
 
 Nach Änderungen unter `web/`: `touch src/assets.rs`, in `web/sw.js` `VERSION` erhöhen, neue JS-Dateien in `PRECACHE` eintragen.
-Vor jedem Commit: `grep -rn "—" web src` (leer), `cargo test`.
+Vor jedem Commit: `grep -rn "—" web src` (leer), `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests).

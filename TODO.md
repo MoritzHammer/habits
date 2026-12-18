@@ -1,7 +1,5 @@
 # Offene Ideen
 
-Von Moritz am 2026-12-18 für später vorgemerkt, noch nicht gebaut:
+Aktuell nichts offen.
 
-- **E2E-Tests**: Browser-Tests mit Playwright für Heute, Gruppen, Statistik, Einstellungen, jeweils in 390 x 844 und 1440 x 900.
-
-Erledigt: Einrichtungsassistent und Funktions-Tour (siehe SETUP.md, Abschnitt 15).
+Erledigt: Einrichtungsassistent und Funktions-Tour (SETUP.md, Abschnitt 15), E2E-Tests mit Playwright (`tests/e2e`, README).

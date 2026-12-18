@@ -1,6 +1,7 @@
 import { api, guard } from "./api.js";
 import { h, icon as svgIcon, COLORS, colorVar, DAY_LABELS } from "./util.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
+import { backfillBox } from "./backfill.js";
 import { haptics } from "./haptics.js";
 
 const NEW = "__new";
@@ -208,6 +209,7 @@ export async function openEditor(habit, { onSaved } = {}) {
     h("div", { class: "field" }, h("span", { class: "label" }, "Tagesroutine"), routineBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Öffentlich"), pubBox),
+    ...(habit ? [h("div", { class: "field" }, h("span", { class: "label" }, "Summe nachtragen"), backfillBox(habit))] : []),
   ];
   paintDetail();
 

@@ -33,6 +33,7 @@ async function request(method, url, body) {
     throw new ApiError("Bitte neu anmelden.", 401);
   }
   sessionStorage.removeItem("habits.reauth");
+  if (method !== "GET" && res.ok) window.dispatchEvent(new Event("habits:changed"));
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(data?.error || `Fehler ${res.status}`, res.status);

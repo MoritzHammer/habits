@@ -1,6 +1,6 @@
 // Tagestypen verwalten (Arbeitstag, Homeoffice, Wochenende, ...) und der Monatskalender dazu.
 import { api, guard } from "./api.js";
-import { h, DAY_LABELS, COLORS, colorVar, todayStr, longDate } from "./util.js";
+import { h, DAY_LABELS, DT_COLORS, colorVar, todayStr, longDate } from "./util.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
 import { haptics } from "./haptics.js";
 
@@ -9,7 +9,7 @@ const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
 function swatches(value, onChange) {
   const box = h("div", { class: "swatches", role: "group", "aria-label": "Farbe" });
   const paint = (v) => [...box.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
-  COLORS.forEach((c) => box.append(h("button", { type: "button", class: "swatch", dataset: { v: c }, "aria-label": c, style: { "--sw": colorVar(c) }, onclick: () => { paint(c); onChange(c); } })));
+  DT_COLORS.forEach((c) => box.append(h("button", { type: "button", class: "swatch", dataset: { v: c }, "aria-label": c, style: { "--sw": colorVar(c) }, onclick: () => { paint(c); onChange(c); } })));
   paint(value);
   return box;
 }
@@ -63,7 +63,12 @@ export function dayTypesPanel() {
     const d = data || await api.get("/api/day-types").catch(() => null);
     if (!d) { box.replaceChildren(h("p", { class: "hint" }, "Nicht verfügbar.")); return; }
     const apply = (r) => { if (r) { paint(r); paintCalendar(); } };
-    const card = (t) => {
+    const move = async (i, by) => {
+      const ids = d.types.map((x) => x.id);
+      [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
+      apply(await guard(() => api.put("/api/day-types/order", { ids })));
+    };
+    const card = (t, idx) => {
       const st = { name: t.name, color: t.color, weekdays: t.weekdays, cal_words: t.cal_words || "", pauses: !!t.pauses };
       const save = async () => { const r = await guard(() => api.put(`/api/day-types/${t.id}`, st)); if (r) { toast("Gespeichert.", { kind: "ok" }); apply(r); } };
       const name = h("input", { class: "input", maxLength: 30, value: st.name, "aria-label": "Name des Tagestyps", onchange: () => { st.name = name.value; save(); } });
@@ -75,6 +80,8 @@ export function dayTypesPanel() {
       const pauseSw = h("input", { type: "checkbox", role: "switch", checked: st.pauses, onchange: () => { st.pauses = pauseSw.checked; save(); } });
       return h("div", { class: "dt-card", style: { "--dc": colorVar(t.color) } },
         h("div", { class: "row" }, name,
+          h("button", { type: "button", class: "btn btn--sm", "aria-label": `${t.name} nach oben`, title: "Nach oben", disabled: idx === 0, onclick: () => move(idx, -1) }, "↑"),
+          h("button", { type: "button", class: "btn btn--sm", "aria-label": `${t.name} nach unten`, title: "Nach unten", disabled: idx === d.types.length - 1, onclick: () => move(idx, 1) }, "↓"),
           d.types.length > 1 ? h("button", { type: "button", class: "btn btn--sm btn--danger", onclick: () => confirmSheet(`${t.name} löschen?`,
             "Die Wochentage gehen an den ersten anderen Typ. Zeitfenster dieses Typs in Habits fallen weg.", "Löschen",
             async () => { apply(await guard(() => api.del(`/api/day-types/${t.id}`))); }) }, "Löschen") : null),
@@ -88,10 +95,10 @@ export function dayTypesPanel() {
       ...d.types.map((t) => h("option", { value: String(t.id), selected: t.id === d.holiday_type_id }, t.name)));
     box.replaceChildren(
       h("p", { class: "hint" }, "Lege fest, welche Arten von Tagen es bei dir gibt. Jeder Wochentag gehört zu genau einem Typ. Im Habit stellst du dann Zeitfenster pro Tagestyp ein. Einzelne Tage änderst du auf Heute oder im Kalender unten."),
-      ...d.types.map(card),
+      ...d.types.map((t, i) => card(t, i)),
       h("div", { class: "row" }, adder, h("button", { type: "button", class: "btn", onclick: async () => {
         if (!adder.value.trim()) return;
-        const r = await guard(() => api.post("/api/day-types", { name: adder.value, color: COLORS[d.types.length % COLORS.length], weekdays: 0, cal_words: "" }));
+        const r = await guard(() => api.post("/api/day-types", { name: adder.value, color: DT_COLORS[d.types.length % DT_COLORS.length], weekdays: 0, cal_words: "" }));
         if (r) { haptics.success(); toast("Tagestyp angelegt. Ordne ihm Wochentage zu.", { kind: "ok" }); apply(r); }
       } }, "Hinzufügen")),
       h("div", { class: "field" }, h("label", {}, "Feiertage zählen als"), holiday));

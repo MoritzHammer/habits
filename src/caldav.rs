@@ -1,6 +1,7 @@
-//! Reminders as recurring calendar events in a Radicale (CalDAV) collection.
-//! Every habit with a reminder time gets one VEVENT with RRULE and VALARM,
+//! Reminders in a Radicale (CalDAV) collection, as events (VEVENT) or as reminders (VTODO, Apple Erinnerungen).
+//! Every habit with a reminder time gets one resource with RRULE and VALARM,
 //! stored as `habit-<uid>.ics`. Changing or archiving a habit updates or deletes it.
+//! Completed reminders (VTODO) are read back and tick the habit for today.
 
 use anyhow::{bail, Context};
 use chrono::{Datelike, Duration, NaiveDate};
@@ -26,6 +27,18 @@ pub struct ReminderHabit {
     /// Minutes before each time at which the alarm fires.
     pub lead_minutes: i64,
     pub archived: bool,
+    /// Emoji or symbol in front of the title.
+    pub icon: String,
+    /// Write a reminder (VTODO) instead of an event (VEVENT).
+    pub todo: bool,
+}
+
+fn display_title(h: &ReminderHabit) -> String {
+    if h.icon.trim().is_empty() {
+        h.title.clone()
+    } else {
+        format!("{} {}", h.icon.trim(), h.title)
+    }
 }
 
 fn minutes(t: &str) -> anyhow::Result<i64> {
@@ -116,7 +129,8 @@ pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Re
     }
     let mask = if h.reminder_days & 127 == 0 { 127 } else { h.reminder_days & 127 };
     let start = first_day(today, mask);
-    let end_minutes = hh * 60 + mm + 15;
+    // Kurzer Termin (5 Minuten), damit er im Kalender kaum Platz braucht.
+    let end_minutes = hh * 60 + mm + 5;
     let (eh, em) = ((end_minutes / 60).min(23), if end_minutes / 60 > 23 { 59 } else { end_minutes % 60 });
     let rrule = if mask == 127 {
         "RRULE:FREQ=DAILY".to_string()
@@ -125,36 +139,44 @@ pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Re
         format!("RRULE:FREQ=WEEKLY;BYDAY={}", days.join(","))
     };
     let ymd = start.format("%Y%m%d");
-    let lines = [
+    let title = display_title(h);
+    let mut lines: Vec<String> = vec![
         "BEGIN:VCALENDAR".to_string(),
         "VERSION:2.0".to_string(),
         "PRODID:-//habits//Habit Tracker//DE".to_string(),
-        "BEGIN:VEVENT".to_string(),
+        (if h.todo { "BEGIN:VTODO" } else { "BEGIN:VEVENT" }).to_string(),
         format!("UID:habit-{}@habits", h.uid),
         format!("DTSTAMP:{stamp}"),
         format!("DTSTART:{ymd}T{hh:02}{mm:02}00"),
-        format!("DTEND:{ymd}T{eh:02}{em:02}00"),
-        rrule,
-        format!("SUMMARY:{}", escape(&h.title)),
-        "DESCRIPTION:Habit erledigen".to_string(),
-        "TRANSP:TRANSPARENT".to_string(),
     ];
+    if h.todo {
+        lines.push(format!("DUE:{ymd}T{hh:02}{mm:02}00"));
+        lines.push(rrule);
+        lines.push(format!("SUMMARY:{}", escape(&title)));
+        lines.push("STATUS:NEEDS-ACTION".to_string());
+    } else {
+        lines.push(format!("DTEND:{ymd}T{eh:02}{em:02}00"));
+        lines.push(rrule);
+        lines.push(format!("SUMMARY:{}", escape(&title)));
+        lines.push("DESCRIPTION:Habit erledigen".to_string());
+        // Zeigt sich als "frei", blockiert also keine Termine anderer.
+        lines.push("TRANSP:TRANSPARENT".to_string());
+    }
     let main = hh as i64 * 60 + mm as i64;
     let mut offsets = vec![-h.lead_minutes.clamp(0, 180)];
     for t in &h.extra_times {
         offsets.push(minutes(t)? - main - h.lead_minutes.clamp(0, 180));
     }
-    let mut lines = lines.to_vec();
     for off in offsets {
         lines.extend([
             "BEGIN:VALARM".to_string(),
             "ACTION:DISPLAY".to_string(),
-            format!("DESCRIPTION:{}", escape(&h.title)),
+            format!("DESCRIPTION:{}", escape(&title)),
             trigger(off),
             "END:VALARM".to_string(),
         ]);
     }
-    lines.extend(["END:VEVENT".to_string(), "END:VCALENDAR".to_string()]);
+    lines.extend([(if h.todo { "END:VTODO" } else { "END:VEVENT" }).to_string(), "END:VCALENDAR".to_string()]);
     Ok(lines.iter().map(|l| fold(l)).collect::<Vec<_>>().join("\r\n") + "\r\n")
 }
 
@@ -209,23 +231,148 @@ pub async fn test_connection(state: &AppState, t: &Target) -> anyhow::Result<()>
     }
 }
 
+/// Legt eine eigene Sammlung neben der bisherigen an (MKCALENDAR) und gibt ihre Adresse zurück.
+/// Ist sie schon da, wird sie weiterverwendet.
+pub async fn create_collection(state: &AppState, t: &Target, slug: &str, name: &str, color: &str, todo: bool) -> anyhow::Result<String> {
+    check_url(&t.url)?;
+    let (parent, _) = t.url.rsplit_once('/').context("Kalender-URL hat keinen übergeordneten Pfad")?;
+    let url = format!("{parent}/{slug}");
+    let comp = if todo { "VTODO" } else { "VEVENT" };
+    let color = if color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit()) { color } else { "#144DB3" };
+    let name_x = name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><C:mkcalendar xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\" xmlns:A=\"http://apple.com/ns/ical/\"><D:set><D:prop><D:displayname>{name_x}</D:displayname><A:calendar-color>{color}</A:calendar-color><C:supported-calendar-component-set><C:comp name=\"{comp}\"/></C:supported-calendar-component-set></D:prop></D:set></C:mkcalendar>"
+    );
+    let method = Method::from_bytes(b"MKCALENDAR")?;
+    let res = auth(state.http.request(method, &url), t).header("Content-Type", "application/xml; charset=utf-8").body(body).send().await.context("Radicale nicht erreichbar")?;
+    match res.status().as_u16() {
+        200..=299 | 405 | 409 => Ok(url),
+        401 | 403 => bail!("Radicale lehnt die Zugangsdaten ab oder erlaubt hier keine neue Sammlung"),
+        404 => bail!("Übergeordneter Pfad nicht gefunden, Kalender-URL prüfen"),
+        s => bail!("Radicale antwortete mit {s}"),
+    }
+}
+
+/// Wurde in dieser Ressource (auch als einzelnes Vorkommen einer Wiederholung) etwas an `day` erledigt?
+pub fn completed_on(ics: &str, day: NaiveDate) -> bool {
+    let unfolded = ics.replace("\r\n ", "").replace("\n ", "");
+    let mut in_todo = false;
+    for line in unfolded.lines() {
+        let line = line.trim_end();
+        if line == "BEGIN:VTODO" {
+            in_todo = true;
+        } else if line == "END:VTODO" {
+            in_todo = false;
+        } else if in_todo && (line.starts_with("COMPLETED:") || line.starts_with("COMPLETED;")) {
+            let Some((_, value)) = line.split_once(':') else { continue };
+            let value = value.trim();
+            let date = if let Some(utc) = value.strip_suffix('Z') {
+                chrono::NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok().map(|n| chrono::TimeZone::from_utc_datetime(&chrono::Utc, &n).with_timezone(&chrono::Local).date_naive())
+            } else {
+                chrono::NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").ok().map(|n| n.date())
+            };
+            if date == Some(day) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Liest die Erinnerung eines Habits und meldet, ob sie heute erledigt wurde.
+pub async fn completed_today(state: &AppState, t: &Target, uid: &str, today: NaiveDate) -> anyhow::Result<bool> {
+    check_url(&t.url)?;
+    let res = auth(state.http.get(event_url(t, uid)), t).send().await.context("Radicale nicht erreichbar")?;
+    if !res.status().is_success() {
+        return Ok(false);
+    }
+    let text = res.text().await.context("Antwort nicht lesbar")?;
+    Ok(completed_on(&text, today))
+}
+
+/// Alle fünf Minuten: in Radicale erledigte Erinnerungen haken das Habit für heute ab. Nur in der Richtung, nie zurück.
+pub fn spawn_pull_scheduler(state: AppState) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        loop {
+            if let Err(e) = pull_all(&state).await {
+                tracing::warn!("Erinnerungen aus Radicale lesen: {e:#}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        }
+    });
+}
+
+async fn pull_all(state: &AppState) -> anyhow::Result<()> {
+    let users: Vec<(i64, String)> = sqlx::query_as("SELECT id, username FROM users WHERE caldav_mode = 'todo'").fetch_all(&state.db).await?;
+    let today = crate::habits::today();
+    for (uid, username) in users {
+        let row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password FROM users WHERE id = ?").bind(uid).fetch_one(&state.db).await?;
+        let pass = row.2.as_deref().map(crate::secrets::open_lossy);
+        let Some(t) = resolve_target(&state.config, &username, row.0.as_deref(), row.1.as_deref(), pass.as_deref()) else { continue };
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ? AND archived = 0 AND reminder_time IS NOT NULL").bind(uid).fetch_all(&state.db).await?;
+        for id in ids {
+            let Ok(h) = crate::habits::get_habit(&state.db, uid, id).await else { continue };
+            let done: Option<(String,)> = sqlx::query_as("SELECT status FROM checks WHERE habit_id = ? AND day = ?").bind(id).bind(crate::habits::fmt(today)).fetch_optional(&state.db).await?;
+            if done.is_some() {
+                continue;
+            }
+            match completed_today(state, &t, &h.uid, today).await {
+                Ok(true) => {
+                    crate::habits::apply_check(&state.db, &h, today, crate::habits::CheckChange { done: true, ..Default::default() }).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+                }
+                Ok(false) => {}
+                Err(e) => tracing::debug!("Erinnerung lesen: {e:#}"),
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn habit(time: Option<&str>, days: u8) -> ReminderHabit {
-        ReminderHabit { uid: "abc".into(), title: "Lesen, 10 Seiten".into(), reminder_time: time.map(String::from), reminder_days: days, extra_times: vec![], lead_minutes: 0, archived: false }
+        ReminderHabit { uid: "abc".into(), title: "Lesen, 10 Seiten".into(), reminder_time: time.map(String::from), reminder_days: days, extra_times: vec![], lead_minutes: 0, archived: false, icon: String::new(), todo: false }
     }
 
     #[test]
     fn daily_event() {
         let ics = build_ics(&habit(Some("07:30"), 127), NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(), "20261218T060000Z").unwrap();
         assert!(ics.contains("DTSTART:20261218T073000\r\n"));
-        assert!(ics.contains("DTEND:20261218T074500\r\n"));
+        assert!(ics.contains("DTEND:20261218T073500\r\n"));
+        assert!(ics.contains("TRANSP:TRANSPARENT\r\n"));
         assert!(ics.contains("RRULE:FREQ=DAILY\r\n"));
         assert!(ics.contains("SUMMARY:Lesen\\, 10 Seiten\r\n"));
         assert!(ics.contains("BEGIN:VALARM"));
         assert!(ics.ends_with("END:VCALENDAR\r\n"));
+    }
+
+    #[test]
+    fn todo_has_due_status_and_emoji_title() {
+        let mut h = habit(Some("07:30"), 127);
+        h.todo = true;
+        h.icon = "🏋".into();
+        let ics = build_ics(&h, NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(), "x").unwrap();
+        assert!(ics.contains("BEGIN:VTODO\r\n") && ics.contains("END:VTODO\r\n") && !ics.contains("VEVENT"));
+        assert!(ics.contains("DUE:20261218T073000\r\n"));
+        assert!(ics.contains("STATUS:NEEDS-ACTION\r\n"));
+        assert!(ics.contains("SUMMARY:🏋 Lesen\\, 10 Seiten\r\n"));
+    }
+
+    #[test]
+    fn completed_reminders_are_detected_for_the_day() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let open = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        assert!(!completed_on(open, day));
+        let floating = "BEGIN:VTODO\r\nCOMPLETED:20261218T080000\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n";
+        assert!(completed_on(floating, day));
+        let yesterday = "BEGIN:VTODO\r\nCOMPLETED:20261217T080000\r\nEND:VTODO\r\n";
+        assert!(!completed_on(yesterday, day));
+        // Einzelnes erledigtes Vorkommen einer Wiederholung neben dem offenen Hauptteil.
+        let both = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nRRULE:FREQ=DAILY\r\nEND:VTODO\r\nBEGIN:VTODO\r\nRECURRENCE-ID:20261218T073000\r\nCOMPLETED:20261218T060000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        assert!(completed_on(both, day));
     }
 
     #[test]

@@ -2,6 +2,7 @@ mod achievements;
 mod api;
 mod assets;
 mod auth;
+mod backfill;
 mod caldav;
 mod goals;
 mod calsub;
@@ -96,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
     push::spawn_scheduler(state.clone());
     calsub::spawn_scheduler(state.clone());
     library::spawn_scheduler(state.clone());
+    caldav::spawn_pull_scheduler(state.clone());
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| format!("Bind auf {addr} fehlgeschlagen"))?;
     tracing::info!("habits läuft auf {addr}");

@@ -137,6 +137,7 @@ export async function renderToday(root, params) {
     ...[["list", "Liste"], ["plan", "Tagesplan"]].map(([v, label]) => h("button", { type: "button", "aria-pressed": String(mode === v), dataset: { v }, onclick: () => {
       mode = v;
       localStorage.setItem("habits.view", v);
+      window.dispatchEvent(new Event("habits:view"));
       viewSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
       paintList();
     } }, label)));

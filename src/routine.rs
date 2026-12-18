@@ -32,8 +32,10 @@ impl Habit {
     }
 
     /// Ist das Habit an diesem Tag dran? Ohne Zeitfenster immer. Im Urlaub bleiben die Habits sichtbar (pausiert).
+    /// "X pro Woche" ist flexibel: so ein Habit bleibt an jedem Tag sichtbar und abhakbar, auch wenn sein Zeitfenster nur für andere Tagestypen gilt.
     pub fn applies(&self, info: &DayInfo) -> bool {
-        !self.constrained() || info.id.is_none() || self.slot_for(info).is_some()
+        self.freq == "weekly"
+            || !self.constrained() || info.id.is_none() || self.slot_for(info).is_some()
     }
 }
 

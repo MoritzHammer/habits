@@ -47,6 +47,11 @@ const ICONS = {
   right: "M9 5l7 7-7 7",
   close: "M6 6l12 12M18 6L6 18",
   bell: "M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4",
+  users: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  login: "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3",
+  calendar: "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
+  sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
+  target: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
 };
 
 export function icon(name) {
@@ -58,7 +63,9 @@ export function flame() {
 }
 
 export const COLORS = ["red", "blue", "yellow", "green", "ink"];
-export const colorVar = (c) => `var(--${COLORS.includes(c) ? c : "blue"})`;
+/** Zusätzliche Farben, nur für Tagestypen. */
+export const DT_COLORS = [...COLORS, "orange", "purple", "teal", "pink", "brown", "gray"];
+export const colorVar = (c) => `var(--${DT_COLORS.includes(c) ? c : "blue"})`;
 export const DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const DAY_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];

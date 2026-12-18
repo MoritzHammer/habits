@@ -15,3 +15,24 @@ jobs:
       - name: JS-Syntax
         run: for f in $(find web -name '*.js'); do node --check --input-type=module < "$f" || exit 1; done
       - run: cargo test --locked
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: tests/e2e/.nvmrc
+      - run: cargo build --locked
+      - name: Playwright installieren
+        working-directory: tests/e2e
+        run: npm install && npx playwright install --with-deps chromium
+      - name: E2E-Tests
+        working-directory: tests/e2e
+        run: npx playwright test -c playwright.config.mjs --trace off
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: tests/e2e/test-results

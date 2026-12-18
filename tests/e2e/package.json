@@ -1,0 +1,13 @@
+{
+  "name": "habits-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Playwright-Browsertests gegen das echte Binary mit frischer Datenbank (AUTH_MODE=none). Nur für Tests, nicht Teil der Auslieferung.",
+  "scripts": {
+    "test": "playwright test -c playwright.config.mjs",
+    "screenshots": "node screenshots.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

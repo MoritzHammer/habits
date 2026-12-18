@@ -51,13 +51,49 @@ fn endpoint(base: &str) -> anyhow::Result<String> {
     Ok(format!("{}/api/widget", u.as_str().trim_end_matches('/')))
 }
 
+/// Zieht den Schlüssel aus dem, was eingefügt wurde (auch "Bearer wgt_...", "key=wgt_..." oder in Anführungszeichen).
+/// Die Bibliothek erzeugt Schlüssel als `wgt_` plus 64 Hex-Zeichen.
+pub fn clean_key(raw: &str) -> Option<String> {
+    let mut rest = raw;
+    while let Some(i) = rest.find("wgt_") {
+        let cand: String = rest[i..].chars().take(68).collect();
+        if cand.len() == 68 && cand[4..].chars().all(|c| c.is_ascii_hexdigit()) {
+            return Some(cand);
+        }
+        rest = &rest[i + 4..];
+    }
+    None
+}
+
 async fn fetch(state: &AppState, base: &str, key: &str) -> anyhow::Result<Reading> {
-    let res = state.http.get(endpoint(base)?).bearer_auth(key).header("Accept", "application/json").timeout(std::time::Duration::from_secs(15)).send().await.context("Bibliothek nicht erreichbar")?;
-    match res.status().as_u16() {
+    let want = endpoint(base)?;
+    let res = state.http.get(&want).bearer_auth(key).header("Accept", "application/json").timeout(std::time::Duration::from_secs(15)).send().await
+        .map_err(|e| anyhow::anyhow!("Bibliothek nicht erreichbar ({})", if e.is_timeout() { "Zeitüberschreitung".to_string() } else if e.is_connect() { "Verbindung fehlgeschlagen, Adresse und Zertifikat prüfen".to_string() } else { e.to_string() }))?;
+    let status = res.status().as_u16();
+    // Umleitung zu einer anderen Adresse: fast immer die Anmeldeseite von Authelia.
+    let final_url = res.url().clone();
+    let asked = url::Url::parse(&want)?;
+    if final_url.host_str() != asked.host_str() || final_url.path() != asked.path() {
+        bail!("Die Anfrage wurde umgeleitet nach {}{} (Status {status}). Vermutlich steht Authelia vor /api/widget. In der nginx-Konfiguration der Bibliothek muss der Pfad /api/widget an Authelia vorbei gehen (deploy/nginx-authelia.conf der Bibliothek, Abschnitt 5b)", final_url.host_str().unwrap_or("?"), final_url.path());
+    }
+    let ctype = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let has_challenge = res.headers().contains_key("www-authenticate");
+    match status {
         200..=299 => {}
-        401 | 403 => bail!("Schlüssel abgelehnt"),
-        404 => bail!("Dort läuft keine Bibliothek (Pfad /api/widget fehlt)"),
+        401 | 403 => {
+            // Die Bibliothek selbst antwortet bei falschem Schlüssel mit 401 ohne Inhalt. Alles andere kommt vom Proxy.
+            let body = res.bytes().await.map(|b| b.len()).unwrap_or(0);
+            if status == 401 && body == 0 && !has_challenge {
+                bail!("Die Bibliothek lehnt den Schlüssel ab (401). Prüfe, ob er vollständig kopiert ist (wgt_ und 64 Zeichen) und nicht in der Bibliothek erneuert wurde, denn ein neuer Schlüssel macht den alten ungültig");
+            }
+            bail!("Ein Proxy vor der Bibliothek hat die Anfrage mit {status} abgelehnt, bevor sie die Bibliothek erreichte (meist Authelia). In der nginx-Konfiguration der Bibliothek muss /api/widget an Authelia vorbei gehen");
+        }
+        404 => bail!("Dort läuft keine Bibliothek (Pfad /api/widget fehlt, Status 404)"),
+        429 => bail!("Die Bibliothek bremst nach zu vielen falschen Schlüsseln (429). Etwa zehn Minuten warten und den richtigen Schlüssel eintragen"),
         s => bail!("Die Bibliothek antwortete mit {s}"),
+    }
+    if ctype.contains("text/html") {
+        bail!("Statt Daten kam eine Webseite zurück, vermutlich die Anmeldeseite von Authelia. /api/widget muss in der nginx-Konfiguration der Bibliothek an Authelia vorbei gehen");
     }
     let v: Value = res.json().await.context("Antwort der Bibliothek nicht lesbar")?;
     parse_reading(&v).context("Das ist keine Antwort der Bibliothek")
@@ -70,7 +106,9 @@ pub async fn sync_user(state: &AppState, user_id: i64) -> AppResult<()> {
     let Some((base, key, last_day, last_month, pages_today)) = row else { return Ok(()) };
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let today = habits::fmt(habits::today());
-    match fetch(state, &base, &crate::secrets::open_lossy(&key)).await {
+    let plain = crate::secrets::open_lossy(&key);
+    let result = if plain.is_empty() { Err(anyhow::anyhow!("Der gespeicherte Schlüssel ist nicht lesbar (SECRET_KEY oder secret.key hat sich geändert). Bitte den Widget-Schlüssel neu eintragen")) } else { fetch(state, &base, &plain).await };
+    match result {
         Ok(r) => {
             let last = last_day.as_deref().zip(last_month);
             let pages = next_pages_today(&r, last, pages_today, &today);
@@ -169,7 +207,13 @@ pub async fn put(State(s): State<AppState>, Extension(u): Extension<CurrentUser>
     if base.len() > 300 || i.widget_key.len() > 200 {
         return Err(AppError::BadRequest("Adresse oder Schlüssel ist zu lang.".into()));
     }
-    let key = i.widget_key.trim();
+    let cleaned;
+    let key = if i.widget_key.trim().is_empty() {
+        ""
+    } else {
+        cleaned = clean_key(&i.widget_key).ok_or_else(|| AppError::BadRequest("Das sieht nicht nach einem Widget-Schlüssel aus. Er beginnt mit wgt_ und hat insgesamt 68 Zeichen. Kopiere ihn in der Bibliothek unter Einstellungen, Widgets.".into()))?;
+        cleaned.as_str()
+    };
     let sealed = if key.is_empty() {
         sqlx::query_scalar::<_, String>("SELECT widget_key FROM library_links WHERE user_id = ?").bind(u.id).fetch_optional(&s.db).await?
             .ok_or_else(|| AppError::BadRequest("Bitte den Widget-Schlüssel der Bibliothek eintragen.".into()))?
@@ -251,6 +295,16 @@ mod tests {
         assert_eq!(next_pages_today(&r(7, None), Some(("2026-12-31", 400)), 30, "2027-01-01"), 7);
         // Eine Bibliothek, die seiten_heute liefert, hat Vorrang.
         assert_eq!(next_pages_today(&r(500, Some(9)), Some(("2026-12-18", 400)), 0, "2026-12-18"), 9);
+    }
+
+    #[test]
+    fn keys_are_extracted_from_pasted_text() {
+        let k = format!("wgt_{}", "ab12".repeat(16));
+        assert_eq!(clean_key(&format!("  {k}\n")).as_deref(), Some(k.as_str()));
+        assert_eq!(clean_key(&format!("Authorization: Bearer {k}")).as_deref(), Some(k.as_str()));
+        assert_eq!(clean_key(&format!("https://x/widget/ziel?key={k}&theme=tag")).as_deref(), Some(k.as_str()));
+        assert_eq!(clean_key("wgt_zuKurz"), None);
+        assert_eq!(clean_key("SCHLÜSSEL"), None);
     }
 
     #[test]
