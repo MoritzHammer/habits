@@ -35,6 +35,7 @@ const SETTINGS = [
   { label: "Tastenkürzel", s: "hilfe", sec: "Tastenkürzel", kw: "tastatur tasten shortcuts kurzbefehle" },
   { label: "Daten sichern (Export, Import)", s: "daten", sec: "Daten sichern", kw: "export import csv json backup" },
   { label: "Automationen (Schlüssel, Kurzbefehle)", s: "daten", sec: "Automationen", kw: "token api webhook home assistant kurzbefehle" },
+  { label: "Apple Health (Krafttraining, Workouts zuordnen)", s: "daten", sec: "Apple Health", kw: "health gesundheit workout krafttraining training kurzbefehl gym zuordnung" },
   { label: "Bibliothek verknüpfen (Lesen-Habit)", s: "daten", sec: "Bibliothek verknüpfen", kw: "library bibliothek lesen seiten bücher verbinden" },
   { label: "Widgets einbetten", s: "daten", sec: "Widgets einbetten", kw: "widget iframe schlüssel" },
 ];

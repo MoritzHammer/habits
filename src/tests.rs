@@ -1182,3 +1182,67 @@ async fn public_directory_lists_only_those_who_opted_in() {
     assert_eq!(d["users"], json!([]));
 }
 
+
+async fn hook_import(app: &Router, token: &str, body: Value) -> (StatusCode, Value) {
+    let req = Request::builder().method(Method::POST).uri("/api/hook/import").header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn health_import_maps_workouts_to_habits_and_is_repeatable() {
+    let app = app().await;
+    let (_, gym) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gym"}))).await;
+    let (_, run) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "kind": "count", "target": 30, "unit": "Min"}))).await;
+    let (_, t) = call(&app, Method::POST, "/api/tokens", Some(json!({"name": "Kurzbefehl"}))).await;
+    let token = t["token"].as_str().unwrap().to_string();
+    let (gid, rid) = (gym["id"].as_i64().unwrap(), run["id"].as_i64().unwrap());
+    let (d1, d2) = (day(-5), day(-3));
+
+    // Ohne Zuordnung: nichts geschrieben, die Trainingsarten werden gemeldet.
+    let items = json!({"items": [
+        {"type": "Traditional Strength Training", "date": format!("{d1}T18:00:00"), "duration": "55 min"},
+        {"type": "Traditional Strength Training", "date": d2, "duration": 50},
+        {"type": "Running", "date": d2, "duration": "20 min"},
+        {"type": "Running", "date": d2, "duration": "15 min"},
+    ]});
+    let (st, r) = hook_import(&app, "hbt_falsch", items.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, r) = hook_import(&app, &token, items.clone()).await;
+    assert_eq!((st, r["written"].clone()), (StatusCode::OK, json!(0)));
+    assert_eq!(r["unmapped"].as_array().unwrap().len(), 2);
+
+    // Zuordnung anlegen (Groß-/Kleinschreibung egal), fremdes Habit geht nicht.
+    let (st, _) = call(&app, Method::PUT, "/api/workout-maps", Some(json!({"type": "Traditional Strength Training", "habit_id": gid}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    call(&app, Method::PUT, "/api/workout-maps", Some(json!({"type": " running ", "habit_id": rid}))).await;
+    let (st, _) = call(&app, Method::PUT, "/api/workout-maps", Some(json!({"type": "Yoga", "habit_id": 9999}))).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (_, l) = call(&app, Method::GET, "/api/workout-maps", None).await;
+    assert_eq!(l["maps"].as_array().unwrap().len(), 2);
+    assert!(l["suggestions"].as_array().unwrap().len() > 5);
+
+    let (_, r) = hook_import(&app, &token, items.clone()).await;
+    assert_eq!((r["written"].clone(), r["unmapped"].as_array().unwrap().len()), (json!(3), 0));
+    let (_, a) = call(&app, Method::GET, &format!("/api/today?date={d2}"), None).await;
+    let it = |id: i64| a["items"].as_array().unwrap().iter().find(|i| i["habit"]["id"] == id).unwrap().clone();
+    assert_eq!(it(gid)["done"], true);
+    assert_eq!(it(rid)["value"], 35.0);
+    // Zweiter Upload ändert nichts.
+    let (_, r) = hook_import(&app, &token, items).await;
+    assert_eq!((r["written"].clone(), r["unchanged"].clone()), (json!(0), json!(3)));
+    // Direkt per Habit mit Wert; zu kleiner Wert senkt nie.
+    let (_, r) = hook_import(&app, &token, json!({"items": [{"habit": "Laufen", "date": d2, "value": 10}, {"habit": "Gibt es nicht", "date": d2}]})).await;
+    assert_eq!((r["written"].clone(), r["missing"][0]["count"].clone()), (json!(0), json!(1)));
+    // Zukunft und fehlende Angaben werden abgelehnt.
+    let (st, _) = hook_import(&app, &token, json!({"items": [{"habit": "Gym", "date": day(10)}]})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = hook_import(&app, &token, json!({"items": [{"date": d2}]})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Zuordnung löschen.
+    let mid = l["maps"][0]["id"].as_i64().unwrap();
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/workout-maps/{mid}"), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+}

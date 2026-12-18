@@ -21,7 +21,7 @@ test.describe('Heute', () => {
     await mkHabit(request, { title: 'Schon fertig' });
     await page.goto('/#/');
     await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' })).toHaveCount(0);
-    await expect(page.locator('.settings-link')).toBeVisible();
+    await expect(page.locator('#user-pill')).toBeVisible();
     await tap(page, 'Schon fertig');
     const filter = page.getByRole('group', { name: 'Filter' });
     await filter.getByRole('button', { name: 'Offen' }).click();

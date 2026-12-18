@@ -8,6 +8,7 @@ import { libraryPanel } from "./library-link.js";
 import { dayTypesPanel } from "./daytypes.js";
 import { performLogout } from "./session.js";
 import { csvToImport } from "./importers.js";
+import { healthMapPanel } from "./healthmap.js";
 import { backgroundPanel, sidebarSide, setSidebarSide } from "./background.js";
 import { lockSupported, lockEnabled, lockDelay, setLockDelay, enableLock, disableLock } from "./lock.js";
 
@@ -430,6 +431,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
         h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Importieren (JSON, Loop-CSV)")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Apple Health"), healthMapPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Bibliothek verknüpfen"), libraryPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
       h("button", { type: "button", class: "btn", onclick: () => {
@@ -455,7 +457,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ["privat", "Öffentlich", lockEnabled() ? "Sperre an" : "Sperre aus", ["Öffentliches Profil", "Sicherheit"]],
     ["kalender", "Kalender", st.caldav_configured ? "Eingerichtet" : "Nicht eingerichtet", ["Kalender-Abos", "Kalender (Radicale)"]],
     ["hilfe", "Hilfe", me.onboarding_state === "erledigt" ? "Einrichtung erledigt" : "", ["Einrichtung", "Tastenkürzel", "Version"]],
-    ["daten", "Daten", "", ["Daten sichern", "Automationen", "Bibliothek verknüpfen", "Widgets einbetten"]],
+    ["daten", "Daten", "", ["Daten sichern", "Automationen", "Apple Health", "Bibliothek verknüpfen", "Widgets einbetten"]],
   ];
   const ps0 = await api.get("/api/public-settings").catch(() => null);
   const wanted = params.get("s");
