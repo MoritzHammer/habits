@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, s, clear, flame, icon, colorVar, longDate, addDays, todayStr, plural, rhythmLabel, parseYmd, DAY_LABELS } from "./util.js";
+import { h, s, clear, pageHead, flame, icon, colorVar, longDate, addDays, todayStr, plural, rhythmLabel, parseYmd, DAY_LABELS } from "./util.js";
 import { haptics } from "./haptics.js";
 import { burst, confetti, pop } from "./fx.js";
 import { pressable } from "./longpress.js";
@@ -7,6 +7,7 @@ import { openSheet, toast } from "./ui.js";
 import { openEditor } from "./habit-editor.js";
 import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
+import { cheerRow } from "./cheer.js";
 import { openReview } from "./review.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
@@ -134,15 +135,12 @@ export async function renderToday(root, params) {
       paintList();
     } }, label)));
 
-  const title = h("div", {},
-    h("h1", { class: "section-title" }, isToday ? "Heute" : "Tag"),
+  const head = pageHead(view.day_type ? DAY_TYPES[view.day_type] : "", isToday ? "Heute" : "Tag",
     h("div", { class: "daynav" },
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
+      h("button", { type: "button", class: "icon-btn", title: "Vorheriger Tag", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
       h("span", { class: "hint" }, longDate(date)),
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
-      !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute"),
-    ),
-    view.day_type ? h("span", { class: `day-type day-type--${view.day_type}` }, DAY_TYPES[view.day_type]) : null);
+      h("button", { type: "button", class: "icon-btn", title: "Nächster Tag", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
+      !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute")));
   const reviewCard = review?.has_data && localStorage.getItem(REVIEW_KEY) !== review.week_start
     ? h("div", { class: "review-card" },
       h("button", { type: "button", class: "review-open", onclick: () => { openReview(review); } },
@@ -154,7 +152,12 @@ export async function renderToday(root, params) {
       } }, icon("close")))
     : null;
   if (reviewCard) reviewCard.querySelector(".review-open").addEventListener("click", () => localStorage.setItem(REVIEW_KEY, review.week_start));
-  clear(root).append(h("div", { class: "stack" }, h("div", { class: "today-head" }, title, ringHost), reviewCard, bar, viewSeg, chips, weekHead, list, view.items.length ? moodCard(date, view.mood) : null));
+  clear(root).append(head, h("div", { class: "today-grid" },
+    h("div", { class: "today-side" },
+      view.items.length ? h("div", { class: "panel today-summary" }, ringHost, bar) : null,
+      reviewCard,
+      view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null),
+    h("div", { class: "today-main stack" }, viewSeg, chips, weekHead, list)));
 
   function go(d) {
     location.hash = d === todayStr() ? "#/" : `#/?d=${d}`;
@@ -411,17 +414,6 @@ export async function renderToday(root, params) {
   async function membersSheet(hb) {
     const [list, group] = await Promise.all([guard(() => api.get(`/api/habits/${hb.id}/members`)), api.get(`/api/habits/${hb.id}/group`).catch(() => null)]);
     if (!list) return;
-    const KINDS = [["fire", "🔥", "Anfeuern"], ["clap", "👏", "Applaus"], ["muscle", "💪", "Weiter so"], ["nudge", "👋", "Erinnern"]];
-    const cheerRow = (m) => {
-      const row = h("div", { class: "cheer-row", role: "group", "aria-label": `${m.name} anfeuern` });
-      KINDS.filter(([k]) => (m.done_today ? k !== "nudge" : k !== "clap")).forEach(([k, sym, label]) => {
-        row.append(h("button", { type: "button", class: "cheer-btn", "aria-label": `${label}: ${m.name}`, disabled: m.cheered, onclick: async () => {
-          const ok = await guard(async () => { await api.post(`/api/habits/${hb.id}/cheer`, { to: m.username, kind: k }); return true; });
-          if (ok) { haptics.success(); toast(`${sym} ${m.name} wurde benachrichtigt`); row.querySelectorAll("button").forEach((b) => { b.disabled = true; }); }
-        } }, sym));
-      });
-      return row;
-    };
     openSheet(`Gemeinsam: ${hb.title}`, [
       group && group.members > 1 ? h("div", { class: "group-streak" },
         h("span", { class: "num" }, String(group.streak)),
@@ -431,7 +423,7 @@ export async function renderToday(root, params) {
           h("span", { class: "panel-title" }, m.me ? `${m.name} (du)` : m.name),
           h("span", { class: "meta-label" }, `${m.done_today ? "Heute erledigt" : "Heute offen"}, Serie ${m.streak}`),
           h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(m.strength * 100)}%` } }))),
-        m.me ? null : cheerRow(m)))),
+        m.me ? null : cheerRow(hb, m)))),
       h("p", { class: "hint" }, "Geteilt werden nur Name, Serie, Stärke und ob das Habit heute erledigt ist. Anfeuern geht einmal pro Person und Tag. Die Gruppenserie zählt Tage, an denen alle erledigt haben."),
     ]);
   }

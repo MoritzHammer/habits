@@ -91,3 +91,10 @@ export function rhythmLabel(hb) {
 }
 export const pct = (x) => `${Math.round(x * 100)} %`;
 export const pctW = (x) => `${Math.round(x * 100)}%`;
+
+/** Seitenkopf wie in der Bibliothek: Meta-Zeile, Titel (h1) und Aktionen, darunter eine feine Linie. */
+export function pageHead(label, title, actions) {
+  return h("div", { class: "page-head" },
+    h("div", {}, label ? h("span", { class: "meta-label" }, label) : null, h("h1", { class: "section-title" }, title)),
+    actions ? h("div", { class: "page-actions" }, actions) : null);
+}

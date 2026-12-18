@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, clear, todayStr, addDays, DAY_LABELS } from "./util.js";
+import { h, clear, pageHead, todayStr, addDays, DAY_LABELS } from "./util.js";
 import { prefs } from "./prefs.js";
 import { haptics } from "./haptics.js";
 import { toast, confirmSheet, openSheet } from "./ui.js";
@@ -257,21 +257,22 @@ export async function renderSettings(root) {
   };
   paintKey(st.widget_key);
 
-  clear(root).append(h("div", { class: "stack" },
-    h("h1", { class: "section-title" }, "Mehr"),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
+  clear(root).append(pageHead("Konto und Einstellungen", "Mehr"), h("div", { class: "page-grid page-grid--2" },
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
+      h("p", { class: "meta-label" }, "Breite am Desktop"),
+      seg([["960", "960"], ["1360", "1360"], ["1600", "1600"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
         h("p", { class: "hint" }, "Wird beim Anlegen vorausgefüllt. Leer lassen, wenn neue Habits keine Erinnerung bekommen sollen.")),
@@ -293,7 +294,7 @@ export async function renderSettings(root) {
           const bad = list.filter((x) => x.sync_status === "error" || x.sync_status === "nocal").length;
           toast(bad ? `${bad} Erinnerungen nicht gesendet` : "Erinnerungen aktualisiert");
         } }, "Erinnerungen neu schreiben"))),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Daten sichern"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Daten sichern"),
       h("p", { class: "hint" }, "Export enthält Habits, Einträge, Werte und Notizen. JSON lässt sich wieder importieren, CSV öffnet sich in jeder Tabellenkalkulation."),
       h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
         h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
@@ -301,12 +302,12 @@ export async function renderSettings(root) {
         h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Aus JSON importieren")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
       h("button", { type: "button", class: "btn", onclick: () => {
         const make = async () => { const r = await guard(() => api.post("/api/settings/widget-key")); if (r) paintKey(r.widget_key); };
         if (st.widget_key) confirmSheet("Neuen Schlüssel erzeugen?", "Bisher eingebettete Widgets zeigen dann nichts mehr an.", "Neu erzeugen", make); else make();
       } }, st.widget_key ? "Schlüssel erneuern" : "Schlüssel erzeugen")),
-    h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Konto"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Konto"),
       h("div", { class: "account-row" },
         h("span", { class: "user-initial", "aria-hidden": "true" }, (me.display_name || "?").trim()[0].toUpperCase()),
         h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}`))),

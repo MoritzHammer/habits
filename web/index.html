@@ -32,15 +32,23 @@
           </svg>
           <span class="wordmark">Habits</span>
         </a>
-        <a class="user-pill" id="user-pill" href="#/mehr" hidden></a>
+        <div class="header-actions">
+          <a class="btn btn--accent add-btn" href="#/habits?neu=1" title="Neues Habit anlegen">+ Habit</a>
+          <a class="user-pill" id="user-pill" href="#/mehr" hidden></a>
+          <button type="button" class="icon-btn sidebar-toggle" id="sidebar-toggle" title="Seitenleiste ein- oder ausblenden" aria-label="Seitenleiste ein- oder ausblenden" aria-controls="sidebar" aria-expanded="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><rect x="4" y="5" width="16" height="14"/><path d="M9.5 5v14"/></svg>
+          </button>
+        </div>
       </div>
       <nav class="nav" aria-label="Hauptnavigation">
         <a href="#/" data-tab="today">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.5l3 3 5-6"/></svg>Heute</a>
-        <a href="#/stats" data-tab="stats">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Statistik</a>
         <a href="#/habits" data-tab="habits">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>Habits</a>
+        <a href="#/groups" data-tab="groups">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c0-3.2 2.4-5.5 5.5-5.5s5.5 2.3 5.5 5.5"/><path d="M16 6.2a3 3 0 0 1 0 5.6M17.5 13.8c2 .6 3.5 2.4 3.5 5.2"/></svg>Gruppen</a>
+        <a href="#/stats" data-tab="stats">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Statistik</a>
         <a href="#/mehr" data-tab="mehr">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Mehr</a>
       </nav>
@@ -52,7 +60,10 @@
       <button type="button" class="btn btn--sm" id="session-relogin">Neu anmelden</button>
     </div>
   </div>
-  <main class="wrap" id="main" tabindex="-1"><p class="hint">Lädt</p></main>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Seitenleiste"></aside>
+    <main class="wrap" id="main" tabindex="-1"><p class="hint">Lädt</p></main>
+  </div>
   <div class="toast-stack" id="toasts" aria-live="polite"></div>
   <noscript><p class="wrap">Diese App braucht JavaScript.</p></noscript>
   <script type="module" src="/js/app.js"></script>

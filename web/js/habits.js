@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, clear, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
+import { h, clear, pageHead, colorVar, rhythmLabel, pct, pctW, plural } from "./util.js";
 import { openEditor, colorPicker } from "./habit-editor.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 
@@ -52,7 +52,7 @@ export async function renderHabits(root, params) {
   const groups = [];
   for (const c of cats) {
     const mine = active.filter((x) => x.category_id === c.id);
-    groups.push(h("section", { style: { "--hc": colorVar(c.color) } },
+    groups.push(h("section", { class: "panel", style: { "--hc": colorVar(c.color) } },
       h("div", { class: "row row--between group-title" },
         h("h3", { class: "shelf-title" }, c.name),
         h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", c, load) }, "Ändern")),
@@ -60,7 +60,7 @@ export async function renderHabits(root, params) {
   }
   const loose = active.filter((x) => !cats.some((c) => c.id === x.category_id));
   if (loose.length || !cats.length) {
-    groups.push(h("section", {}, cats.length ? h("h3", { class: "shelf-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
+    groups.push(h("section", { class: "panel" }, cats.length ? h("h3", { class: "shelf-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
   }
 
   const goalList = goals.filter((g) => !g.archived).map((g) =>
@@ -69,20 +69,22 @@ export async function renderHabits(root, params) {
       h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(g.rate30) } })),
       h("span", { class: "meta-label" }, `${plural(g.habit_ids.length, "Habit", "Habits")}, letzte 30 Tage${g.target_date ? `, Ziel bis ${g.target_date.split("-").reverse().join(".")}` : ""}`)));
 
-  clear(root).append(h("div", { class: "stack" },
-    h("div", { class: "row row--between" }, h("h1", { class: "section-title" }, "Habits"),
-      h("div", { class: "row" },
-        h("button", { type: "button", class: "btn", onclick: () => joinSheet(load) }, "Mit Code beitreten"),
-        h("button", { type: "button", class: "btn btn--primary", onclick: () => openEditor(null, { onSaved: load }) }, "Neues Habit"))),
-    groups,
-    h("section", {},
-      h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
-        h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
-      goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon.")),
-    h("section", {}, h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Kategorien"),
-      h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie"))),
-    archived.length ? h("details", {}, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
-  ));
+  clear(root).append(
+    pageHead(`${active.length} aktiv`, "Habits", [
+      h("button", { type: "button", class: "btn btn--outline", title: "Mit Einladungscode beitreten", onclick: () => joinSheet(load) }, "Mit Code beitreten"),
+      h("button", { type: "button", class: "btn btn--accent", title: "Neues Habit anlegen", onclick: () => openEditor(null, { onSaved: load }) }, "+ Habit")]),
+    h("div", { class: "stack" },
+      h("div", { class: "page-grid page-grid--2" }, groups),
+      h("div", { class: "page-grid page-grid--2" },
+        h("section", { class: "panel" },
+          h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
+            h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
+          goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon.")),
+        h("section", { class: "panel" }, h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Kategorien"),
+          h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", null, load) }, "Neue Kategorie")),
+          cats.length ? h("p", { class: "hint" }, "Tippe oben bei einer Kategorie auf Ändern.") : h("p", { class: "hint" }, "Kategorien ordnen deine Habits, etwa Gesundheit oder Arbeit."))),
+      archived.length ? h("details", {}, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
+    ));
   if (params.get("uebernehmen")) {
     const uid = params.get("uebernehmen");
     history.replaceState(null, "", "#/habits");
@@ -94,7 +96,7 @@ export async function renderHabits(root, params) {
   }
 }
 
-function joinSheet(done) {
+export function joinSheet(done) {
   const code = h("input", { class: "input", id: "join-code", maxLength: 16, autocomplete: "off", placeholder: "16 Zeichen", "aria-label": "Einladungscode" });
   const close = openSheet("Gemeinsamem Habit beitreten", [
     h("div", { class: "field" }, h("label", { for: "join-code" }, "Einladungscode"), code),
