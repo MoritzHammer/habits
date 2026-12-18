@@ -618,3 +618,17 @@ html[data-bg-kind="svg"] body::before { background: var(--bg-svg, none) center /
   .onb-body { padding-bottom: 22px; }
   .onb-checks { grid-template-columns: 1fr; }
 }
+
+/* Tagestypen und Monatskalender */
+.dt-card { display: grid; gap: .75rem; padding: .75rem; border: 1px solid var(--line); border-left: 6px solid var(--dc); border-radius: var(--radius-sm); }
+.dt-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.dt-day { position: relative; min-height: 3.25rem; padding: .25rem; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--line); border-bottom: 4px solid var(--dc, var(--line)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--dc, var(--paper)) 22%, var(--paper)); font-size: .875rem; overflow: hidden; }
+.dt-day.is-empty { border: 0; background: transparent; }
+.dt-day.is-today { outline: 2px solid var(--red); outline-offset: 1px; }
+.dt-name { font-size: .625rem; line-height: 1.1; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-nav { justify-content: space-between; }
+.dt-month { flex: 1; text-align: center; }
+.dt-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.dt-key { display: inline-flex; align-items: center; gap: .375rem; font-size: .8125rem; font-weight: 600; }
+.dt-key::before { content: ""; width: .875rem; height: .875rem; background: var(--dc); border-radius: 2px; }
+.input--sm { min-height: 2.75rem; max-width: 12rem; width: auto; font-size: .8125rem; }

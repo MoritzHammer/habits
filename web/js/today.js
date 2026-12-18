@@ -132,7 +132,6 @@ export async function renderToday(root, params) {
   const bar = h("div");
   const rows = new Map();
   let mode = localStorage.getItem("habits.view") === "plan" ? "plan" : "list";
-  const DAY_TYPES = { work: "Arbeitstag", home: "Homeoffice", free: "Wochenende", holiday: "Feiertag", vacation: "Urlaub" };
   const viewSeg = h("div", { class: "seg view-seg", role: "group", "aria-label": "Ansicht" },
     ...[["list", "Liste"], ["plan", "Tagesplan"]].map(([v, label]) => h("button", { type: "button", "aria-pressed": String(mode === v), dataset: { v }, onclick: () => {
       mode = v;
@@ -141,7 +140,7 @@ export async function renderToday(root, params) {
       paintList();
     } }, label)));
 
-  const head = pageHead(view.day_type ? DAY_TYPES[view.day_type] : "", isToday ? "Heute" : "Tag",
+  const head = pageHead(view.day_type?.name || "", isToday ? "Heute" : "Tag",
     h("div", { class: "daynav" },
       h("button", { type: "button", class: "icon-btn", title: "Vorheriger Tag", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
       h("span", { class: "hint" }, longDate(date)),

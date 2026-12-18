@@ -108,7 +108,7 @@ pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap, Query(q): 
         })
         .collect();
     Ok(Json(json!({
-        "date": habits::fmt(date), "day_type": view.day_type, "open": view.summary.open, "total": view.summary.total, "habits": list,
+        "date": habits::fmt(date), "day_type": view.day_type.name, "open": view.summary.open, "total": view.summary.total, "habits": list,
     })))
 }
 

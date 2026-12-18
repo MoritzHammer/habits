@@ -14,7 +14,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, goals, hooks, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    achievements, calsub, daytypes, goals, hooks, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -39,9 +39,14 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/period-goals/{id}", delete(goals::delete_period))
         .route("/api/stats", get(stats))
         .route("/api/routine", get(routine::get).put(routine::put))
+        .route("/api/day-types", get(daytypes::list).post(daytypes::create))
+        .route("/api/day-types/{id}", axum::routing::put(daytypes::update).delete(daytypes::remove))
+        .route("/api/day-types/holiday", axum::routing::put(daytypes::put_holiday))
+        .route("/api/day-types/calendar", get(daytypes::calendar))
         .route("/api/calendar-subs", get(calsub::list).post(calsub::add))
         .route("/api/calendar-subs/{id}", axum::routing::delete(calsub::remove))
         .route("/api/calendar-subs/sync", post(calsub::sync))
+        .route("/api/calendar-subs/{id}/mode", axum::routing::put(calsub::put_mode))
         .route("/api/calendar-subs/words", axum::routing::put(calsub::put_words))
         .route("/api/calendar-subs/discover", get(calsub::discover))
         .route("/api/pauses", get(pauses::list).post(pauses::create))
@@ -140,7 +145,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, work_from = ?, work_to = ?, free_from = ?, free_to = ?, home_from = ?, home_to = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -160,12 +165,6 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
     .bind(input.after_id)
-    .bind(&input.work_from)
-    .bind(&input.work_to)
-    .bind(&input.free_from)
-    .bind(&input.free_to)
-    .bind(&input.home_from)
-    .bind(&input.home_to)
     .bind(input.nudge)
     .bind(&input.mode)
     .bind(&input.minimal)
@@ -174,6 +173,7 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(u.id)
     .execute(&s.db)
     .await?;
+    habits::save_windows(&s.db, u.id, id, &input.windows).await?;
     spawn_sync(&s, &u, vec![id]);
     Ok(Json(habits::get_habit(&s.db, u.id, id).await?))
 }

@@ -136,6 +136,14 @@ struct ExportHabit {
 }
 
 #[derive(Serialize, Deserialize)]
+struct ExportWindow {
+    day_type: String,
+    from: String,
+    #[serde(default)]
+    to: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
 struct HabitFields {
     title: String,
     #[serde(default)]
@@ -163,18 +171,9 @@ struct HabitFields {
     target: f64,
     #[serde(default)]
     unit: String,
+    /// Zeitfenster, der Tagestyp reist mit seinem Namen.
     #[serde(default)]
-    work_from: Option<String>,
-    #[serde(default)]
-    work_to: Option<String>,
-    #[serde(default)]
-    free_from: Option<String>,
-    #[serde(default)]
-    free_to: Option<String>,
-    #[serde(default)]
-    home_from: Option<String>,
-    #[serde(default)]
-    home_to: Option<String>,
+    windows: Vec<ExportWindow>,
     #[serde(default = "yes")]
     nudge: bool,
     #[serde(default = "build")]
@@ -240,6 +239,7 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
     let list = habits::list_habits(&s.db, u.id, true).await?;
     let cats: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM categories WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?.into_iter().collect();
     let goals: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>("SELECT id, title FROM goals WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?.into_iter().collect();
+    let type_names: HashMap<i64, String> = crate::daytypes::load(&s.db, u.id).await?.into_iter().map(|t| (t.id, t.name)).collect();
     let rows: Vec<ExportRow> = sqlx::query_as(
         "SELECT c.habit_id, c.day, c.status, c.value, c.note FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? ORDER BY c.day",
     )
@@ -279,12 +279,7 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 kind: h.kind.clone(),
                 target: h.target,
                 unit: h.unit.clone(),
-                work_from: h.work_from.clone(),
-                work_to: h.work_to.clone(),
-                free_from: h.free_from.clone(),
-                free_to: h.free_to.clone(),
-                home_from: h.home_from.clone(),
-                home_to: h.home_to.clone(),
+                windows: h.windows.iter().filter_map(|w| Some(ExportWindow { day_type: type_names.get(&w.day_type_id)?.clone(), from: w.from.clone(), to: w.to.clone() })).collect(),
                 nudge: h.nudge,
                 mode: h.mode.clone(),
                 minimal: h.minimal.clone(),
@@ -348,6 +343,7 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
     }
     let limit = habits::today() + Duration::days(1);
     let existing: HashMap<String, i64> = habits::list_habits(&s.db, u.id, true).await?.into_iter().map(|h| (h.title.to_lowercase(), h.id)).collect();
+    let type_ids: HashMap<String, i64> = crate::daytypes::load(&s.db, u.id).await?.into_iter().map(|t| (t.name.to_lowercase(), t.id)).collect();
     let (mut created, mut matched, mut checks) = (0u32, 0u32, 0u32);
     let (mut cat_cache, mut goal_cache) = (HashMap::new(), HashMap::new());
     let mut new_ids = Vec::new();
@@ -375,12 +371,11 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 reminder_extra: f.reminder_extra,
                 reminder_lead: f.reminder_lead,
                 after_id: None,
-                work_from: f.work_from,
-                work_to: f.work_to,
-                free_from: f.free_from,
-                free_to: f.free_to,
-                home_from: f.home_from,
-                home_to: f.home_to,
+                windows: f
+                    .windows
+                    .into_iter()
+                    .filter_map(|w| Some(habits::Window { day_type_id: *type_ids.get(&w.day_type.trim().to_lowercase())?, from: w.from, to: w.to }))
+                    .collect(),
                 nudge: f.nudge,
                 mode: f.mode,
                 minimal: f.minimal,

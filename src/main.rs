@@ -5,6 +5,7 @@ mod auth;
 mod caldav;
 mod goals;
 mod calsub;
+mod daytypes;
 mod config;
 mod error;
 mod habits;

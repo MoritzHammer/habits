@@ -200,11 +200,11 @@ pub async fn tick(s: &AppState) -> AppResult<()> {
         // Routine: ein Habit, das eine Stunde (einstellbar) nach Beginn seines Zeitfensters noch offen ist.
         let nudge_min: i64 = sqlx::query_scalar("SELECT nudge_minutes FROM users WHERE id = ?").bind(user_id).fetch_one(&s.db).await?;
         if nudge_min > 0 {
-            let day_type = crate::routine::day_type(&s.db, user_id, today).await?;
+            let day_type = crate::daytypes::day_info(&s.db, user_id, today).await?;
             let late: Vec<(&habits::Habit, crate::routine::Slot)> = list
                 .iter()
                 .filter(|h| h.nudge)
-                .filter_map(|h| h.slot_for(day_type).map(|slot| (h, slot)))
+                .filter_map(|h| h.slot_for(&day_type).map(|slot| (h, slot)))
                 .filter(|(_, slot)| minutes_of(&slot.from).is_some_and(|m| m + nudge_min == minute))
                 .collect();
             if !late.is_empty() {
@@ -297,7 +297,7 @@ mod tests {
             start_date: "2026-01-01".into(), archived: false, sort: 0, sync_status: "off".into(), sync_error: None,
             kind: "check".into(), target: 1.0, unit: String::new(), reminder_extra: "20:00".into(), reminder_lead: 10, after_id: None, share_code: None,
             is_public: false, public_fields: 15, mode: "build".into(), minimal: String::new(), minimal_target: None,
-            work_from: None, work_to: None, free_from: None, free_to: None, home_from: None, home_to: None, blocked_days: 0, nudge: true,
+            windows: vec![], blocked_days: 0, nudge: true,
         };
         let m: Vec<i64> = fire_minutes(&h).into_iter().map(|(m, _)| m).collect();
         assert_eq!(m, vec![7 * 60 + 20, 19 * 60 + 50]);
