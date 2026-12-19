@@ -52,7 +52,7 @@ function renderPicker(users) {
       onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goTo(`/u/${encodeURIComponent(u.username)}`); } },
       h("span", { class: "pub-user-initial", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
       h("span", { class: "pub-user-text" }, h("strong", {}, u.name), h("span", { class: "meta-label" }, `@${u.username}`), u.bio ? h("span", { class: "hint" }, u.bio) : null),
-      h("span", { class: "pill" }, plural(u.habits, "Habit", "Habits"))))
+      h("span", { class: "meta-label pub-count" }, plural(u.habits, "Habit", "Habits"))))
       : [h("p", { class: "hint" }, users.length ? "Niemand gefunden." : "Noch hat niemand sein Profil in der Übersicht freigegeben.")]));
   };
   search.addEventListener("input", paint);
@@ -79,22 +79,22 @@ function strip(habit) {
 }
 
 function habitCard(habit) {
-  return h("article", { class: "pub-habit" },
+  return h("article", { class: "pub-habit", style: { "--c": colorVar(habit.color) } },
     h("div", { class: "pub-habit-head" },
       h("span", { class: "pub-icon", style: { "--c": colorVar(habit.color) } }, habit.icon || ""),
-      h("h3", {}, habit.title),
-      habit.streak != null ? h("span", { class: "pill" }, plural(habit.streak, "Tag", "Tage")) : null),
+      h("h3", { class: "panel-title" }, habit.title),
+      habit.streak != null ? h("span", { class: "badge" }, plural(habit.streak, "Tag", "Tage")) : null),
     habit.strip ? strip(habit) : null,
     habit.best != null || habit.strength != null
       ? h("p", { class: "hint" }, [habit.best != null ? `Bestwert ${habit.best}` : null, habit.strength != null ? `Stärke ${habit.strength} %` : null].filter(Boolean).join(", "))
       : null,
-    habit.adopt ? h("a", { class: "btn", href: `/?uebernehmen=${encodeURIComponent(habit.uid)}` }, "Übernehmen") : null);
+    habit.adopt ? h("a", { class: "btn btn--outline btn--sm", href: `/?uebernehmen=${encodeURIComponent(habit.uid)}` }, "Übernehmen") : null);
 }
 
 function render(p) {
   document.title = `${p.name} | Habits`;
   const switcher = h("div", { class: "pub-switch" },
-    h("a", { class: "btn btn--sm", href: "/start", onclick: (e) => { e.preventDefault(); goTo("/start"); } }, "Alle Personen"),
+    h("a", { class: "btn btn--sm btn--outline", href: "/start", onclick: (e) => { e.preventDefault(); goTo("/start"); } }, h("span", { "aria-hidden": "true" }, "←"), "Alle Personen"),
     directory && directory.length > 1 ? h("select", { class: "input", "aria-label": "Person wechseln", onchange: (e) => goTo(`/u/${encodeURIComponent(e.target.value)}`) },
       ...directory.map((u) => h("option", { value: u.username, selected: u.username === p.username }, u.name))) : null);
   const kpi = (n, label) => h("div", { class: "kpi" }, h("span", { class: "num" }, String(n)), h("span", { class: "meta-label" }, label));
@@ -102,23 +102,23 @@ function render(p) {
   const weeks = Math.ceil(((parseYmd(p.today) - parseYmd(from)) / 86400000 + 1) / 7);
   main.replaceChildren(...[
     switcher,
-    h("section", { class: "pub-head" },
-      h("a", { class: "pub-logo", href: "/", title: "Zur Habit-App" },
-        h("img", { src: `/icons/icon-${document.documentElement.dataset.theme === "night" ? "dark" : "light"}.svg`, width: 112, height: 112, alt: "Habits" })),
-      h("div", { class: "stack-sm" },
-        h("h1", { class: "shelf-title" }, p.name),
-        p.bio ? h("p", {}, p.bio) : null,
-        h("p", { class: "hint" }, `@${p.username}`))),
+    h("header", { class: "pub-head" },
+      h("span", { class: "meta-label" }, `@${p.username}`),
+      h("h1", { class: "section-title" }, p.name),
+      p.bio ? h("p", { class: "body-copy" }, p.bio) : null),
     h("div", { class: "kpis" }, kpi(p.habits.length, "Habits"),
       p.total != null ? kpi(p.total, "Erledigt") : null, p.best_streak != null ? kpi(p.best_streak, "Beste Serie") : null,
       p.level ? kpi(`Level ${p.level.level}`, `${p.level.xp} XP`) : null,
       p.badges.length ? kpi(p.badges.length, "Abzeichen") : null),
-    p.habits.length && p.days ? h("div", { class: "heat-scroll" }, heatGrid({ days: p.days, from, weeks, max: p.max, first: p.from, last: p.today, today: p.today, cell: 13, gap: 3 })) : null,
+    p.habits.length && p.days
+      ? h("section", { class: "pub-section" }, h("h2", { class: "shelf-title" }, "Aktivität"),
+        h("div", { class: "panel" }, h("div", { class: "heat-scroll" }, heatGrid({ days: p.days, from, weeks, max: p.max, first: p.from, last: p.today, today: p.today, cell: 13, gap: 3 }))))
+      : null,
     p.habits.length
-      ? h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Habits"), h("div", { class: "pub-grid" }, p.habits.map(habitCard)))
-      : h("p", { class: "hint" }, "Noch keine Habits freigegeben."),
+      ? h("section", { class: "pub-section" }, h("h2", { class: "shelf-title" }, "Habits"), h("div", { class: "pub-grid" }, p.habits.map(habitCard)))
+      : h("p", { class: "empty-state hint" }, "Noch keine Habits freigegeben."),
     p.badges.length
-      ? h("section", { class: "stack-sm" }, h("h2", { class: "shelf-title" }, "Abzeichen"),
+      ? h("section", { class: "pub-section" }, h("h2", { class: "shelf-title" }, "Abzeichen"),
         h("div", { class: "badges" }, p.badges.map((b) => h("div", { class: "badge-card" }, h("strong", {}, `${b.icon} ${b.title}`), h("span", { class: "hint" }, b.desc)))))
       : null].filter(Boolean));
 }
@@ -137,7 +137,7 @@ async function route() {
     if (!res.ok) throw new Error(data.error || "Nicht gefunden.");
     render(data);
   } catch (e) {
-    clear(main).append(h("p", { class: "hint" }, e.message), h("a", { class: "btn", href: "/start" }, "Zur Übersicht"));
+    clear(main).append(h("div", { class: "panel stack-sm", role: "alert" }, h("p", { class: "panel-title" }, e.message), h("a", { class: "btn btn--primary", href: "/start" }, "Zur Übersicht")));
   }
 }
 
