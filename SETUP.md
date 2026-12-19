@@ -63,7 +63,7 @@ curl -X POST https://habits.example.com/api/hook \
   -d '{"habit":"Wasser trinken"}'
 ```
 
-Felder: `habit` (Name oder Id), optional `date`, `done` (`false` macht rückgängig), `value` (Zahl-Habits), `skip`, `note`. `GET /api/hook` listet die Habits. Der Schlüssel darf nur das, nichts sonst. In Home Assistant geht das als `rest_command`, in Kurzbefehlen als "Inhalte von URL abrufen". Die Ausnahme für `/api/hook` steht in `deploy/nginx-authelia.conf`.
+Felder: `habit` (Name oder Id), optional `date`, `done` (`false` macht rückgängig), `value` (Zahl-Habits, setzt den Tageswert), `increment` (Zahl-Habits, addiert zum Tageswert: `true` ist +1, eine Zahl addiert diese), `skip`, `note`. `GET /api/hook` listet die Habits. Der Schlüssel darf nur das, nichts sonst. In Home Assistant geht das als `rest_command`, in Kurzbefehlen als "Inhalte von URL abrufen". Die Ausnahme für `/api/hook` steht in `deploy/nginx-authelia.conf`.
 
 ## 6. Pause, gemeinsame Habits, Rückblick
 
@@ -190,7 +190,7 @@ Ein Kurzbefehl bleibt angemeldet, weil er einen persönlichen Schlüssel statt d
 6. **Inhalte von URL abrufen**: URL `https://habits.example.com/api/hook`, Methode POST, Header wie oben, Anfragetext JSON mit dem Feld `habit` (Text, Wert: das gewählte Element).
 7. **Wert für Schlüssel abrufen** `streak` und `open_today`, dann **Mitteilung anzeigen**, z. B. "Erledigt. Serie: [streak], noch offen: [open_today]".
 
-Für Zahl-Habits (Wasser, Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) einfügen und im JSON zusätzlich `value` mit der Zahl senden. `"done": false` macht einen Eintrag rückgängig, `"skip": true` überspringt.
+Für Zahl-Habits mit festem Schritt (ein Glas Wasser) reicht ein Kurzbefehl mit einer Aktion: **Inhalte von URL abrufen**, POST auf `https://habits.example.com/api/hook`, Anfragetext JSON mit `habit` (Text, Name des Habits) und `increment` (Boolean, an). Jeder Tipp erhöht den Tageswert um 1, auch aus einem Kurzbefehle-Widget auf dem Homescreen. Soll der Wert frei eingegeben werden (Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) einfügen und im JSON zusätzlich `value` mit der Zahl senden. `"done": false` macht einen Eintrag rückgängig, `"skip": true` überspringt.
 
 **Siri:** Der Kurzbefehl heißt wie der Sprachbefehl. "Hey Siri, Habit eintragen" öffnet die Auswahl. Für einen Befehl mit Namen ersetze die Schritte 2 bis 5 durch **Text diktieren** und sende das Diktat als `habit`: "Hey Siri, Meditieren eintragen" funktioniert, wenn der Befehl "Habit sprechen" heißt und den Namen abfragt. Der Server findet das Habit auch bei ungenauem Namen, solange der Treffer eindeutig ist ("Wasser" findet "Wasser trinken").
 

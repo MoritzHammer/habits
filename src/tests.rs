@@ -328,6 +328,14 @@ async fn tokens_and_hook() {
     let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
     assert_eq!(r["habits"].as_array().unwrap().len(), 0);
 
+    // increment: +1 auf Zahl-Habits, addiert zum Tageswert.
+    call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gläser", "kind": "count", "target": 8}))).await;
+    for _ in 0..2 {
+        hook(&app, Method::POST, &token, Some(json!({"habit": "Gläser", "increment": true}))).await;
+    }
+    let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": "Gläser", "increment": 3}))).await;
+    assert_eq!((st, r["value"].clone()), (StatusCode::OK, json!(5.0)));
+
     let tid = t["id"].as_i64().unwrap();
     call(&app, Method::DELETE, &format!("/api/tokens/{tid}"), None).await;
     let (st, _) = hook(&app, Method::GET, &token, None).await;

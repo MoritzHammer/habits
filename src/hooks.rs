@@ -135,6 +135,8 @@ pub struct HookInput {
     done: Option<bool>,
     skip: Option<bool>,
     value: Option<f64>,
+    /// Zahl-Habits: addiert zum heutigen Wert (statt ihn zu setzen). Ohne Zahl (`true`) ist es +1. Ignoriert, wenn `value` gesetzt ist.
+    increment: Option<Value>,
     note: Option<String>,
     /// Nur die Minimalversion geschafft.
     minimal: Option<bool>,
@@ -164,8 +166,23 @@ pub async fn hook_check(State(s): State<AppState>, headers: HeaderMap, Json(i): 
     let habit = find(&s, user_id, &i.habit).await?;
     let date = habits::checked_day(i.date.as_deref())?;
     let skip = i.skip.unwrap_or(false);
-    let done = !skip && i.done.unwrap_or(i.value.is_none());
-    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value: i.value, note: i.note, minimal: i.minimal.unwrap_or(false) }).await?;
+    let mut value = i.value;
+    if value.is_none() && habit.kind == "count" && !skip {
+        let step = match &i.increment {
+            Some(Value::Number(n)) => n.as_f64(),
+            Some(Value::Bool(true)) => Some(1.0),
+            _ => None,
+        };
+        if let Some(step) = step {
+            if !step.is_finite() || step.abs() > 1_000_000.0 {
+                return Err(AppError::BadRequest("Ungültiger Wert für increment.".into()));
+            }
+            let old: Option<Option<f64>> = sqlx::query_scalar("SELECT value FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(habits::fmt(date)).fetch_optional(&s.db).await?;
+            value = Some((old.flatten().unwrap_or(0.0) + step).max(0.0));
+        }
+    }
+    let done = !skip && i.done.unwrap_or(value.is_none());
+    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value, note: i.note, minimal: i.minimal.unwrap_or(false) }).await?;
     let view = habits::today_view(&s.db, user_id, date).await?;
     let item = view.items.iter().find(|it| it.habit.id == habit.id);
     Ok(Json(json!({
@@ -174,6 +191,7 @@ pub async fn hook_check(State(s): State<AppState>, headers: HeaderMap, Json(i): 
         "date": habits::fmt(date),
         "done": item.is_some_and(|it| it.done),
         "streak": item.map(|it| it.streak),
+        "value": item.map(|it| it.value),
         "open_today": view.summary.open,
     })))
 }
