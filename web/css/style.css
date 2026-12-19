@@ -270,6 +270,18 @@ textarea.input { padding: .625rem .875rem; min-height: 6.875rem; }
 @media (min-width: 961px) { .backdrop { align-items: center; } .sheet { width: min(100%, 36rem); border: 1.5px solid var(--ink); border-radius: var(--radius-md); } }
 .sheet-actions { display: grid; gap: .5rem; margin-top: 1rem; }
 .sheet-actions .btn { justify-content: flex-start; }
+.menu-status { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.menu-note { flex-basis: 100%; overflow-wrap: anywhere; }
+.menu-list { display: grid; gap: 0; border-top: 1px solid var(--line); }
+.menu-list .btn { justify-content: flex-start; min-height: 3rem; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-size: .9375rem; text-align: left; }
+.menu-list .btn:hover:not([disabled]) { background: var(--surface); color: var(--ink); }
+.input[aria-invalid="true"] { border-color: var(--red); }
+.is-flash { animation: row-flash 1.1s var(--ease-out); }
+@keyframes row-flash { 0% { background: color-mix(in srgb, var(--yellow) 45%, transparent); } 100% { background: transparent; } }
+@media (max-width: 960px) {
+  .sheet { border-radius: 14px 14px 0 0; }
+  .sheet::before { content: ""; display: block; width: 38px; height: 4px; border-radius: 2px; background: var(--line-strong); margin: -.5rem auto .75rem; }
+}
 
 /* Listen, Karten, Verwaltung */
 .group-title { margin-bottom: .25rem; }

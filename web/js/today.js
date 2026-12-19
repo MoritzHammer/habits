@@ -518,6 +518,15 @@ export async function renderToday(root, params) {
     return fresh;
   }
 
+  function flash(id) {
+    const el = rows.get(id)?.main;
+    if (!el) return;
+    el.classList.remove("is-flash");
+    void el.offsetWidth;
+    el.classList.add("is-flash");
+    setTimeout(() => el.classList.remove("is-flash"), 1200);
+  }
+
   function valueSheet(item) {
     const hb = item.habit;
     const input = h("input", { class: "input", type: "number", inputMode: "decimal", step: "any", min: 0, value: item.value ?? "", "aria-label": `Wert${hb.unit ? ` in ${hb.unit}` : ""}` });
@@ -526,11 +535,20 @@ export async function renderToday(root, params) {
       h("div", { class: "sheet-actions" },
         h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
           const v = Number(String(input.value).replace(",", "."));
-          if (input.value === "" || !Number.isFinite(v) || v < 0) { toast("Bitte eine Zahl eingeben"); return; }
+          if (input.value === "" || !Number.isFinite(v) || v < 0) {
+            input.setAttribute("aria-invalid", "true");
+            input.focus();
+            toast("Bitte eine Zahl eingeben", { kind: "error" });
+            return;
+          }
           close();
           const done = hb.mode === "quit" ? v <= hb.target : v >= hb.target || (hb.minimal_target != null && v >= hb.minimal_target);
           const fresh = await setEntry(hb.id, { value: v, done });
           if (fresh && done) { haptics.success(); burst(rows.get(hb.id).main.querySelector(".check"), hb.color); }
+          if (fresh) {
+            toast(`${fmtNum(v)}${hb.unit ? ` ${hb.unit}` : ""} gespeichert${done ? ", Ziel erreicht" : `, Ziel ${fmtNum(hb.target)}`}.`, { kind: "ok" });
+            flash(hb.id);
+          }
         } }, "Speichern"),
       ),
     ]);
@@ -543,7 +561,11 @@ export async function renderToday(root, params) {
     const close = openSheet(`Notiz: ${hb.title}`, [
       h("div", { class: "field" }, h("label", {}, longDate(date)), area),
       h("div", { class: "sheet-actions" },
-        h("button", { type: "button", class: "btn btn--primary", onclick: async () => { close(); await setEntry(hb.id, { done: item.done, skip: item.skipped, value: item.value ?? undefined, note: area.value }); } }, "Speichern"),
+        h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
+          close();
+          const fresh = await setEntry(hb.id, { done: item.done, skip: item.skipped, value: item.value ?? undefined, note: area.value });
+          if (fresh) { toast(area.value.trim() ? "Notiz gespeichert." : "Notiz entfernt.", { kind: "ok" }); flash(hb.id); }
+        } }, "Notiz speichern"),
       ),
     ]);
   }
@@ -552,8 +574,13 @@ export async function renderToday(root, params) {
     const { item } = rows.get(id);
     const hb = item.habit;
     const close = openSheet(hb.title, [
-      h("p", { class: "hint" }, `${rhythmLabel(hb)}${item.streak ? `, Serie ${item.streak}, Rekord ${item.best}` : ""}`),
-      h("div", { class: "sheet-actions" },
+      h("div", { class: "menu-status" },
+        h("span", { class: `badge${item.done ? " badge--ok" : ""}` }, item.skipped ? "Übersprungen" : item.done ? "Erledigt" : "Offen"),
+        h("span", { class: "hint" }, `${rhythmLabel(hb)}${item.streak ? `, Serie ${item.streak}, Rekord ${item.best}` : ""}`),
+        item.note && h("span", { class: "hint menu-note" }, `Notiz: ${item.note}`),
+      ),
+      h("div", { class: "meta-label" }, "Heute"),
+      h("div", { class: "menu-list" },
         h("button", { type: "button", class: "btn", onclick: () => { close(); toggle(id); } }, item.done ? "Als offen markieren" : "Als erledigt markieren"),
         hb.kind === "count" && h("button", { type: "button", class: "btn", onclick: () => { close(); valueSheet(item); } }, "Wert eintragen"),
         hb.kind !== "count" && hb.minimal && !item.minimal_done && h("button", { type: "button", class: "btn", title: hb.minimal, onclick: async () => {
@@ -567,13 +594,18 @@ export async function renderToday(root, params) {
           if (!item.skipped) toast("Übersprungen, die Serie bleibt erhalten");
         } }, item.skipped ? "Überspringen aufheben" : item.jokers_left != null ? `Joker einsetzen (${item.jokers_left} übrig)` : "Überspringen"),
         h("button", { type: "button", class: "btn", onclick: () => { close(); noteSheet(item); } }, item.note ? "Notiz bearbeiten" : "Notiz hinzufügen"),
-        item.members > 0 && h("button", { type: "button", class: "btn", onclick: () => { close(); membersSheet(hb); } }, "Gemeinsam ansehen"),
         isToday && h("button", { type: "button", class: "btn", onclick: async () => {
           close();
-          await guard(() => api.put(`/api/habits/${id}/check`, { date: addDays(date, -1), done: true }));
-          toast(`Für gestern abgehakt: ${hb.title}`);
+          const ok = await guard(async () => { await api.put(`/api/habits/${id}/check`, { date: addDays(date, -1), done: true }); return true; });
+          if (!ok) return;
+          toast(`Für gestern abgehakt: ${hb.title}`, { kind: "ok" });
           haptics.success();
+          flash(id);
         } }, "Für gestern nachtragen"),
+      ),
+      h("div", { class: "meta-label" }, "Verwalten"),
+      h("div", { class: "menu-list" },
+        item.members > 0 && h("button", { type: "button", class: "btn", onclick: () => { close(); membersSheet(hb); } }, "Gemeinsam ansehen"),
         h("button", { type: "button", class: "btn", onclick: () => { close(); openEditor(hb, { onSaved: reload }); } }, "Bearbeiten"),
         h("button", { type: "button", class: "btn", onclick: async () => {
           close();
