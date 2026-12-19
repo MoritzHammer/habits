@@ -775,8 +775,7 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 .settings-page.stack > * + * { margin-top: 1rem; }
 .settings-page .panel { padding: 1.25rem; }
 .settings-page .panel.stack-sm > * + * { margin-top: .75rem; }
-.settings-page .panel > .panel-title { margin-bottom: .25rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
-.settings-page .panel > .panel-title + * { margin-top: 0; }
+.settings-page .panel > .panel-title { margin-bottom: .25rem; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .settings-actions .btn { justify-content: center; }
 .settings-list { border-top: 1px solid var(--ink); }
