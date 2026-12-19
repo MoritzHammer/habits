@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { h, clear, DAY_LABELS, pct, monthShort, addDays, todayStr, parseYmd, ymd } from "./util.js";
-import { openSheet } from "./ui.js";
+import { openSheet, toast } from "./ui.js";
 
 const short = (d) => d.split("-").reverse().slice(0, 2).join("/");
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -8,7 +8,7 @@ const PERIODS = [["week", "Woche"], ["month", "Monat"], ["year", "Jahr"]];
 
 export function reviewTitle(r) {
   const [y, m] = r.week_start.split("-").map(Number);
-  if (r.period === "year") return String(y);
+  if (r.period === "year") return `Jahresrückblick ${y}`;
   if (r.period === "month") return `${MONTHS[m - 1]} ${y}`;
   return `Woche ${short(r.week_start)} bis ${short(r.week_end)}`;
 }
@@ -19,17 +19,41 @@ function barLabel(r, i) {
   return DAY_LABELS[i] ?? "";
 }
 
+/** Jahresrückblick: bester und schwächster Monat, die drei stärksten Habits. */
+function yearHighlights(r) {
+  const months = r.per_day.map((n, i) => ({ n, i }));
+  if (!months.some((m) => m.n > 0)) return null;
+  const best = months.reduce((a, b) => (b.n > a.n ? b : a));
+  const active = months.filter((m) => m.n > 0);
+  const weak = active.reduce((a, b) => (b.n < a.n ? b : a));
+  const top = r.habits.filter((x) => x.expected > 0).map((x) => ({ ...x, rate: x.done / x.expected })).sort((a, b) => b.rate - a.rate).slice(0, 3);
+  return h("div", { class: "year-facts" },
+    h("div", { class: "kpi" }, h("span", { class: "meta-label" }, "Stärkster Monat"), h("span", { class: "num" }, MONTHS[best.i]), h("span", { class: "meta-label" }, `${best.n} erledigt`)),
+    active.length > 1 ? h("div", { class: "kpi" }, h("span", { class: "meta-label" }, "Schwächster Monat"), h("span", { class: "num" }, MONTHS[weak.i]), h("span", { class: "meta-label" }, `${weak.n} erledigt`)) : null,
+    top.length ? h("div", { class: "kpi year-top" }, h("span", { class: "meta-label" }, "Am zuverlässigsten"),
+      h("ol", {}, top.map((x) => h("li", {}, `${x.icon ? `${x.icon} ` : ""}${x.title}, ${Math.round(x.rate * 100)} %`)))) : null);
+}
+
+/** Jahresrückblick als Sheet, auch aus der Statistik erreichbar. */
+export async function openYearReview() {
+  let r;
+  try { r = await api.get(`/api/review?${new URLSearchParams({ period: "year", at: todayStr() })}`); } catch (e) { toast(e.message || "Das hat nicht geklappt.", { kind: "error" }); return; }
+  openReview(r);
+}
+
 /** Inhalt eines Rückblicks (Woche, Monat oder Jahr). */
 export function reviewBody(r) {
   const max = Math.max(1, ...r.per_day);
   const bars = h("div", { class: "bars bars--n", "aria-hidden": "true", style: { "--n": String(r.per_day.length) } }, r.per_day.map((n, i) =>
     h("div", { class: "col" }, h("i", { style: { height: `${Math.max(3, (n / max) * 100)}%` }, title: String(n) }), barLabel(r, i))));
+  const yearFacts = r.period === "year" ? yearHighlights(r) : null;
   const delta = r.rate != null && r.prev_rate != null ? Math.round((r.rate - r.prev_rate) * 100) : null;
   return [
     h("div", { class: "review-top" },
       h("span", { class: "num" }, r.rate != null ? pct(r.rate) : "keine Daten"),
       delta != null ? h("span", { class: `badge ${delta >= 0 ? "badge--ok" : "badge--err"}` }, `${delta >= 0 ? "+" : ""}${delta} Punkte`) : null),
     bars,
+    yearFacts,
     r.lines.length ? h("ul", { class: "review-lines" }, r.lines.map((l) => h("li", {}, l))) : h("p", { class: "hint" }, "In diesem Zeitraum gab es noch nichts zu bewerten."),
     r.habits.length ? h("div", {}, r.habits.filter((x) => x.expected > 0).map((x) =>
       h("div", { class: "stat-row", style: { "--hc": `var(--${x.color})` } },
