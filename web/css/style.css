@@ -402,17 +402,17 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 
 /* Öffentliche Ansicht */
 .pub { padding-block: 1.5rem 3rem; display: grid; gap: 1.5rem; }
-.pub-head { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
-.pub-logo { display: block; line-height: 0; flex: none; }
-.pub-logo img { width: 7rem; height: 7rem; border-radius: 1.75rem; }
-.pub-head h1 { font-size: 2.25rem; }
-.pub-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
-.pub-habit { display: grid; gap: .5rem; padding: .875rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); align-content: start; }
+.pub-head { display: grid; gap: .5rem; max-width: 40rem; }
+.pub-section { display: grid; gap: .875rem; margin-top: 2.25rem; }
+.pub-head + .kpis { margin-top: 1.5rem; }
+.pub-count { flex: none; }
+.pub-grid { display: grid; gap: .875rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.pub-habit { display: grid; gap: .625rem; padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--c); border-radius: var(--radius-sm); align-content: start; }
 .pub-habit-head { display: flex; align-items: center; gap: .5rem; }
-.pub-habit-head h3 { flex: 1; font: 700 1rem/1.2 var(--font-sans); overflow-wrap: anywhere; }
+.pub-habit-head h3 { flex: 1; overflow-wrap: anywhere; }
 .pub-icon { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-left: 4px solid var(--c); }
 .pub-strip { display: grid; grid-template-rows: repeat(7, .5rem); grid-auto-flow: column; grid-auto-columns: .5rem; gap: 2px; overflow: hidden; }
-.pub-strip i { background: var(--heat-0); border-radius: 1px; }
+.pub-strip i { background: var(--heat-0); border-radius: 2px; }
 .pub-strip i.on { background: var(--c); }
 .pub-strip i.skip { background: var(--line-strong); }
 .pill { padding: .125rem .5rem; border: 1px solid var(--line-strong); border-radius: 999px; font: 600 .75rem var(--font-sans); white-space: nowrap; }
