@@ -144,7 +144,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
           h("button", { type: "button", class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(r.token); toast("Schlüssel kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Schlüssel kopieren"),
         ], { onClose: paintTokens });
       } }, "Schlüssel erzeugen"),
-      h("p", { class: "hint" }, "Optionen im Aufruf: date (JJJJ-MM-TT), done (false macht rückgängig), value (Zahl-Habits), skip, note. Mit GET /api/hook erhält man die Liste der Habits. Läuft die App hinter Authelia, braucht /api/hook dort eine Ausnahmeregel (siehe SETUP.md).")].filter(Boolean));
+      h("p", { class: "hint" }, "Optionen im Aufruf: date (JJJJ-MM-TT), done (false macht rückgängig), value (Zahl-Habits, setzt den Wert), increment (Zahl-Habits, addiert, true ist +1), skip, note. Mit GET /api/hook erhält man die Liste der Habits. Läuft die App hinter Authelia, braucht /api/hook dort eine Ausnahmeregel (siehe SETUP.md).")].filter(Boolean));
   };
   paintTokens();
 
