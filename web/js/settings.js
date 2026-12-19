@@ -201,7 +201,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     ntfyBox.replaceChildren(
       h("p", { class: "hint" }, `Zusätzlich oder statt Web-Push über den eigenen ntfy-Server (${n.server}). Gleiches Thema in der ntfy-App abonnieren.${n.actions ? " Der Knopf Erledigt ist aktiv." : " Ohne PUBLIC_URL gibt es keinen Knopf Erledigt."}`),
       h("div", { class: "field" }, h("label", { for: "ntfy-topic" }, "Thema"), topic),
-      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+      h("div", { class: "settings-actions" },
         h("button", { type: "button", class: "btn btn--primary", onclick: () => save(topic.value.trim()) }, "Speichern"),
         h("button", { type: "button", class: "btn", onclick: () => { topic.value = gen(); } }, "Zufälliges Thema"),
         n.topic ? h("button", { type: "button", class: "btn", onclick: async () => {
@@ -257,7 +257,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
         toggle("In der Übersicht auflisten", "Du erscheinst auf der öffentlichen Startseite zur Auswahl. Aus: nur wer deinen Link kennt, findet dich", ps.show.list, (v) => save({ show: { list: v } })),
         h("p", { class: "hint" }, `${ps.public_habits} ${ps.public_habits === 1 ? "Habit ist" : "Habits sind"} freigegeben. Welche Angaben pro Habit sichtbar sind, stellst du im Editor ein.`),
         h("div", { class: "token-box" }, url),
-        h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+        h("div", { class: "settings-actions" },
           h("a", { class: "btn", href: `/u/${ps.username}`, target: "_blank", rel: "noopener" }, "Ansehen"),
           h("button", { type: "button", class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Link kopieren")));
     }
@@ -292,7 +292,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
         } }, "Entfernen"),
         h("span", { class: "meta-label" }, sub.error ? `Fehler: ${sub.error}` : sub.synced_at ? `${sub.holidays} ${sub.holidays === 1 ? "Feiertag" : "Feiertage"}, ${sub.vacation} ${sub.vacation === 1 ? "Urlaubstag" : "Urlaubstage"} erkannt` : "Wird abgeglichen"))))
         : h("p", { class: "hint" }, "Noch kein Kalender abonniert."),
-      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+      h("div", { class: "settings-actions" },
         h("button", { type: "button", class: "btn", onclick: async () => {
           const list = await guard(() => api.get("/api/calendar-subs/discover"));
           if (!list) return;
@@ -364,35 +364,35 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   api.get("/api/health").then((d) => { versionLine.textContent = `Habits, Version ${d.version || "unbekannt"}`; }).catch(() => { versionLine.textContent = "Version nicht abrufbar"; });
 
   const sections = [
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Darstellung"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
       h("p", { class: "meta-label" }, "Breite am Desktop"),
       seg([["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
       h("p", { class: "hint" }, "Leerraum links und rechts neben dem Inhalt. Gilt sofort."),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Menüleiste"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Menüleiste"),
       h("p", { class: "hint" }, "Die Seitenleiste mit Aktionen, Ansicht und Konto gibt es am Desktop. Die Auswahl gilt sofort."),
       toggle("Seitenleiste anzeigen", null, prefs.sidebar, (v) => { prefs.sidebar = v; }),
       h("p", { class: "meta-label" }, "Seite"),
       seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => { setSidebarSide(v); })),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Hintergrund"), backgroundPanel()),
-    h("section", { class: "panel stack-sm", id: "sec-einrichtung" }, h("h2", { class: "shelf-title" }, "Einrichtung"), setupBox),
-    h("section", { class: "panel stack-sm", id: "sec-version" }, h("h2", { class: "shelf-title" }, "Version"), versionLine),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tastenkürzel"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Hintergrund"), backgroundPanel()),
+    h("section", { class: "panel stack-sm", id: "sec-einrichtung" }, h("h2", { class: "panel-title" }, "Einrichtung"), setupBox),
+    h("section", { class: "panel stack-sm", id: "sec-version" }, h("h2", { class: "panel-title" }, "Version"), versionLine),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Tastenkürzel"),
       h("p", { class: "hint" }, "Schneller navigieren mit der Tastatur. Mit ? öffnest du die Übersicht überall in der App."), shortcutList(),
       h("button", { type: "button", class: "btn btn--sm", onclick: () => openShortcutsDialog() }, "Als Fenster öffnen")),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Pause und Urlaub"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tagestypen"), dayTypesPanel()),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Tagesroutine"), routineBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Automationen"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Tagestypen"), dayTypesPanel()),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Tagesroutine"), routineBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Automationen"),
       h("p", { class: "hint" }, "Mit einem Schlüssel können Home Assistant, Kurzbefehle oder Skripte Habits abhaken, ohne Anmeldung. Der Schlüssel darf nur Habits lesen und Einträge schreiben."), tokenBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Öffentliches Profil"), pubBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Sicherheit"), lockBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender-Abos"), subBox),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Kalender (Radicale)"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Öffentliches Profil"), pubBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Sicherheit"), lockBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Kalender-Abos"), subBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Kalender (Radicale)"),
       h("p", { class: "hint" }, "Habits mit Uhrzeit erscheinen als wiederkehrender Termin mit Erinnerung in diesem Kalender. Adresse des Kalenders, nicht des Servers."),
       h("div", { class: "field" }, h("label", { for: "def-time" }, "Standard-Erinnerungszeit für neue Habits"), defTime,
         h("p", { class: "hint" }, "Wird beim Anlegen vorausgefüllt. Leer lassen, wenn neue Habits keine Erinnerung bekommen sollen.")),
@@ -405,7 +405,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "field" }, h("label", { for: "cal-user" }, "Benutzer"), user),
       h("div", { class: "field" }, h("label", { for: "cal-pass" }, "Passwort"), pass),
       status,
-      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+      h("div", { class: "settings-actions" },
         h("button", { type: "button", class: "btn btn--primary", onclick: saveCal }, "Speichern"),
         h("button", { type: "button", class: "btn", onclick: async () => {
           if (!(await saveCal())) return;
@@ -423,22 +423,22 @@ export async function renderSettings(root, params = new URLSearchParams()) {
           const bad = list.filter((x) => x.sync_status === "error" || x.sync_status === "nocal").length;
           toast(bad ? `${bad} Erinnerungen nicht gesendet` : "Erinnerungen aktualisiert");
         } }, "Erinnerungen neu schreiben"))),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Daten sichern"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Daten sichern"),
       h("p", { class: "hint" }, "Export enthält Habits, Einträge, Werte und Notizen. JSON lässt sich wieder importieren, CSV öffnet sich in jeder Tabellenkalkulation."),
-      h("div", { class: "sheet-actions", style: { "margin-top": "0" } },
+      h("div", { class: "settings-actions" },
         h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
         h("a", { class: "btn", href: "/api/export?format=csv", download: "" }, "Export als CSV"),
         h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Importieren (JSON, Loop-CSV)")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Apple Health"), healthMapPanel()),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Bibliothek verknüpfen"), libraryPanel()),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Widgets einbetten"), keyBox,
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Apple Health"), healthMapPanel()),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Bibliothek verknüpfen"), libraryPanel()),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Widgets einbetten"), keyBox,
       h("button", { type: "button", class: "btn", onclick: () => {
         const make = async () => { const r = await guard(() => api.post("/api/settings/widget-key")); if (r) paintKey(r.widget_key); };
         if (st.widget_key) confirmSheet("Neuen Schlüssel erzeugen?", "Bisher eingebettete Widgets zeigen dann nichts mehr an.", "Neu erzeugen", make); else make();
       } }, st.widget_key ? "Schlüssel erneuern" : "Schlüssel erzeugen")),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Konto"),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Konto"),
       h("div", { class: "account-row" },
         h("span", { class: "user-initial", "aria-hidden": "true" }, (me.display_name || "?").trim()[0].toUpperCase()),
         h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}`))),
