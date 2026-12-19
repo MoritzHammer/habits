@@ -25,7 +25,7 @@ export function backfillBox(habit) {
   const load = async () => { const d = await api.get(`/api/habits/${habit.id}/backfills`).catch(() => null); if (d) paint(d); };
 
   box.append(
-    h("p", { class: "hint" }, "Du weißt, wie oft du etwas in einem Zeitraum gemacht hast, aber nicht mehr an welchen Tagen? Trage die Summe ein. Sie zählt in der Statistik (Gesamt, Jahr, Monat nach Enddatum) und in Monats- und Jahreszielen, wenn der Zeitraum ganz darin liegt. Serien und Heatmap bleiben unverändert."),
+    h("p", { class: "hint" }, "Du weißt, wie oft du etwas in einem Zeitraum gemacht hast, aber nicht mehr an welchen Tagen? Trage die Summe ein. Sie zählt in der Statistik (Gesamt, Jahr, Monat nach Enddatum) und in Monats- und Jahreszielen, jeweils nach dem Enddatum des Zeitraums. Serien und Heatmap bleiben unverändert."),
     h("div", { class: "field-grid" },
       h("div", { class: "field" }, h("label", { for: "bf-count" }, "Wie oft"), count),
       h("div", { class: "field" }, h("label", { for: "bf-from" }, "Von"), from),

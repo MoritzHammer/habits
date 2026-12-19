@@ -1027,6 +1027,24 @@ async fn backfills_count_in_stats_but_not_in_streaks() {
     assert_eq!(stats["total"], 0);
 }
 
+#[tokio::test]
+async fn backfills_count_in_period_goals_by_end_date() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gym"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let day = |off: i64| crate::habits::fmt(crate::habits::today() - chrono::Duration::days(off));
+    // Zeitraum reicht über die Monats- und Jahresgrenze zurück, endet aber gestern.
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/backfills"), Some(json!({"from": day(400), "to": day(1), "count": 30}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _) = call(&app, Method::POST, "/api/period-goals", Some(json!({"period": "year", "target": 100, "habit_id": id}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (_, l) = call(&app, Method::GET, "/api/period-goals", None).await;
+    let n = l.as_array().unwrap().iter().map(|g| g["count"].as_i64().unwrap()).sum::<i64>();
+    // Gestern kann im Vorjahr liegen (1. Januar); sonst zählt die Summe.
+    let yesterday_same_year = crate::habits::today().pred_opt().map(|d| chrono::Datelike::year(&d)) == Some(chrono::Datelike::year(&crate::habits::today()));
+    assert_eq!(n, if yesterday_same_year { 30 } else { 0 });
+}
+
 async fn call_with(app: &Router, method: Method, uri: &str, headers: &[(&str, &str)]) -> StatusCode {
     let mut req = Request::builder().method(method).uri(uri);
     for (k, v) in headers {
