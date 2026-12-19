@@ -6,7 +6,7 @@ import { openSheet, toast, confirmSheet } from "./ui.js";
 import { goalRow, goalSheet, periodRow, periodSheet, removePeriod } from "./goals.js";
 
 function syncBadge(hb) {
-  if (!hb.reminder_time) return null;
+  if (!hb.reminder_time || hb.sync_status === "ok") return null;
   const map = { ok: ["Im Kalender", "badge--ok"], pending: ["Wird gesendet", ""], error: ["Kalenderfehler", "badge--err"], nocal: ["Kein Kalender", "badge--err"], off: ["Nicht gesendet", ""] };
   const [text, cls] = map[hb.sync_status] || map.off;
   const badge = h("span", { class: `badge ${cls}`, title: hb.sync_error || "" }, text);
@@ -95,13 +95,13 @@ export async function renderHabits(root, params) {
     const mine = active.filter((x) => x.category_id === c.id);
     groups.push(h("section", { class: "panel", style: { "--hc": colorVar(c.color) } },
       h("div", { class: "row row--between group-title" },
-        h("h3", { class: "shelf-title" }, c.name),
+        h("h2", { class: "panel-title" }, c.name),
         h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("category", c, load) }, "Ändern")),
-      mine.length ? mine.map(row) : h("p", { class: "hint" }, "Noch leer.")));
+      mine.length ? mine.map(row) : h("p", { class: "empty-state" }, "Noch leer.")));
   }
   const loose = active.filter((x) => !cats.some((c) => c.id === x.category_id));
   if ((loose.length || !cats.length) && (!kat || kat === "none")) {
-    groups.push(h("section", { class: "panel" }, cats.length ? h("h3", { class: "shelf-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
+    groups.push(h("section", { class: "panel" }, cats.length ? h("h2", { class: "panel-title group-title" }, "Ohne Kategorie") : null, loose.map(row)));
   }
 
   const goalList = goals.filter((g) => !g.archived).map((g) => goalRow(g, () => goalSheet(g, load)));
@@ -116,7 +116,7 @@ export async function renderHabits(root, params) {
       h("section", { class: "panel", id: "goals-panel" },
         h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Ziele"),
           h("button", { type: "button", class: "btn btn--sm", onclick: () => editNamed("goal", null, load) }, "Neues Ziel")),
-        goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon. Mit Start- und Zielwert wird daraus ein messbarer Fortschritt, etwa Abnehmen von 90 auf 85 kg bis Sommer.")),
+        goalList.length ? goalList : h("p", { class: "hint" }, "Ziele bündeln Habits zu etwas Größerem, etwa einem Halbmarathon.")),
       h("section", { class: "panel", id: "period-panel" },
         h("div", { class: "row row--between group-title" }, h("h2", { class: "shelf-title" }, "Monats- und Jahresziele"),
           h("button", { type: "button", class: "btn btn--sm", onclick: () => periodSheet(habits, load) }, "Neues Ziel")),
@@ -150,8 +150,8 @@ export async function renderHabits(root, params) {
       h("div", { class: "pin-bar", role: "group", "aria-label": "Oben anzeigen" }, h("span", { class: "meta-label" }, "Oben anzeigen"),
         toggle("Ziele", "pinGoals"), toggle("Kategorien", "pinCats"), toggle("Tagestypen", "pinTypes")),
       pinned.length ? h("div", { class: "pin-area" }, pinned) : null,
-      h("div", { class: "page-grid page-grid--2" }, groups),
-      archived.length ? h("details", {}, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
+      h("div", { class: "habit-groups" }, groups),
+      archived.length ? h("details", { class: "archive" }, h("summary", { class: "panel-title" }, `Archiv (${archived.length})`), archived.map(row)) : null,
     ));
   };
   await loadTypes();

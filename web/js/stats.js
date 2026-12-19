@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, errorBox, clear, pageHead, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
 import { calendarSection } from "./calendar.js";
-import { reviewPanel } from "./review.js";
+import { reviewPanel, openYearReview } from "./review.js";
 import { renderWidget, heatGrid, legend } from "/widget/render.js";
 
 function mondayOnOrBefore(str) {
@@ -63,7 +63,7 @@ export async function renderStats(root, params) {
   const mood = moodSection(moodStats);
   mood?.classList.add("w6");
   clear(root).append(
-    pageHead(`${year}`, "Statistik", h("div", { class: "stats-filter" }, select)),
+    pageHead(`${year}`, "Statistik", [h("button", { type: "button", class: "btn btn--outline btn--sm", onclick: openYearReview }, "Jahresrückblick"), h("div", { class: "stats-filter" }, select)]),
     h("div", { class: "dash" },
       kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
       kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage"),
