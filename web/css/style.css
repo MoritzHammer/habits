@@ -770,3 +770,15 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 
 /* Überschriften in den Einstellungen bleiben einzeilig */
 .settings-row .panel-title, .settings-page .shelf-title, .settings-page .section-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Einstellungen: ein Rhythmus für Abstände (Panels 16, Inhalt 12, Aktionen 8) */
+.settings-page.stack > * + * { margin-top: 1rem; }
+.settings-page .panel { padding: 1.25rem; }
+.settings-page .panel.stack-sm > * + * { margin-top: .75rem; }
+.settings-page .panel > .panel-title { margin-bottom: .25rem; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.settings-actions .btn { justify-content: center; }
+.settings-list { border-top: 1px solid var(--ink); }
+.settings-row { transition: background-color .15s; }
+.settings-row:hover { background: var(--surface); }
+.settings-row:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
