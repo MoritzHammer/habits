@@ -109,11 +109,73 @@ pub struct Item {
     /// Fertiger Wert (Schritte, Liter ...), wird je Habit und Tag addiert.
     #[serde(default)]
     value: Option<f64>,
+    /// Aktive Energie in kcal (Training), geht in die Notiz.
+    #[serde(default)]
+    energy: Option<f64>,
+    /// Durchschnittspuls in Schlägen pro Minute, geht in die Notiz und dient als Ersatz für `effort`.
+    #[serde(default)]
+    heart_rate: Option<f64>,
+    /// Anstrengung des Trainings wie in Apple Health (1 bis 10), wird auf 1 bis 5 umgerechnet.
+    #[serde(default)]
+    effort: Option<f64>,
+    /// Beim automatischen Anlegen: Einheit und Tagesziel des neuen Zahl-Habits.
+    #[serde(default)]
+    unit: Option<String>,
+    #[serde(default)]
+    target: Option<f64>,
 }
 
 #[derive(Deserialize)]
 pub struct ImportBody {
     items: Vec<Item>,
+    /// Legt für unbekannte `habit`-Namen mit `value` ein Zahl-Habit an (Schritte, Stehstunden, Aktivitätsminuten ...).
+    #[serde(default)]
+    auto_create: bool,
+}
+
+/// Anstrengung 1 bis 5 aus Apples Wert (1 bis 10) oder, ersatzweise, dem Durchschnittspuls.
+fn effort_level(effort: Option<f64>, heart_rate: Option<f64>) -> Option<i64> {
+    if let Some(e) = effort.filter(|e| e.is_finite() && *e >= 1.0) {
+        return Some(((e.min(10.0) / 2.0).ceil() as i64).clamp(1, 5));
+    }
+    heart_rate.filter(|h| h.is_finite() && *h >= 40.0).map(|h| match h {
+        h if h < 100.0 => 1,
+        h if h < 115.0 => 2,
+        h if h < 130.0 => 3,
+        h if h < 145.0 => 4,
+        _ => 5,
+    })
+}
+
+const NOTE_PREFIX: &str = "Health: ";
+
+fn health_note(minutes: f64, energy: f64, hr: Option<f64>, effort: Option<i64>) -> Option<String> {
+    let mut parts = Vec::new();
+    if minutes > 0.0 {
+        parts.push(format!("{} Min", minutes.round() as i64));
+    }
+    if let Some(e) = effort {
+        parts.push(format!("Anstrengung {e}/5"));
+    }
+    if let Some(h) = hr {
+        parts.push(format!("Puls {}", h.round() as i64));
+    }
+    if energy > 0.0 {
+        parts.push(format!("{} kcal", energy.round() as i64));
+    }
+    (!parts.is_empty()).then(|| format!("{NOTE_PREFIX}{}", parts.join(", ")))
+}
+
+/// Tageswerte eines Habits aus allen Einträgen des Tages.
+#[derive(Default)]
+struct Agg {
+    minutes: f64,
+    value: f64,
+    has_value: bool,
+    energy: f64,
+    hr_sum: f64,
+    hr_n: u32,
+    effort: Option<i64>,
 }
 
 /// Dauer in Minuten aus einer Zahl oder einem Text ("45 min", "1 hr 5 min", "1:05:30", "45,5").
@@ -179,11 +241,11 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, Json(body): J
         return Err(AppError::BadRequest(format!("Höchstens {MAX_ITEMS} Einträge pro Aufruf.")));
     }
     let maps: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT workout_type, habit_id FROM workout_maps WHERE user_id = ?").bind(user_id).fetch_all(&s.db).await?.into_iter().collect();
-    let all = habits::list_habits(&s.db, user_id, false).await?;
+    let mut all = habits::list_habits(&s.db, user_id, false).await?;
     let limit = habits::today() + Duration::days(1);
 
-    // (Habit, Tag) -> (Minuten, Werte, Anzahl)
-    let mut groups: BTreeMap<(i64, String), (f64, f64, u32, bool)> = BTreeMap::new();
+    let mut groups: BTreeMap<(i64, String), Agg> = BTreeMap::new();
+    let mut created: Vec<String> = Vec::new();
     let mut unmapped: BTreeMap<String, u32> = BTreeMap::new();
     let mut missing: BTreeMap<String, u32> = BTreeMap::new();
     for it in &body.items {
@@ -194,6 +256,19 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, Json(body): J
         let habit_id = if let Some(k) = &it.habit {
             match hooks::find(&s, user_id, k).await {
                 Ok(h) => h.id,
+                Err(_) if body.auto_create && it.value.is_some() && k.as_str().is_some_and(|t| !t.trim().is_empty() && t.trim().chars().count() <= 60) => {
+                    let title = k.as_str().unwrap_or_default().trim().to_string();
+                    let input: habits::HabitInput = serde_json::from_value(json!({
+                        "title": title, "kind": "count", "unit": it.unit.clone().unwrap_or_default().trim(), "target": it.target.filter(|t| *t > 0.0).unwrap_or(1.0)
+                    }))
+                    .map_err(|e| AppError::BadRequest(e.to_string()))?;
+                    let mut input = input;
+                    input.validate()?;
+                    let id = habits::insert_habit(&s.db, user_id, &input, &habits::fmt(habits::today())).await?;
+                    all.push(habits::get_habit(&s.db, user_id, id).await?);
+                    created.push(title);
+                    id
+                }
                 Err(_) => {
                     *missing.entry(k.to_string().trim_matches('"').to_string()).or_default() += 1;
                     continue;
@@ -210,39 +285,55 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, Json(body): J
         } else {
             return Err(AppError::BadRequest("Jeder Eintrag braucht eine Trainingsart (type) oder ein Habit.".into()));
         };
-        let e = groups.entry((habit_id, habits::fmt(day))).or_insert((0.0, 0.0, 0, false));
+        let e = groups.entry((habit_id, habits::fmt(day))).or_default();
         if let Some(m) = it.duration.as_ref().and_then(parse_minutes) {
-            e.0 += m;
+            e.minutes += m;
         }
         if let Some(v) = it.value.filter(|v| v.is_finite() && *v >= 0.0) {
-            e.1 += v;
-            e.3 = true;
+            e.value += v;
+            e.has_value = true;
         }
-        e.2 += 1;
+        if let Some(k) = it.energy.filter(|k| k.is_finite() && *k > 0.0) {
+            e.energy += k;
+        }
+        if let Some(h) = it.heart_rate.filter(|h| h.is_finite() && *h >= 40.0) {
+            e.hr_sum += h;
+            e.hr_n += 1;
+        }
+        if let Some(l) = effort_level(it.effort, it.heart_rate) {
+            e.effort = Some(e.effort.map_or(l, |o| o.max(l)));
+        }
     }
 
     let (mut written, mut kept) = (0u32, 0u32);
     let mut days: BTreeMap<String, u32> = BTreeMap::new();
-    for ((hid, day), (minutes, value, _n, has_value)) in groups {
+    for ((hid, day), g) in groups {
+        let (minutes, value, has_value) = (g.minutes, g.value, g.has_value);
+        let hr = (g.hr_n > 0).then(|| g.hr_sum / g.hr_n as f64);
+        let note = health_note(minutes, g.energy, hr, g.effort);
         let Some(habit) = all.iter().find(|h| h.id == hid) else { continue };
         let d = habits::parse_day(&day)?;
-        let old: Option<(String, Option<f64>)> = sqlx::query_as("SELECT status, value FROM checks WHERE habit_id = ? AND day = ?").bind(hid).bind(&day).fetch_optional(&s.db).await?;
+        let old: Option<(String, Option<f64>, String, Option<i64>)> = sqlx::query_as("SELECT status, value, note, effort FROM checks WHERE habit_id = ? AND day = ?").bind(hid).bind(&day).fetch_optional(&s.db).await?;
+        // Eine eigene Notiz oder Anstrengung bleibt, nur frühere Health-Notizen werden ersetzt.
+        let new_note = note.clone().filter(|n| old.as_ref().is_none_or(|o| o.2.is_empty() || o.2.starts_with(NOTE_PREFIX)) && old.as_ref().is_none_or(|o| &o.2 != n));
+        let new_effort = g.effort.filter(|_| old.as_ref().is_none_or(|o| o.3.is_none()));
+        let details = new_note.is_some() || new_effort.is_some();
         let change = if habit.kind == "count" {
             let amount = if has_value { Some(value) } else if is_minutes(&habit.unit) && minutes > 0.0 { Some(minutes) } else if is_hours(&habit.unit) && minutes > 0.0 { Some(minutes / 60.0) } else { None };
             match amount {
                 Some(a) => {
                     let a = (a * 10.0).round() / 10.0;
-                    if old.as_ref().is_some_and(|(st, v)| st == "skip" || v.unwrap_or(0.0) >= a) {
+                    if old.as_ref().is_some_and(|(st, v, ..)| st == "skip" || (v.unwrap_or(0.0) >= a && !details)) {
                         None
                     } else {
-                        Some(CheckChange { done: false, skip: false, value: Some(a), note: None, minimal: false, effort: None })
+                        Some(CheckChange { done: false, skip: false, value: Some(a.max(old.as_ref().and_then(|o| o.1).unwrap_or(0.0))), note: new_note.clone(), minimal: false, effort: new_effort })
                     }
                 }
                 // Zahl-Habit ohne passende Einheit: nur abhaken (Ziel erreicht).
-                None => (!old.as_ref().is_some_and(|(st, _)| st == "done" || st == "skip")).then_some(CheckChange { done: true, skip: false, value: None, note: None, minimal: false, effort: None }),
+                None => (!old.as_ref().is_some_and(|(st, ..)| st == "skip" || (st == "done" && !details))).then_some(CheckChange { done: true, skip: false, value: None, note: new_note.clone(), minimal: false, effort: new_effort }),
             }
         } else {
-            (!old.as_ref().is_some_and(|(st, _)| st == "done" || st == "skip")).then_some(CheckChange { done: true, skip: false, value: None, note: None, minimal: false, effort: None })
+            (!old.as_ref().is_some_and(|(st, ..)| st == "skip" || (st == "done" && !details))).then_some(CheckChange { done: true, skip: false, value: None, note: new_note.clone(), minimal: false, effort: new_effort })
         };
         match change {
             Some(c) => {
@@ -260,6 +351,7 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, Json(body): J
         "written": written,
         "unchanged": kept,
         "habits": by_habit,
+        "created": created,
         "unmapped": unmapped.into_iter().map(|(t, n)| json!({ "type": t, "count": n })).collect::<Vec<_>>(),
         "missing": missing.into_iter().map(|(t, n)| json!({ "habit": t, "count": n })).collect::<Vec<_>>(),
     })))
