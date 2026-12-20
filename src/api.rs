@@ -287,12 +287,14 @@ struct CheckBody {
     note: Option<String>,
     #[serde(default)]
     minimal: bool,
+    /// 1 bis 5, 0 löscht, fehlt: bleibt.
+    effort: Option<i64>,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let habit = habits::get_habit(&s.db, u.id, id).await?;
-    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal }).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal, effort: b.effort }).await?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 
