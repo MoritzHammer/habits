@@ -8,6 +8,7 @@ export async function resetData(request) {
   const ok = async (p) => { const r = await p; if (!r.ok() && r.status() !== 404) throw new Error(`${r.url()} ${r.status()}`); return r; };
   for (const h of await (await request.get('/api/habits')).json()) await ok(request.delete(`/api/habits/${h.id}`));
   for (const n of (await (await request.get('/api/motivation')).json()).notes) await ok(request.delete(`/api/motivation/notes/${n.id}`));
+  for (const n of (await (await request.get('/api/motivation')).json()).items) await ok(request.delete(`/api/motivation/items/${n.id}`));
   for (const c of await (await request.get('/api/categories')).json()) await ok(request.delete(`/api/categories/${c.id}`));
   for (const g of await (await request.get('/api/goals')).json()) await ok(request.delete(`/api/goals/${g.id}`));
   for (const p of await (await request.get('/api/pauses')).json()) await ok(request.delete(`/api/pauses/${p.id}`));

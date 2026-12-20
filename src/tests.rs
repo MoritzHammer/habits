@@ -1535,3 +1535,23 @@ async fn anniversary_card_with_first_note() {
     let (_, hints) = call(&app, Method::GET, &format!("/api/motivation/hints?date={}", back(1)), None).await;
     assert!(hints["anniversaries"].as_array().unwrap().is_empty(), "99 Tage sind kein Jahrestag");
 }
+
+#[tokio::test]
+async fn own_quotes_and_proud_items() {
+    let app = app().await;
+    let (st, _) = call(&app, Method::POST, "/api/motivation/items", Some(json!({"kind": "wut", "text": "x"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/motivation/items", Some(json!({"kind": "quote", "text": "  "}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, q) = call(&app, Method::POST, "/api/motivation/items", Some(json!({"kind": "quote", "text": "Einfach anfangen.", "source": "Ich"}))).await;
+    assert_eq!(st, StatusCode::OK);
+    call(&app, Method::POST, "/api/motivation/items", Some(json!({"kind": "proud", "text": "30 Tage Laufen am Stück"}))).await;
+    let (_, ov) = call(&app, Method::GET, "/api/motivation", None).await;
+    let items = ov["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["kind"], "proud", "neueste zuerst");
+    assert_eq!(items[1]["source"], "Ich");
+    let id = q["id"].as_i64().unwrap();
+    assert_eq!(call(&app, Method::DELETE, &format!("/api/motivation/items/{id}"), None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::DELETE, &format!("/api/motivation/items/{id}"), None).await.0, StatusCode::NOT_FOUND);
+}

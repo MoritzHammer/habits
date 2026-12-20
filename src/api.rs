@@ -69,6 +69,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/motivation", get(motivation::overview))
         .route("/api/motivation/hints", get(motivation::hints))
         .route("/api/motivation/notes", post(motivation::add_note))
+        .route("/api/motivation/items", post(motivation::add_item))
+        .route("/api/motivation/items/{id}", delete(motivation::delete_item))
         .route("/api/motivation/notes/{id}", delete(motivation::delete_note))
         .route("/api/habits/{id}/motivation", get(motivation::get_habit).put(motivation::put_habit))
         .route("/api/habits/{id}/reward/claim", post(motivation::claim))

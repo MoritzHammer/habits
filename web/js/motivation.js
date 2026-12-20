@@ -52,12 +52,45 @@ function habitCard(x, reload) {
       } }, "Abgeholt") : null) : null);
 }
 
+/** Eigene Zitate und Dinge, auf die man stolz ist. */
+function itemsPanel(items, reload) {
+  let kind = "proud";
+  const text = h("textarea", { class: "input", id: "mot-item", maxLength: 600, rows: 2, placeholder: "Ein Satz, ein Zitat oder etwas, das du geschafft hast", "aria-label": "Text" });
+  const source = h("input", { class: "input", maxLength: 80, placeholder: "Von wem? (optional)", "aria-label": "Quelle", autocomplete: "off" });
+  const seg = h("div", { class: "mode-switch", role: "group", "aria-label": "Art" });
+  const paint = () => [...seg.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === kind)));
+  for (const [v, label] of [["proud", "Stolz"], ["quote", "Zitat"]]) seg.append(h("button", { type: "button", dataset: { v }, onclick: () => { kind = v; paint(); } }, label));
+  paint();
+  const add = h("button", { type: "button", class: "btn btn--outline", onclick: async () => {
+    if (!text.value.trim()) { toast("Schreib erst etwas auf."); return; }
+    add.disabled = true;
+    const r = await guard(() => api.post("/api/motivation/items", { kind, text: text.value, source: source.value }));
+    add.disabled = false;
+    if (r) { haptics.success(); reload(); }
+  } }, "Hinzufügen");
+  const list = items.length
+    ? h("ul", { class: "mot-notes" }, items.map((x) => h("li", { class: `mot-note mot-item--${x.kind}` },
+      h("div", { class: "row row--between" },
+        h("span", { class: "meta-label" }, x.kind === "quote" ? "Zitat" : "Stolz"),
+        h("button", { type: "button", class: "icon-btn", "aria-label": "Eintrag löschen", onclick: () => confirmSheet("Eintrag löschen?", "Der Eintrag geht verloren.", "Löschen", async () => {
+          await guard(() => api.del(`/api/motivation/items/${x.id}`));
+          reload();
+        }) }, icon("close"))),
+      h("p", { class: x.kind === "quote" ? "mot-why" : "mot-text" }, x.kind === "quote" ? `„${x.text}“` : x.text),
+      x.source ? h("p", { class: "meta-label" }, x.source) : null)))
+    : h("p", { class: "hint" }, "Noch leer. Sammle hier, was dich stolz macht und was dich trägt, in deinen eigenen Worten.");
+  return h("div", { class: "panel mot-items" }, h("h3", { class: "shelf-title" }, "Worauf ich stolz bin"), seg, text, source, add, list);
+}
+
 export async function renderMotivation(root) {
   let data;
   try { data = await api.get("/api/motivation"); } catch (e) { errorBox(root, e, () => renderMotivation(root)); return; }
   const reload = () => renderMotivation(root);
-  const withWhy = data.habits.filter((x) => x.why);
-  const pick = withWhy.length ? withWhy[Math.floor(Math.random() * withWhy.length)] : null;
+  const pool = [
+    ...data.habits.filter((x) => x.why).map((x) => ({ text: x.why, from: x.title })),
+    ...data.items.map((x) => ({ text: x.text, from: x.source || (x.kind === "quote" ? "Zitat" : "Stolz") })),
+  ];
+  const pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
   const low = data.avg_mood_week != null && data.avg_mood_week <= 2.5;
 
   let mood = 0;
@@ -87,9 +120,10 @@ export async function renderMotivation(root) {
       h("div", { class: "today-side" },
         pick || low ? h("div", { class: "panel mot-boost" },
           h("h3", { class: "shelf-title" }, low ? "Eine harte Woche. Das hier zählt trotzdem." : "Woran du dich erinnern wolltest"),
-          pick ? h("p", { class: "mot-why" }, `„${pick.why}“`) : null,
-          pick ? h("p", { class: "meta-label" }, pick.title) : null,
+          pick ? h("p", { class: "mot-why" }, `„${pick.text}“`) : null,
+          pick ? h("p", { class: "meta-label" }, pick.from) : null,
           h("p", { class: "hint" }, `In den letzten 30 Tagen hast du ${data.done_30} Haken gesetzt, insgesamt ${data.done_all}. Jeder war eine Entscheidung.`)) : null,
+        itemsPanel(data.items, reload),
         h("div", { class: "panel" },
           h("h3", { class: "shelf-title" }, "Schlechter Tag? Schreib es auf"),
           text, moodPicker((v) => { mood = v; }), save),
