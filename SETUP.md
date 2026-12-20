@@ -317,7 +317,11 @@ Ein Kurzbefehl liest Trainings aus Apple Health und lädt sie gesammelt hoch (`P
 - Zahl-Habit in Minuten oder Stunden (Laufen, 30 Min): die Dauer aller Trainings des Tages wird als Wert gesetzt.
 - Zahl-Habit mit anderer Einheit: der Tag wird abgehakt (Ziel erreicht), außer der Kurzbefehl schickt `value`.
 
-**Format:** `{"items": [{"type": "Traditional Strength Training", "date": "2026-03-02", "duration": "55 min"}]}`. `date` im Format JJJJ-MM-TT (eine Uhrzeit dahinter wird ignoriert). `duration` ist eine Zahl in Minuten oder ein Text wie `55 min`, `1 hr 5 min`, `1 Std. 5 Min.`, `1:05:30`. Statt `type` geht auch `habit` (Name oder Id), `value` schickt einen fertigen Wert (Schritte). Höchstens 3000 Einträge pro Aufruf. Die Antwort: `written` (Tage gesetzt), `unchanged`, `habits`, `unmapped`, `missing`.
+**Format:** `{"items": [{"type": "Traditional Strength Training", "date": "2026-03-02", "duration": "55 min"}]}`. `date` im Format JJJJ-MM-TT (eine Uhrzeit dahinter wird ignoriert). `duration` ist eine Zahl in Minuten oder ein Text wie `55 min`, `1 hr 5 min`, `1 Std. 5 Min.`, `1:05:30`. Statt `type` geht auch `habit` (Name oder Id), `value` schickt einen fertigen Wert (Schritte). Höchstens 3000 Einträge pro Aufruf.
+
+**Notiz und Anstrengung (Krafttraining):** Optional pro Training `energy` (aktive kcal), `heart_rate` (Durchschnittspuls) und `effort` (Apples Trainings-Anstrengung 1 bis 10, wird auf 1 bis 5 umgerechnet; fehlt sie, schätzt der Server sie aus dem Puls). Der Server schreibt daraus in die Notiz des Tages zum Beispiel `Health: 52 Min, Anstrengung 3/5, Puls 128, 310 kcal` und setzt die Anstrengung des Habits. Eine eigene Notiz oder bereits gesetzte Anstrengung wird nie überschrieben, nur frühere `Health:`-Notizen werden aktualisiert.
+
+**Schritte und andere Werte, dynamisch:** Mit `"auto_create": true` neben `items` legt der Server für einen unbekannten `habit`-Namen mit `value` selbst ein Zahl-Habit an (`unit`, `target` optional), zum Beispiel `{"habit": "Schritte", "date": "2026-03-02", "value": 9500, "unit": "Schritte", "target": 8000}`. Dieselbe Form geht für Stehstunden, Aktivitätsminuten, Trainingsminuten, Schlaf und alles, was Apple Health als Tagessumme liefert. Die Antwort nennt die neu angelegten Habits unter `created`. Pro Tag und Habit zählen mehrere Werte als Summe, ein vorhandener Wert wird nur größer. Die Antwort: `written` (Tage gesetzt), `unchanged`, `habits`, `unmapped`, `missing`.
 
 **Test ohne Kurzbefehl** (Schlüssel nur im Terminal, nicht ins Repository):
 ```
@@ -340,6 +344,12 @@ curl -X POST https://habits.example.com/api/hook/import \
 6. **Wert für Schlüssel abrufen** `written` und `unmapped`, dann **Mitteilung anzeigen**: "Tage gesetzt: [written]. Ohne Zuordnung: [unmapped]".
 
 Als **Automation** (Kurzbefehle-App, Zeit des Tages, "Vor Ausführen fragen" aus) läuft das jeden Abend mit 3 Tagen zurück. Für den Rückblick auf das ganze Jahr den Kurzbefehl einmal von Hand mit 365 starten.
+
+**Kurzbefehl-Erweiterung für 20 Uhr (Schritte, Notiz, Anstrengung):**
+- In Schritt 4 im Wörterbuch zusätzlich `energy` (Detail **Aktive Energie**), `heart_rate` (**Durchschnittliche Herzfrequenz**) und, ab iOS 18, `effort` (**Trainings-Anstrengung**) einfügen. Fehlt ein Detail, lässt man das Feld weg.
+- Nach der Trainingsschleife für Schritte: **Gesundheitsproben suchen** (Typ **Schritte**, Startdatum heute), **Statistik berechnen** (Summe) und **Wörterbuch** `habit` = `Schritte`, `date` = heute (`yyyy-MM-dd`), `value` = Summe, `unit` = `Schritte`, `target` = `8000`. Das zu `Eintraege` hinzufügen. Für weitere Werte (Stehstunden, Trainingsminuten, Bewegungsminuten) denselben Block mit anderem Typ und Namen wiederholen.
+- In Schritt 5 im JSON zusätzlich `auto_create` = `true` (Typ Boolean).
+- **Automation:** Kurzbefehle, Automation, **Tageszeit** 20:00, täglich, Kurzbefehl "Health hochladen", **Vor Ausführen fragen** aus, Mitteilung bei Ausführung aus. iOS startet sie nur bei entsperrtem Gerät zuverlässig; sonst läuft sie beim Entsperren nach.
 
 **Hinweis zur Datei:** Eine fertige `.shortcut`-Datei liegt nicht bei: iOS importiert nur signierte Kurzbefehle, der Schlüssel gehört nicht in eine geteilte Datei, und ein ungetesteter Kurzbefehl würde beim Import still falsch gebaut. Auf einem Mac lässt sich ein selbst gebauter Kurzbefehl mit `shortcuts sign --mode anyone -i in.shortcut -o out.shortcut` zum Teilen signieren (ohne Schlüssel darin, den trägt jede Person nach dem Import selbst ein).
 

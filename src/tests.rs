@@ -1274,6 +1274,40 @@ async fn health_import_maps_workouts_to_habits_and_is_repeatable() {
 }
 
 #[tokio::test]
+async fn health_import_writes_note_effort_and_creates_metric_habits() {
+    let app = app().await;
+    let (_, gym) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gym"}))).await;
+    let (_, t) = call(&app, Method::POST, "/api/tokens", Some(json!({"name": "Kurzbefehl"}))).await;
+    let token = t["token"].as_str().unwrap().to_string();
+    let gid = gym["id"].as_i64().unwrap();
+    call(&app, Method::PUT, "/api/workout-maps", Some(json!({"type": "Traditional Strength Training", "habit_id": gid}))).await;
+    let d = day(-1);
+    let items = json!({"auto_create": true, "items": [
+        {"type": "Traditional Strength Training", "date": d, "duration": "52 min", "energy": 310, "heart_rate": 128, "effort": 6},
+        {"habit": "Schritte", "date": d, "value": 9500, "unit": "Schritte", "target": 8000},
+        {"habit": "Schritte", "date": d, "value": 500},
+    ]});
+    let (st, r) = hook_import(&app, &token, items.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r["created"], json!(["Schritte"]));
+    let (_, a) = call(&app, Method::GET, &format!("/api/today?date={d}"), None).await;
+    let list = a["items"].as_array().unwrap();
+    let g = list.iter().find(|i| i["habit"]["id"] == gid).unwrap();
+    assert_eq!(g["done"], true);
+    assert_eq!(g["note"], "Health: 52 Min, Anstrengung 3/5, Puls 128, 310 kcal");
+    assert_eq!(g["effort"], 3);
+    let steps = list.iter().find(|i| i["habit"]["title"] == "Schritte").unwrap();
+    assert_eq!(steps["value"], 10000.0);
+    // Wiederholung ändert nichts und legt nichts doppelt an.
+    let (_, r) = hook_import(&app, &token, items).await;
+    assert_eq!(r["written"], json!(0));
+    assert_eq!(r["created"], json!([]));
+    // Ohne auto_create bleibt ein unbekanntes Habit "missing".
+    let (_, r) = hook_import(&app, &token, json!({"items": [{"habit": "Stehen", "date": d, "value": 10}]})).await;
+    assert_eq!(r["missing"][0]["count"], 1);
+}
+
+#[tokio::test]
 async fn scriptable_widget_script_is_served() {
     let app = app().await;
     let res = app.oneshot(Request::builder().uri("/widget/habits-widget.js").body(Body::empty()).unwrap()).await.unwrap();
