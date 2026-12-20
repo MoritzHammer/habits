@@ -16,6 +16,7 @@ mod healthsync;
 mod hooks;
 mod library;
 mod mood;
+mod motivation;
 mod netguard;
 mod ntfy;
 mod onboarding;

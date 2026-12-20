@@ -3,6 +3,7 @@ import { h, icon as svgIcon, COLORS, colorVar, DAY_LABELS } from "./util.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 import { backfillBox } from "./backfill.js";
 import { haptics } from "./haptics.js";
+import { motivationFields } from "./motivation-fields.js";
 
 const NEW = "__new";
 
@@ -42,6 +43,7 @@ export async function openEditor(habit, { onSaved } = {}) {
   const f = habit
     ? { ...habit, windows: (habit.windows || []).map((w) => ({ ...w })) }
     : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null, priority: "must" };
+  const mot = await motivationFields(habit);
   const draft = { newCategory: "", newGoal: "" };
 
   const title = h("input", { class: "input", id: "f-title", maxLength: 80, value: f.title, placeholder: "z. B. 10 Seiten lesen", autocomplete: "off" });
@@ -219,6 +221,7 @@ export async function openEditor(habit, { onSaved } = {}) {
       h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
     remMore,
     remDays,
+    h("div", { class: "field" }, h("span", { class: "label" }, "Motivation"), mot.el),
     h("div", { class: "field" }, h("span", { class: "label" }, "Tagesroutine"), routineBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
     h("div", { class: "field" }, h("span", { class: "label" }, "Öffentlich"), pubBox),
@@ -234,8 +237,10 @@ export async function openEditor(habit, { onSaved } = {}) {
       if (catSel.value === NEW && catNew.value.trim()) category_id = (await api.post("/api/categories", { name: catNew.value, color: f.color })).id;
       if (goalSel.value === NEW && goalNew.value.trim()) goal_id = (await api.post("/api/goals", { title: goalNew.value, color: f.color })).id;
       const payload = { ...f, title: title.value, icon: icon.value, category_id, goal_id, reminder_time: time.value || null, reminder_extra: extras.filter(Boolean).join(",") };
+      let saved = habit;
       if (habit) await api.put(`/api/habits/${habit.id}`, payload);
-      else await api.post("/api/habits", payload);
+      else saved = await api.post("/api/habits", payload);
+      if (saved?.id) await mot.save(saved.id);
       return true;
     });
     save.disabled = false;

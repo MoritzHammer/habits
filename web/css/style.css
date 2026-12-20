@@ -820,3 +820,24 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 .kpis--2 { grid-template-columns: repeat(2, 1fr); }
 .bars--5 { grid-template-columns: repeat(5, 1fr); }
 .effort-row .spark { width: 6rem; height: 1.75rem; color: var(--hc, var(--blue)); }
+
+/* Motivation */
+.mot-hints { display: grid; gap: .875rem; }
+.mot-hint { display: grid; gap: .25rem; border: 1px solid var(--line-strong); border-left: 6px solid var(--blue); border-radius: var(--radius-sm); padding: .75rem .875rem; }
+.mot-hint.is-missed { border-left-color: var(--red); }
+.mot-hint.is-reward { border-left-color: var(--yellow); }
+.mot-hint.is-raise { border-left-color: var(--green); }
+.mot-hint .btn { justify-self: start; }
+.mot-why { font: italic 1.125rem/1.4 var(--font-serif, "Instrument Serif", serif); color: var(--ink); max-width: 60ch; }
+.mot-habits { list-style: none; padding: 0; margin: 0; display: grid; gap: .875rem; }
+.mot-habit { border-left: 6px solid var(--hc, var(--blue)); display: grid; gap: .625rem; }
+.mot-notes { list-style: none; padding: 0; margin: 0; display: grid; gap: .625rem; }
+.mot-note { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .625rem .875rem; display: grid; gap: .25rem; background: var(--surface); }
+.mot-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mot-bars { display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; align-items: end; height: 4.5rem; }
+.mot-bar { height: calc(var(--v, .06) * 100%); min-height: 3px; background: var(--ink); opacity: .85; }
+.mot-bar.m1, .mot-bar.m2 { background: var(--red); }
+.mot-bar.m3 { background: var(--yellow); }
+.mot-bar.m4, .mot-bar.m5 { background: var(--green); }
+.habit[data-missed] { box-shadow: inset 4px 0 0 var(--red); }
+.habit[data-missed] .habit-title::after { content: " · gestern verpasst"; color: var(--red); font-size: .75rem; }

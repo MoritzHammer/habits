@@ -2,6 +2,7 @@ import { applyTheme } from "./prefs.js";
 import { renderToday, flushQueue } from "./today.js";
 import { renderHabits } from "./habits.js";
 import { renderStats } from "./stats.js";
+import { renderMotivation } from "./motivation.js";
 import { renderTimer } from "./timer.js";
 import { renderGroups } from "./groups.js";
 import { applyBackground } from "./background.js";
@@ -22,6 +23,7 @@ const ROUTES = {
   "/stats": ["stats", renderStats],
   "/habits": ["habits", renderHabits],
   "/mehr": ["mehr", renderSettings],
+  "/motivation": ["motivation", renderMotivation],
   "/timer": ["timer", renderTimer],
   "/suche": ["suche", renderSearchPage],
 };
@@ -30,7 +32,8 @@ const main = document.getElementById("main");
 
 // Daten des Ziel-Tabs schon beim Berühren oder Darüberfahren laden, damit der Wechsel nicht warten muss.
 const WARM = {
-  today: () => { const d = todayStr(); return [`/api/today?date=${d}`, "/api/categories", "/api/review", "/api/period-goals", "/api/goals", "/api/mood/stats"]; },
+  today: () => { const d = todayStr(); return [`/api/today?date=${d}`, "/api/categories", "/api/review", "/api/period-goals", "/api/goals", "/api/mood/stats", `/api/motivation/hints?date=${d}`]; },
+  motivation: () => ["/api/motivation"],
   habits: () => ["/api/habits", "/api/categories", "/api/goals", "/api/period-goals"],
   groups: () => ["/api/habits"],
 };
