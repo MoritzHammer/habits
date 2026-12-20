@@ -1311,3 +1311,24 @@ async fn priority_orders_habits_and_only_must_and_should_count_streaks() {
     let (_, s) = call(&app, Method::GET, "/api/stats", None).await;
     assert_eq!(s["best_streak"], 2);
 }
+
+#[tokio::test]
+async fn effort_is_optional_kept_and_cleared() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let put = |b: Value| { let app = app.clone(); async move { call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(b)).await } };
+    let (_, t) = put(json!({"done": true})).await;
+    assert!(t["items"][0]["effort"].is_null());
+    let (_, t) = put(json!({"done": true, "effort": 4})).await;
+    assert_eq!(t["items"][0]["effort"], 4);
+    let (_, t) = put(json!({"done": true})).await;
+    assert_eq!(t["items"][0]["effort"], 4, "bleibt erhalten");
+    let (st, _) = put(json!({"done": true, "effort": 6})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, t) = put(json!({"done": true, "effort": 0})).await;
+    assert!(t["items"][0]["effort"].is_null());
+    put(json!({"done": true, "effort": 2})).await;
+    let (_, t) = put(json!({"done": false})).await;
+    assert!(t["items"][0]["effort"].is_null(), "offen: keine Anstrengung");
+}

@@ -223,6 +223,7 @@ textarea.input { padding: .625rem .875rem; min-height: 6.875rem; }
   padding: .5rem 0; background: none; border: 0; text-align: left;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
+.effort { display: grid; gap: .5rem; }
 .half-btn { position: absolute; right: 0; top: .5rem; min-width: 2.75rem; height: 2.75rem; padding: 0 .4rem; border: 1px solid var(--line-strong); background: var(--surface, transparent); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .half-btn[hidden] { display: none; }
 .habit:has(.half-btn:not([hidden])) .habit-main { padding-right: 4rem; }

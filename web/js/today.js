@@ -13,6 +13,7 @@ import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
+const EFFORT_LABEL = { 1: "mühelos", 2: "leicht", 3: "mittel", 4: "schwer", 5: "sehr schwer" };
 const QUEUE_KEY = "habits.queue";
 
 function queue() {
@@ -250,6 +251,7 @@ export async function renderToday(root, params) {
     else if (hb.kind === "count") parts.push(`${fmtNum(item.value ?? 0)} ${hb.mode === "quit" ? "bei höchstens" : "von"} ${fmtNum(hb.target)}${hb.unit ? ` ${hb.unit}` : ""}`);
     else parts.push(baseMeta(item));
     if (item.minimal_done) parts.push("Minimalversion");
+    if (item.done && item.effort) parts.push(`Anstrengung ${item.effort}/5`);
     if (item.open && item.overdue > 1.001) parts.push(`${Math.round(item.overdue * 100)} % überfällig`);
     else if (item.strength >= 0.05) parts.push(`Stärke ${Math.round(item.strength * 100)} %`);
     if (item.note) parts.push("Notiz");
@@ -605,6 +607,15 @@ export async function renderToday(root, params) {
         h("span", { class: "hint" }, `${rhythmLabel(hb)}${item.streak ? `, Serie ${item.streak}, Rekord ${item.best}` : ""}`),
         item.note && h("span", { class: "hint menu-note" }, `Notiz: ${item.note}`),
       ),
+      item.done && h("div", { class: "effort" },
+        h("div", { class: "meta-label" }, "Wie schwer ist es gefallen? (optional)"),
+        h("div", { class: "seg effort-seg", role: "group", "aria-label": "Anstrengung von 1 bis 5" },
+          ...[1, 2, 3, 4, 5].map((n) => h("button", { type: "button", "aria-pressed": String(item.effort === n), title: EFFORT_LABEL[n], onclick: async () => {
+            close();
+            const fresh = await setEntry(id, { done: true, minimal: !!item.minimal_done, value: item.value ?? undefined, effort: item.effort === n ? 0 : n });
+            if (fresh) { haptics.tap(); toast(item.effort === n ? "Anstrengung entfernt" : `Anstrengung ${n} von 5: ${EFFORT_LABEL[n]}`, { kind: "ok" }); flash(id); }
+          } }, String(n)))),
+        h("span", { class: "hint" }, "1 = mühelos, 5 = sehr schwer. Nochmal tippen entfernt die Angabe.")),
       h("div", { class: "meta-label" }, "Heute"),
       h("div", { class: "menu-list" },
         h("button", { type: "button", class: "btn", onclick: () => { close(); toggle(id); } }, item.done ? "Als offen markieren" : "Als erledigt markieren"),
