@@ -816,3 +816,6 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 .year-facts .year-top { grid-column: 1 / -1; }
 .year-facts .num { font-size: 1.5rem; line-height: 1; }
 .year-top ol { margin: 0; padding-left: 1.25rem; display: grid; gap: .25rem; font-weight: 600; }
+.kpis--2 { grid-template-columns: repeat(2, 1fr); }
+.bars--5 { grid-template-columns: repeat(5, 1fr); }
+.effort-row .spark { width: 6rem; height: 1.75rem; color: var(--hc, var(--blue)); }
