@@ -18,7 +18,7 @@ test.describe('Einstellungen', () => {
     }
   });
 
-  test('Darstellung: Modus, Breite, Haptik und Animationen bleiben gespeichert', async ({ page }) => {
+  test('Darstellung: Modus, Haptik und Animationen bleiben gespeichert', async ({ page }) => {
     await page.goto('/#/mehr?s=darstellung');
     await page.getByRole('button', { name: 'Nacht' }).first().click();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('night');
@@ -26,10 +26,6 @@ test.describe('Einstellungen', () => {
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('night');
     await page.getByRole('button', { name: 'Tag', exact: true }).first().click();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('day');
-    await page.getByRole('button', { name: 'Schmal' }).first().click();
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('habits.width'))).toBe('960');
-    await page.getByRole('button', { name: 'Voll' }).first().click();
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('habits.width'))).toBe('full');
   });
 
   test('Menüleiste rechts und Hintergrundwahl', async ({ page }, testInfo) => {

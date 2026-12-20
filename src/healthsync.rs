@@ -326,14 +326,14 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, Json(body): J
                     if old.as_ref().is_some_and(|(st, v, ..)| st == "skip" || (v.unwrap_or(0.0) >= a && !details)) {
                         None
                     } else {
-                        Some(CheckChange { done: false, skip: false, value: Some(a.max(old.as_ref().and_then(|o| o.1).unwrap_or(0.0))), note: new_note.clone(), minimal: false, effort: new_effort })
+                        Some(CheckChange { done: false, skip: false, value: Some(a.max(old.as_ref().and_then(|o| o.1).unwrap_or(0.0))), note: new_note.clone(), minimal: false, effort: new_effort, steps_done: None })
                     }
                 }
                 // Zahl-Habit ohne passende Einheit: nur abhaken (Ziel erreicht).
-                None => (!old.as_ref().is_some_and(|(st, ..)| st == "skip" || (st == "done" && !details))).then_some(CheckChange { done: true, skip: false, value: None, note: new_note.clone(), minimal: false, effort: new_effort }),
+                None => (!old.as_ref().is_some_and(|(st, ..)| st == "skip" || (st == "done" && !details))).then_some(CheckChange { done: true, skip: false, value: None, note: new_note.clone(), minimal: false, effort: new_effort, steps_done: None }),
             }
         } else {
-            (!old.as_ref().is_some_and(|(st, ..)| st == "skip" || (st == "done" && !details))).then_some(CheckChange { done: true, skip: false, value: None, note: new_note.clone(), minimal: false, effort: new_effort })
+            (!old.as_ref().is_some_and(|(st, ..)| st == "skip" || (st == "done" && !details))).then_some(CheckChange { done: true, skip: false, value: None, note: new_note.clone(), minimal: false, effort: new_effort, steps_done: None })
         };
         match change {
             Some(c) => {

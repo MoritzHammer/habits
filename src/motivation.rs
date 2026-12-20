@@ -164,9 +164,9 @@ pub async fn apply_raise(State(s): State<AppState>, Extension(u): Extension<Curr
     Ok(Json(json!({ "field": field, "value": value })))
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct HintsQuery {
-    date: Option<String>,
+    pub date: Option<String>,
 }
 
 /// Meilensteine in Tagen seit dem ersten erledigten Tag.

@@ -97,16 +97,13 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const versionLine = h("p", { class: "meta-label", id: "app-version" }, "Habits, Version wird geladen");
   api.get("/api/health").then((d) => { versionLine.textContent = `Habits, Version ${d.version || "unbekannt"}`; }).catch(() => { versionLine.textContent = "Version nicht abrufbar"; });
 
-  const { pushBox, ntfyBox, pauseBox, routineBox } = notifyBoxes();
+  const { pushBox, quietBox, ntfyBox, pauseBox, routineBox } = notifyBoxes();
   const { lockBox, pubBox, tokenBox, keyBox } = accessBoxes(st);
   const { subBox } = subsBox();
 
   const sections = [
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Darstellung"),
       seg([["auto", "System"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; }),
-      h("p", { class: "meta-label" }, "Breite am Desktop"),
-      seg([["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
-      h("p", { class: "hint" }, "Leerraum links und rechts neben dem Inhalt. Gilt sofort."),
       toggle("Haptisches Feedback", "Vibration beim Abhaken", prefs.haptics, (v) => { prefs.haptics = v; if (v) haptics.success(); }),
       toggle("Animationen", "Funken und Konfetti", prefs.motion, (v) => { prefs.motion = v; })),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Menüleiste"),
@@ -120,7 +117,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Tastenkürzel"),
       h("p", { class: "hint" }, "Schneller navigieren mit der Tastatur. Mit ? öffnest du die Übersicht überall in der App."), shortcutList(),
       h("button", { type: "button", class: "btn btn--sm", onclick: () => openShortcutsDialog() }, "Als Fenster öffnen")),
-    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Benachrichtigungen"), pushBox, ntfyBox),
+    h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Benachrichtigungen"), pushBox, quietBox, ntfyBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Pause und Urlaub"),
       h("p", { class: "hint" }, "In dieser Zeit sind Habits kein Muss. Serie und Stärke bleiben erhalten, die Tage zählen weder als erledigt noch als verpasst."), pauseBox),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Tagestypen"), dayTypesPanel()),
@@ -166,6 +163,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "settings-actions" },
         h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
         h("a", { class: "btn", href: "/api/export?format=csv", download: "" }, "Export als CSV"),
+        me.is_admin ? h("a", { class: "btn", href: "/api/backup", download: "" }, "SQLite-Sicherung") : null,
         h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Importieren (JSON, Loop-CSV)")),
       importInput,
       h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
@@ -179,7 +177,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Konto"),
       h("div", { class: "account-row" },
         h("span", { class: "user-initial", "aria-hidden": "true" }, (me.display_name || "?").trim()[0].toUpperCase()),
-        h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}`))),
+        h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}${me.timezone ? `, ${me.timezone}` : ""}`))),
       me.auth_mode === "none"
         ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
         : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),

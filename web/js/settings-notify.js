@@ -123,5 +123,32 @@ export function notifyBoxes() {
   };
   paintRoutine();
 
-  return { pushBox, ntfyBox, pauseBox, routineBox };
+  const quietBox = h("div", { class: "stack-sm" });
+  const paintQuiet = async () => {
+    const q = await api.get("/api/notify/quiet").catch(() => null);
+    if (!q) { clear(quietBox); return; }
+    const snoozed = q.snooze_until && q.snooze_until >= todayStr();
+    const qFrom = h("input", { class: "input input--sm", type: "time", id: "quiet-from", value: q.quiet_from || "" });
+    const qTo = h("input", { class: "input input--sm", type: "time", id: "quiet-to", value: q.quiet_to || "" });
+    quietBox.replaceChildren(
+      toggle("Heute stummschalten", "Keine Erinnerungen für den Rest des Tages", !!snoozed, async (on) => {
+        const res = await guard(() => api.put("/api/notify/quiet", { quiet_from: q.quiet_from, quiet_to: q.quiet_to, snooze_today: on }));
+        if (res) { toast(on ? "Erinnerungen heute stummgeschaltet." : "Stummschaltung aufgehoben.", { kind: "ok" }); paintQuiet(); }
+      }),
+      h("div", { class: "row" },
+        h("div", { class: "field" }, h("label", { for: "quiet-from" }, "Ruhezeit von"), qFrom),
+        h("div", { class: "field" }, h("label", { for: "quiet-to" }, "bis"), qTo)),
+      h("div", { class: "settings-actions" },
+        h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
+          const res = await guard(() => api.put("/api/notify/quiet", { quiet_from: qFrom.value || null, quiet_to: qTo.value || null }));
+          if (res) { toast(res.quiet_from ? `Ruhezeit ${res.quiet_from} bis ${res.quiet_to} gespeichert.` : "Ruhezeit ausgeschaltet.", { kind: "ok" }); paintQuiet(); }
+        } }, "Ruhezeit speichern"),
+        q.quiet_from ? h("button", { type: "button", class: "btn btn--sm btn--outline", onclick: async () => {
+          const res = await guard(() => api.put("/api/notify/quiet", { quiet_from: null, quiet_to: null }));
+          if (res) { toast("Ruhezeit ausgeschaltet."); paintQuiet(); }
+        } }, "Ruhezeit löschen") : null));
+  };
+  paintQuiet();
+
+  return { pushBox, quietBox, ntfyBox, pauseBox, routineBox };
 }

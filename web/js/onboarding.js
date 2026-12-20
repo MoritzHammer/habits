@@ -279,10 +279,8 @@ function renderWelcome(host, ctx) {
 
 function renderLook(host) {
   host.append(
-    h("p", { class: "onb-lead" }, "Tag oder Nacht, Breite und Hintergrund. Die Auswahl gilt sofort und nur auf diesem Gerät."),
+    h("p", { class: "onb-lead" }, "Tag oder Nacht und Hintergrund. Die Auswahl gilt sofort und nur auf diesem Gerät."),
     seg([["auto", "Auto"], ["day", "Tag"], ["night", "Nacht"]], prefs.theme, (v) => { prefs.theme = v; applyTheme(); }),
-    h("p", { class: "meta-label onb-sub" }, "Breite am Desktop"),
-    seg([["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]], prefs.width, (v) => { prefs.width = v; }),
     h("p", { class: "meta-label onb-sub" }, "Menüleiste (Seitenleiste am Desktop)"),
     seg([["left", "Links"], ["right", "Rechts"]], sidebarSide(), (v) => setSidebarSide(v)),
     h("p", { class: "meta-label onb-sub" }, "Hintergrund"),

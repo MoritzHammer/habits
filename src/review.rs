@@ -18,7 +18,7 @@ use crate::{
     state::AppState,
 };
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct ReviewQuery {
     /// Any day of the week to review. Default is the last finished week.
     week: Option<String>,

@@ -1555,3 +1555,102 @@ async fn own_quotes_and_proud_items() {
     assert_eq!(call(&app, Method::DELETE, &format!("/api/motivation/items/{id}"), None).await.0, StatusCode::OK);
     assert_eq!(call(&app, Method::DELETE, &format!("/api/motivation/items/{id}"), None).await.0, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn quiet_hours_and_snooze() {
+    let app = app().await;
+    let d = crate::habits::today();
+    assert!(crate::push::is_quiet(Some("22:00"), Some("07:00"), None, d, 23 * 60));
+    assert!(crate::push::is_quiet(Some("22:00"), Some("07:00"), None, d, 6 * 60));
+    assert!(!crate::push::is_quiet(Some("22:00"), Some("07:00"), None, d, 12 * 60));
+    assert!(crate::push::is_quiet(None, None, Some(&crate::habits::fmt(d)), d, 12 * 60));
+
+    let (st, q) = call(&app, Method::PUT, "/api/notify/quiet", Some(json!({"quiet_from": "22:00", "quiet_to": "07:00", "snooze_today": true}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(q["quiet_from"], "22:00");
+    assert_eq!(q["active_now"], true);
+    let (st, q2) = call(&app, Method::GET, "/api/notify/quiet", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(q2["quiet_to"], "07:00");
+}
+
+#[tokio::test]
+async fn today_bundle_bulk_correlations_and_backup() {
+    let app = app().await;
+    let (_, h1) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Sport", "color": "red"}))).await;
+    let (_, h2) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    let (id1, id2) = (h1["id"].as_i64().unwrap(), h2["id"].as_i64().unwrap());
+
+    let (st, bundle) = call(&app, Method::GET, "/api/today/bundle", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(bundle["today"]["items"].as_array().unwrap().len(), 2);
+
+    let (st, bulk) = call(&app, Method::POST, "/api/habits/bulk", Some(json!({"ids": [id1, id2], "action": "archive"}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(bulk["updated"], 2);
+
+    let (st, corr) = call(&app, Method::GET, "/api/habits/correlations", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(corr["pairs"].is_array());
+
+    let res = app.clone().oneshot(Request::builder().uri("/api/backup").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    assert!(body.starts_with(b"SQLite format 3\0"));
+}
+
+#[tokio::test]
+async fn interval_end_date_and_steps() {
+    let app = app().await;
+    let d0 = crate::habits::today();
+    let d_yesterday = crate::habits::fmt(d0 - chrono::Duration::days(1));
+    let d_today = crate::habits::fmt(d0);
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({
+        "title": "Pflanzen",
+        "freq": "interval",
+        "interval_days": 2,
+        "steps": ["Wohnzimmer", "Balkon"]
+    }))).await;
+    let id = h["id"].as_i64().unwrap();
+    assert_eq!(h["interval_days"], 2);
+    assert_eq!(h["steps"].as_array().unwrap().len(), 2);
+
+    let (_, view) = call(&app, Method::GET, &format!("/api/today?date={d_today}"), None).await;
+    assert_eq!(view["items"].as_array().unwrap().len(), 1);
+    let (_, view2) = call(&app, Method::GET, &format!("/api/today?date={}", crate::habits::fmt(d0 + chrono::Duration::days(1))), None).await;
+    assert_eq!(view2["items"].as_array().unwrap().len(), 0);
+
+    let (st, checked) = call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({
+        "date": d_today,
+        "done": false,
+        "steps_done": [true, false]
+    }))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(checked["items"][0]["steps_done"], json!([true, false]));
+
+    call(&app, Method::PUT, &format!("/api/habits/{id}"), Some(json!({
+        "title": "Pflanzen",
+        "freq": "daily",
+        "end_date": d_yesterday
+    }))).await;
+    let (_, ended) = call(&app, Method::GET, &format!("/api/today?date={d_today}"), None).await;
+    assert_eq!(ended["items"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn timezone_and_stats_bundle() {
+    let app = app().await;
+    let (st, tz) = call(&app, Method::PUT, "/api/me/timezone", Some(json!({"timezone": "Europe/Berlin", "offset_min": 60}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(tz["timezone"], "Europe/Berlin");
+    assert_eq!(tz["tz_offset_min"], 60);
+
+    let (_, me) = call(&app, Method::GET, "/api/me", None).await;
+    assert_eq!(me["timezone"], "Europe/Berlin");
+    assert_eq!(me["is_admin"], true);
+
+    let (st, sb) = call(&app, Method::GET, "/api/stats/bundle?year=2025", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(sb["stats"]["year"] == 2025);
+    assert!(sb["widget"].is_object());
+}

@@ -1,6 +1,6 @@
 [package]
 name = "habits"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 description = "Self-hosted habit tracker with Radicale reminders"
 license = "MIT"
@@ -36,6 +36,6 @@ http-body-util = "0.1"
 
 [profile.release]
 opt-level = 2
-lto = false
-codegen-units = 16
+lto = "thin"
+codegen-units = 1
 strip = true

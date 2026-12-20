@@ -35,9 +35,9 @@ export function clock(ms) {
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
-export async function renderTimer(root) {
+export async function renderTimer(root, params) {
   let view;
-  try { view = await api.get(`/api/today?date=${todayStr()}`); } catch (e) { errorBox(root, e, () => renderTimer(root)); return; }
+  try { view = await api.get(`/api/today?date=${todayStr()}`); } catch (e) { errorBox(root, e, () => renderTimer(root, params)); return; }
   const items = view.items.filter((i) => timerMode(i.habit));
   const body = h("div", { class: "stack timer" });
   clear(root).append(pageHead("", "Timer"), body);
@@ -110,5 +110,11 @@ export async function renderTimer(root) {
     await renderTimer(root);
   }
 
+  const wanted = Number(params?.get("habit"));
+  if (!runningTimer() && wanted) {
+    const found = items.find((i) => i.habit.id === wanted)?.habit;
+    history.replaceState(null, "", "#/timer");
+    if (found) { start(found); return; }
+  }
   if (runningTimer()) paintRunning(); else paintIdle();
 }
