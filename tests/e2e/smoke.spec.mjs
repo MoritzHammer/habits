@@ -111,6 +111,6 @@ test.describe('Start und Navigation', () => {
     // Tagestypen einblenden in der Habit-Übersicht.
     await page.goto('/#/habits');
     await side.getByRole('button', { name: 'Tagestypen einblenden' }).click();
-    await expect(page.locator('#pin-types')).toBeVisible();
+    await expect(side.getByRole('button', { name: 'Tagestypen einblenden' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

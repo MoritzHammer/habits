@@ -47,7 +47,7 @@ function editNamed(kind, item, reload) {
 }
 
 export async function renderHabits(root, params) {
-  const load = () => renderHabits(root, new URLSearchParams());
+  const load = () => renderHabits(root, new URLSearchParams({ t: tab }));
   let habits, cats, goals, periods;
   try {
     [habits, cats, goals, periods] = await Promise.all([api.get("/api/habits"), api.get("/api/categories"), api.get("/api/goals"), api.get("/api/period-goals")]);
