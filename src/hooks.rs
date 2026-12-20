@@ -119,7 +119,7 @@ pub async fn hook_all(State(s): State<AppState>, headers: HeaderMap) -> AppResul
     let view = habits::today_view(&s.db, user_id, date).await?;
     let mut n = 0;
     for it in view.items.iter().filter(|it| it.open && it.habit.kind != "count") {
-        habits::apply_check(&s.db, &it.habit, date, CheckChange { done: true, skip: false, value: None, note: None, minimal: false }).await?;
+        habits::apply_check(&s.db, &it.habit, date, CheckChange { done: true, skip: false, value: None, note: None, minimal: false, effort: None }).await?;
         n += 1;
     }
     let after = habits::today_view(&s.db, user_id, date).await?;
@@ -182,7 +182,7 @@ pub async fn hook_check(State(s): State<AppState>, headers: HeaderMap, Json(i): 
         }
     }
     let done = !skip && i.done.unwrap_or(value.is_none());
-    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value, note: i.note, minimal: i.minimal.unwrap_or(false) }).await?;
+    habits::apply_check(&s.db, &habit, date, CheckChange { done, skip, value, note: i.note, minimal: i.minimal.unwrap_or(false), effort: None }).await?;
     let view = habits::today_view(&s.db, user_id, date).await?;
     let item = view.items.iter().find(|it| it.habit.id == habit.id);
     Ok(Json(json!({
