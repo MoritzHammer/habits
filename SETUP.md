@@ -160,7 +160,7 @@ Das Thema ist nicht das Geheimnis, die Zugriffsrechte sind es. Trotzdem ein lang
    - `NTFY_URL=http://ntfy:80` (interne Adresse, bleibt im Docker-Netz)
    - `NTFY_TOKEN=tk_...` (der Token des Benutzers `habits`, nur als Secret oder Umgebungsvariable des Stacks, nie ins Repo)
    - `PUBLIC_URL=https://habits.example.com` (für den Knopf "Erledigt" und den Link in der Nachricht)
-2. Im habits-Reverse-Proxy die Ausnahme für `/api/ntfy/done/` ergänzen (steht in `deploy/nginx-authelia.conf`). Der Knopf "Erledigt" ruft diese Adresse vom Handy aus auf. Der Link ist für genau ein Habit und einen Tag signiert und gilt höchstens zwei Tage, mehr kann er nicht. Der Schlüssel dafür liegt in `/data/ntfy.key` und gehört mit zum Backup. Wird er gelöscht, funktionieren nur bereits verschickte Knöpfe nicht mehr.
+2. Im habits-Reverse-Proxy die Ausnahme für `/api/ntfy/done/` ergänzen (steht in `deploy/nginx-authelia.conf`). Der Knopf "Erledigt" ruft diese Adresse vom Handy aus auf. Der Link ist für genau ein Habit und einen Tag signiert, gilt höchstens zwei Tage und nur einmal: Jede Nachricht trägt einen eigenen Link, der nach dem ersten Tipp verbraucht ist (ein zweiter Tipp zeigt "Der Link wurde schon benutzt"). Der Schlüssel dafür liegt in `/data/ntfy.key` und gehört mit zum Backup. Wird er gelöscht, funktionieren nur bereits verschickte Knöpfe nicht mehr.
 3. In der App unter **Mehr, Benachrichtigungen, ntfy** das Thema eintragen (Vorschlag erzeugen, dasselbe Thema wie in 9.2) und **Testnachricht** senden.
 4. In der ntfy-App: Server `https://ntfy.example.com` hinzufügen (Anmelden mit dem Benutzer aus 9.2), dann das Thema abonnieren. Auf Android die Option "Sofort zustellen" aktivieren, damit sie auch bei gesperrtem Gerät sofort ankommen.
 
