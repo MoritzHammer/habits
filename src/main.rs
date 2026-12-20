@@ -1,3 +1,4 @@
+mod account;
 mod achievements;
 mod api;
 mod assets;

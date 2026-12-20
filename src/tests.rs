@@ -1311,3 +1311,31 @@ async fn priority_orders_habits_and_only_must_and_should_count_streaks() {
     let (_, s) = call(&app, Method::GET, "/api/stats", None).await;
     assert_eq!(s["best_streak"], 2);
 }
+
+#[tokio::test]
+async fn delete_account_removes_everything_of_one_person_only() {
+    let (app, db) = app_with_db().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true}))).await;
+    let anna: i64 = sqlx::query_scalar("INSERT INTO users (username, display_name) VALUES ('anna', 'Anna') RETURNING id").fetch_one(&db).await.unwrap();
+    sqlx::query("INSERT INTO habits (user_id, uid, title, start_date) VALUES (?, 'ua', 'Laufen', '2026-01-01')").bind(anna).execute(&db).await.unwrap();
+
+    // Ohne den richtigen Benutzernamen passiert nichts.
+    let (st, _) = call(&app, Method::DELETE, "/api/account", Some(json!({"confirm": "falsch"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, list) = call(&app, Method::GET, "/api/habits", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let (st, _) = call(&app, Method::DELETE, "/api/account", Some(json!({"confirm": "tester"}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let gone: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE title = 'Lesen'").fetch_one(&db).await.unwrap();
+    let checks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks").fetch_one(&db).await.unwrap();
+    let others: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE user_id = ?").bind(anna).fetch_one(&db).await.unwrap();
+    assert_eq!((gone, checks, others), (0, 0, 1));
+
+    // Die Anmeldung bleibt: der nächste Aufruf legt ein neues, leeres Konto an.
+    let (st, list) = call(&app, Method::GET, "/api/habits", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 0);
+}

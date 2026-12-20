@@ -15,7 +15,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, daytypes, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    account, achievements, calsub, daytypes, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -88,6 +88,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/templates/{uid}", get(public::template).post(public::adopt))
         .route("/api/public-settings", get(public::get_settings).put(public::put_settings))
         .route("/api/calendar", get(portability::calendar))
+        .route("/api/account", delete(account::delete))
         .route("/api/export", get(portability::export))
         .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/api/widget-data", get(widget_data))
@@ -499,7 +500,7 @@ async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
     Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key, default_reminder_time, default_reminder_lead, caldav_mode, caldav_color FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
 }
 
-async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
+pub(crate) async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
     let r = user_row(s, u.id).await?;
     let pass = r.caldav_password.as_deref().map(crate::secrets::open_lossy);
     Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), pass.as_deref()))
