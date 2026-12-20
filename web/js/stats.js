@@ -27,8 +27,8 @@ export async function renderStats(root, params) {
     errorBox(root, e, () => renderStats(root, params));
     return;
   }
-  const [ach, moodStats] = await Promise.all([
-    api.get("/api/achievements").catch(() => null), api.get("/api/mood/stats").catch(() => null),
+  const [ach, moodStats, effortStats] = await Promise.all([
+    api.get("/api/achievements").catch(() => null), api.get("/api/mood/stats").catch(() => null), api.get("/api/effort/stats").catch(() => null),
   ]);
   const go = (patch) => {
     const p = new URLSearchParams({ y: year, f: filter, ...patch });
@@ -70,7 +70,7 @@ export async function renderStats(root, params) {
       ...["heute", "streak", "woche"].map((k) => { const w = renderWidget(k, widget); w.classList.add("w4"); return w; }),
       reviewPanel(),
       panel("Kalender", "w6", calendarSection(habits)),
-      wdPanel, mood,
+      wdPanel, mood, effortSection(effortStats),
       h("section", { class: "panel stack-sm w12" },
         h("div", { class: "row row--between" },
           h("h2", { class: "shelf-title" }, `Heatmap ${year}`),
@@ -122,4 +122,54 @@ function moodSection(m) {
         h("span", { class: "panel-title" }, `${x.icon ? `${x.icon} ` : ""}${x.title}`),
         h("span", { class: "meta-label" }, `${x.metric === "mood" ? "Stimmung" : "Energie"} Ø ${f(x.with)} an Tagen mit, ${f(x.without)} ohne (${diff >= 0 ? "+" : ""}${f(diff)})`));
     })) : h("p", { class: "hint" }, "Sobald an mindestens je drei Tagen mit und ohne ein Habit eine Stimmung eingetragen ist, erscheint hier der Vergleich. Das zeigt einen Zusammenhang, nicht unbedingt eine Ursache."));
+}
+
+function sparkline(series, color) {
+  const w = 96, hgt = 28, n = series.length;
+  const pts = series.map((v, i) => (v == null ? null : [(i / (n - 1)) * w, hgt - 2 - ((v - 1) / 4) * (hgt - 4)]));
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  svg.setAttribute("class", "spark");
+  svg.setAttribute("aria-hidden", "true");
+  let d = "", pen = false;
+  for (const p of pts) {
+    if (!p) { pen = false; continue; }
+    d += `${pen ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)} `;
+    pen = true;
+  }
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d.trim());
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", color);
+  path.setAttribute("stroke-width", "2");
+  svg.append(path);
+  for (const p of pts) {
+    if (!p) continue;
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", p[0].toFixed(1)); c.setAttribute("cy", p[1].toFixed(1)); c.setAttribute("r", "2"); c.setAttribute("fill", color);
+    svg.append(c);
+  }
+  return svg;
+}
+
+function effortSection(e) {
+  if (!e) return null;
+  const head = h("h2", { class: "shelf-title" }, "Anstrengung");
+  if (!e.tracked) return h("section", { class: "panel stack-sm w6" }, head, h("p", { class: "hint" }, "Halte beim Abhaken ein Habit gedrückt und gib an, wie anstrengend es war (1 bis 5). Hier siehst du dann den Verlauf pro Habit."));
+  const f = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
+  const maxD = Math.max(1, ...e.distribution);
+  const bars = h("div", { class: "bars bars--5", role: "img", "aria-label": "Verteilung der Anstrengung" }, e.distribution.map((n, i) =>
+    h("div", { class: "col" }, h("i", { style: { height: `${Math.max(3, (n / maxD) * 100)}%` }, title: `${n}x Stufe ${i + 1}` }), String(i + 1))));
+  const trendText = (t) => (t == null ? "" : Math.abs(t) < 0.25 ? "gleichbleibend" : t > 0 ? `schwerer (+${f(t)})` : `leichter (${f(t)})`);
+  return h("section", { class: "panel stack-sm w6" }, head,
+    h("div", { class: "kpis kpis--2" },
+      h("div", { class: "kpi" }, h("span", { class: "num" }, f(e.avg)), h("span", { class: "meta-label" }, "Ø Anstrengung")),
+      h("div", { class: "kpi" }, h("span", { class: "num" }, String(e.tracked)), h("span", { class: "meta-label" }, `Bewertungen, ${e.days} Tage`))),
+    bars,
+    h("div", {}, e.habits.map((x) => h("div", { class: "stat-row effort-row", style: { "--hc": colorVar(x.color) } },
+      h("span", { class: "panel-title" }, x.icon ? `${x.icon} ${x.title}` : x.title),
+      sparkline(x.series, "currentColor"),
+      h("span", { class: "meta-label" }, `Ø ${f(x.avg)} bei ${x.n} Mal${x.trend == null ? "" : `, ${trendText(x.trend)}`}`)))),
+    h("p", { class: "hint" }, "Verlauf: Wochenschnitt der letzten 12 Wochen. Die Veränderung vergleicht die letzten 30 Tage mit den 30 davor."));
 }
