@@ -223,6 +223,9 @@ textarea.input { padding: .625rem .875rem; min-height: 6.875rem; }
   padding: .5rem 0; background: none; border: 0; text-align: left;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
+.half-btn { position: absolute; right: 0; top: .5rem; width: 2.75rem; height: 2.75rem; border: 1px solid var(--line-strong); background: var(--surface, transparent); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.half-btn[hidden] { display: none; }
+.habit:has(.half-btn:not([hidden])) .habit-main { padding-right: 3.5rem; }
 .habit-main.is-pressing { background: color-mix(in srgb, var(--hc) 8%, transparent); }
 .check {
   position: relative; width: 3.25rem; height: 3.25rem; border-radius: var(--radius-md); border: 2px solid var(--hc);
@@ -465,6 +468,14 @@ textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .today-summary > :last-child { flex: 1; min-width: 0; }
 .today-summary .ring { width: 6.5rem; height: 6.5rem; }
 .today-main { min-width: 0; }
+/* Handy: Zusammenfassung kompakt, dann gleich die Habits zum Abhaken, Rest darunter */
+@media (max-width: 960px) {
+  .today-summary { order: 0; padding: .75rem 1rem; gap: 1rem; }
+  .today-summary .ring { width: 4rem; height: 4rem; }
+  .today-grid > .today-main { order: 1; }
+  .today-grid > .panel, .today-side > .panel { order: 2; }
+  .today-mood { order: 3; }
+}
 @media (min-width: 961px) {
   .today-grid { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
   .today-side { display: grid; gap: 1rem; align-content: start; position: sticky; top: calc(var(--header-h) + 1.5rem); order: 2; }
