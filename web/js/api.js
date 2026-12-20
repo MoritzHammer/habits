@@ -79,7 +79,7 @@ export const api = {
   get: (u) => take(u) || request("GET", u),
   post: (u, b = {}) => request("POST", u, b),
   put: (u, b = {}) => request("PUT", u, b),
-  del: (u) => request("DELETE", u),
+  del: (u, b) => request("DELETE", u, b),
 };
 
 /** Führt eine Aktion aus und zeigt Fehler als Toast. */

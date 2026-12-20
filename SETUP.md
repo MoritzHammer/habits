@@ -29,7 +29,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 
 ### Anmeldung, Abmelden, Fehlerseiten
 
-Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**.
+Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**. Darunter löscht **Konto und alle Daten löschen** alles, was die Person auf diesem Server hat (nach Eingabe des Benutzernamens, endgültig, auch die Erinnerungen in Radicale). Gruppen bleiben für die anderen bestehen. Der Authelia-Login bleibt: Wer die App danach wieder öffnet, bekommt ein neues leeres Konto, den Login entfernt die Server-Verwaltung.
 
 - **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung (oder mit der Beispieladresse `auth.example.com`, die ignoriert wird) wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
 - **Sitzung abgelaufen** während der Nutzung: Die App lädt einmal neu (der Proxy leitet zur Anmeldung). Klappt das nicht, erscheint oben ein Banner "Neu anmelden".

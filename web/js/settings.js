@@ -445,6 +445,8 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       me.auth_mode === "none"
         ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
         : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),
+      h("button", { type: "button", class: "btn btn--danger", onclick: () => deleteAccountSheet(me) }, "Konto und alle Daten löschen"),
+      h("p", { class: "hint" }, "Löscht alle deine Habits, Einträge, Ziele, Schlüssel und Einstellungen auf diesem Server, endgültig. Gruppen bleiben für die anderen bestehen. Dein Login bei Authelia bleibt, er gehört dem Server-Admin. Sichere vorher den Export unter „Daten sichern“."),
       h("p", { class: "hint" }, "Tipp: Im Browser „Zum Home-Bildschirm“ wählen. Ein langer Druck auf das App-Symbol bietet Schnellaktionen wie „Alle erledigt“.")),
   ];
   const secTitle = (el) => el.querySelector("h2")?.textContent;
@@ -486,4 +488,25 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     target.classList.add("is-found");
     setTimeout(() => target.classList.remove("is-found"), 2500);
   }
+}
+
+/** Löschen des Kontos: erst nach Eingabe des eigenen Benutzernamens. */
+function deleteAccountSheet(me) {
+  const input = h("input", { class: "input", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Benutzername zur Bestätigung" });
+  const btn = h("button", { type: "button", class: "btn btn--danger", disabled: true }, "Endgültig löschen");
+  input.addEventListener("input", () => { btn.disabled = input.value.trim() !== me.username; });
+  const close = openSheet("Konto löschen?", [
+    h("p", { class: "hint" }, `Alle Daten von @${me.username} werden endgültig gelöscht, auch in Radicale die Erinnerungen dieser Habits. Das lässt sich nicht rückgängig machen. Zur Bestätigung gib deinen Benutzernamen ein.`),
+    input,
+    h("div", { class: "sheet-actions" }, btn, h("button", { type: "button", class: "btn", onclick: () => close() }, "Abbrechen")),
+  ]);
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    const r = await guard(() => api.del("/api/account", { confirm: input.value.trim() }));
+    if (r !== null) { btn.disabled = false; return; } // 204 liefert null, bei Fehler undefined (Toast ist schon da)
+    localStorage.clear();
+    if (me.auth_mode === "none") { close(); location.assign("/"); return; }
+    close();
+    performLogout(me);
+  });
 }
