@@ -281,7 +281,14 @@ export async function renderToday(root, params) {
     const strip = h("div", { class: "week-strip", role: "group", "aria-label": `Woche: ${hb.title}` });
     const half = hb.kind === "count" && hb.mode !== "quit"
       ? h("button", { type: "button", class: "half-btn", title: "Halbes Ziel", "aria-label": `Halbes Ziel: ${hb.title}`, onclick: () => { const it = rows.get(hb.id).item; if (!it.done && !it.skipped) setHalf(it); } }, "½")
-      : null;
+      : hb.kind !== "count" && hb.minimal
+        ? h("button", { type: "button", class: "half-btn", title: `Minimalversion: ${hb.minimal}`, "aria-label": `Minimalversion: ${hb.title}, ${hb.minimal}`, onclick: async () => {
+          const it = rows.get(hb.id).item;
+          if (it.done || it.skipped) return;
+          const fresh = await setEntry(hb.id, { done: true, minimal: true });
+          if (fresh) { haptics.success(); toast(`Minimalversion zählt: ${hb.minimal}`); }
+        } }, "Min")
+        : null;
     const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) } }, main, half, strip);
     pressable(main, { onTap: () => toggle(item.habit.id), onLong: () => openMenu(item.habit.id) });
     rows.set(hb.id, { li, main, item, strip });

@@ -178,7 +178,7 @@ main { padding-block: 1.5rem 2.5rem; outline: none; }
 .btn--block { width: 100%; }
 .btn--sm { padding: 0 .875rem; }
 .btn[disabled], button:disabled { opacity: .45; cursor: not-allowed; }
-.icon-btn { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--line-strong); color: var(--ink); cursor: pointer; transition: transform .12s var(--ease-out), background-color .15s; border-radius: var(--radius-md); background: transparent; }
+.icon-btn { display: inline-grid; place-items: center; min-width: 2.75rem; height: 2.75rem; padding: 0 .4rem; border: 1px solid var(--line-strong); color: var(--ink); cursor: pointer; transition: transform .12s var(--ease-out), background-color .15s; border-radius: var(--radius-md); background: transparent; }
 .icon-btn:active { transform: scale(.985); }
 .icon-btn:hover { background: var(--surface); }
 .icon-btn svg { width: 1.25rem; height: 1.25rem; }
@@ -223,9 +223,9 @@ textarea.input { padding: .625rem .875rem; min-height: 6.875rem; }
   padding: .5rem 0; background: none; border: 0; text-align: left;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.half-btn { position: absolute; right: 0; top: .5rem; width: 2.75rem; height: 2.75rem; border: 1px solid var(--line-strong); background: var(--surface, transparent); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.half-btn { position: absolute; right: 0; top: .5rem; min-width: 2.75rem; height: 2.75rem; padding: 0 .4rem; border: 1px solid var(--line-strong); background: var(--surface, transparent); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .half-btn[hidden] { display: none; }
-.habit:has(.half-btn:not([hidden])) .habit-main { padding-right: 3.5rem; }
+.habit:has(.half-btn:not([hidden])) .habit-main { padding-right: 4rem; }
 .habit-main.is-pressing { background: color-mix(in srgb, var(--hc) 8%, transparent); }
 .check {
   position: relative; width: 3.25rem; height: 3.25rem; border-radius: var(--radius-md); border: 2px solid var(--hc);
