@@ -277,6 +277,8 @@ pub async fn overview(State(s): State<AppState>, Extension(u): Extension<Current
     }
     let notes: Vec<(i64, String, String, Option<i64>)> =
         sqlx::query_as("SELECT id, day, text, mood FROM motivation_notes WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 60").bind(u.id).fetch_all(&s.db).await?;
+    let items: Vec<(i64, String, String, String)> =
+        sqlx::query_as("SELECT id, kind, text, source FROM motivation_items WHERE user_id = ? ORDER BY id DESC LIMIT 200").bind(u.id).fetch_all(&s.db).await?;
     let from = habits::fmt(today - Duration::days(29));
     let moods: Vec<(String, Option<i64>, Option<i64>)> =
         sqlx::query_as("SELECT day, mood, energy FROM moods WHERE user_id = ? AND day >= ? ORDER BY day").bind(u.id).bind(&from).fetch_all(&s.db).await?;
@@ -294,6 +296,7 @@ pub async fn overview(State(s): State<AppState>, Extension(u): Extension<Current
     let done_all: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.status = 'done'").bind(u.id).fetch_one(&s.db).await?;
     Ok(Json(json!({
         "habits": out,
+        "items": items.into_iter().map(|(id, kind, text, source)| json!({ "id": id, "kind": kind, "text": text, "source": source })).collect::<Vec<_>>(),
         "notes": notes.into_iter().map(|(id, day, text, mood)| json!({ "id": id, "day": day, "text": text, "mood": mood })).collect::<Vec<_>>(),
         "moods": moods.into_iter().map(|(d, m, e)| json!({ "day": d, "mood": m, "energy": e })).collect::<Vec<_>>(),
         "avg_mood": mood_of(&m_vals), "avg_mood_week": mood_of(&week), "done_30": done_30, "done_all": done_all,
@@ -345,3 +348,42 @@ pub async fn delete_note(State(s): State<AppState>, Extension(u): Extension<Curr
     Ok(Json(json!({ "ok": true })))
 }
 
+
+#[derive(Deserialize)]
+pub struct ItemInput {
+    kind: String,
+    text: String,
+    source: Option<String>,
+}
+
+/// Eigenes Zitat ("quote") oder etwas, worauf man stolz ist ("proud").
+pub async fn add_item(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<ItemInput>) -> AppResult<Json<Value>> {
+    if !matches!(i.kind.as_str(), "quote" | "proud") {
+        return Err(AppError::BadRequest("Die Art ist Zitat oder Stolz.".into()));
+    }
+    let text = clean_text(&i.text, 600, "Der Text")?;
+    if text.is_empty() {
+        return Err(AppError::BadRequest("Schreib etwas auf.".into()));
+    }
+    let source = clean_text(i.source.as_deref().unwrap_or(""), 80, "Die Quelle")?;
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM motivation_items WHERE user_id = ?").bind(u.id).fetch_one(&s.db).await?;
+    if n >= 200 {
+        return Err(AppError::BadRequest("Es sind schon 200 Einträge. Lösch erst einen.".into()));
+    }
+    let id: i64 = sqlx::query_scalar("INSERT INTO motivation_items (user_id, kind, text, source) VALUES (?, ?, ?, ?) RETURNING id")
+        .bind(u.id)
+        .bind(&i.kind)
+        .bind(&text)
+        .bind(&source)
+        .fetch_one(&s.db)
+        .await?;
+    Ok(Json(json!({ "id": id, "kind": i.kind, "text": text, "source": source })))
+}
+
+pub async fn delete_item(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    let r = sqlx::query("DELETE FROM motivation_items WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound("Eintrag nicht gefunden.".into()));
+    }
+    Ok(Json(json!({ "ok": true })))
+}

@@ -36,4 +36,17 @@ test.describe('Motivation', () => {
     await expect(page.locator('.mot-hint.is-missed')).toContainText('Ruhe am Abend');
     await expect(page.locator('li.habit[data-missed]')).toHaveCount(1);
   });
+
+  test('Eigene Zitate und Stolz-Sachen anlegen und löschen', async ({ page }) => {
+    await page.goto('/#/motivation');
+    await page.locator('#mot-item').fill('Einfach anfangen.');
+    await page.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'Zitat' }).click();
+    await page.getByLabel('Quelle').fill('Ich selbst');
+    await page.getByRole('button', { name: 'Hinzufügen' }).click();
+    await expect(page.locator('.mot-items .mot-note')).toContainText('Einfach anfangen.');
+    await expect(page.locator('.mot-items .mot-note')).toContainText('Ich selbst');
+    await page.locator('.mot-items').getByRole('button', { name: 'Eintrag löschen' }).click();
+    await page.getByRole('button', { name: 'Löschen', exact: true }).click();
+    await expect(page.locator('.mot-items .mot-note')).toHaveCount(0);
+  });
 });
