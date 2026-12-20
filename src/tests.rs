@@ -1339,3 +1339,50 @@ async fn delete_account_removes_everything_of_one_person_only() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(list.as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn effort_is_optional_kept_and_cleared() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let put = |b: Value| { let app = app.clone(); async move { call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(b)).await } };
+    let (_, t) = put(json!({"done": true})).await;
+    assert!(t["items"][0]["effort"].is_null());
+    let (_, t) = put(json!({"done": true, "effort": 4})).await;
+    assert_eq!(t["items"][0]["effort"], 4);
+    let (_, t) = put(json!({"done": true})).await;
+    assert_eq!(t["items"][0]["effort"], 4, "bleibt erhalten");
+    let (st, _) = put(json!({"done": true, "effort": 6})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, t) = put(json!({"done": true, "effort": 0})).await;
+    assert!(t["items"][0]["effort"].is_null());
+    put(json!({"done": true, "effort": 2})).await;
+    let (_, t) = put(json!({"done": false})).await;
+    assert!(t["items"][0]["effort"].is_null(), "offen: keine Anstrengung");
+}
+
+#[tokio::test]
+async fn effort_stats_average_distribution_and_open_days() {
+    let app = app().await;
+    let (_, s) = call(&app, Method::GET, "/api/effort/stats", None).await;
+    assert_eq!(s["tracked"], 0);
+    assert!(s["avg"].is_null());
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let today = crate::habits::today();
+    for (back, e) in [(0, 2), (1, 4), (2, 4)] {
+        let d = crate::habits::fmt(today - chrono::Duration::days(back));
+        call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": d, "done": true, "effort": e}))).await;
+    }
+    // Ohne Anstrengung zählt nicht mit.
+    let d = crate::habits::fmt(today - chrono::Duration::days(3));
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": d, "done": true}))).await;
+    let (st, s) = call(&app, Method::GET, "/api/effort/stats", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(s["tracked"], 3);
+    assert!((s["avg"].as_f64().unwrap() - 10.0 / 3.0).abs() < 1e-9);
+    assert_eq!(s["distribution"], json!([0, 1, 0, 2, 0]));
+    assert_eq!(s["habits"][0]["n"], 3);
+    assert_eq!(s["habits"][0]["series"].as_array().unwrap().len(), 12);
+    assert!(s["habits"][0]["trend"].is_null(), "zu wenig Daten im Vergleichszeitraum");
+}

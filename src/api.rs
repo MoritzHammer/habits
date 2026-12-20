@@ -15,7 +15,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    account, achievements, calsub, daytypes, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    account, achievements, calsub, daytypes, effort, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -65,6 +65,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/tokens/{id}", axum::routing::delete(hooks::delete))
         .route("/api/mood", put(mood::put))
         .route("/api/mood/stats", get(mood::stats))
+        .route("/api/effort/stats", get(effort::stats))
         .route("/api/achievements", get(achievements::list))
         .route("/api/achievements/seen", post(achievements::seen))
         .route("/api/review", get(review::review))
@@ -288,12 +289,14 @@ struct CheckBody {
     note: Option<String>,
     #[serde(default)]
     minimal: bool,
+    /// 1 bis 5, 0 löscht, fehlt: bleibt.
+    effort: Option<i64>,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let habit = habits::get_habit(&s.db, u.id, id).await?;
-    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal }).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal, effort: b.effort }).await?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 

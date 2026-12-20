@@ -8,6 +8,7 @@ mod caldav;
 mod goals;
 mod calsub;
 mod daytypes;
+mod effort;
 mod config;
 mod error;
 mod habits;
