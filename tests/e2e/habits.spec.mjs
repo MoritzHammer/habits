@@ -51,10 +51,12 @@ test.describe('Habits verwalten', () => {
 
   test('Kategorie und Ziel anlegen und zuordnen', async ({ page, request }) => {
     await page.goto('/#/habits');
+    await page.getByRole('tab', { name: 'Kategorien' }).click();
     await page.getByRole('button', { name: 'Neue Kategorie' }).click();
     await page.getByRole('dialog').getByRole('textbox').first().fill('Gesundheit');
     await page.getByRole('dialog').getByRole('button', { name: /Speichern|Anlegen/ }).click();
     await expect(page.getByText('Gesundheit').first()).toBeVisible();
+    await page.getByRole('tab', { name: 'Ziele' }).click();
     await page.getByRole('button', { name: 'Neues Ziel' }).first().click();
     await page.getByRole('dialog').getByRole('textbox').first().fill('Halbmarathon');
     await page.getByRole('dialog').getByRole('button', { name: /Speichern|Anlegen/ }).click();
@@ -113,37 +115,35 @@ test.describe('Habits verwalten', () => {
     await expect(page.getByLabel('Mindestwert')).toBeVisible();
   });
 
-  test('Ziele und Kategorien sind oben angepinnt und lassen sich ausblenden (Zustand bleibt)', async ({ page }) => {
+  test('Inhalts-Tabs: Habits, Ziele, Kategorien und Tagestypen zeigen je ihren Teil', async ({ page }) => {
     await page.goto('/#/habits');
+    const tabs = page.getByRole('tablist', { name: 'Inhalt' });
+    await expect(tabs.getByRole('tab', { name: 'Habits' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#pin-goals')).toHaveCount(0);
+    await expect(page.locator('#pin-cats')).toHaveCount(0);
+    await tabs.getByRole('tab', { name: 'Ziele' }).click();
     await expect(page.locator('#pin-goals')).toBeVisible();
+    await expect(page.locator('#pin-cats')).toHaveCount(0);
+    await tabs.getByRole('tab', { name: 'Kategorien' }).click();
     await expect(page.locator('#pin-cats')).toBeVisible();
-    await expect(page.locator('#pin-types')).toHaveCount(0);
-    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Ziele' }).click();
     await expect(page.locator('#pin-goals')).toHaveCount(0);
-    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Kategorien' }).click();
-    await expect(page.locator('#pin-cats')).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator('#pin-goals')).toHaveCount(0);
-    await expect(page.locator('#pin-cats')).toHaveCount(0);
-    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Ziele' }).click();
+    await page.goto('/#/habits?t=ziele');
     await expect(page.locator('#pin-goals')).toBeVisible();
   });
 
-  test('Tagestypen in der Habitübersicht einblenden: Woche und Zeitfenster am Habit', async ({ page, request }) => {
+  test('Tagestypen-Tab zeigt die Woche, am Habit erscheinen Zeitfenster nach dem Einblenden', async ({ page, request }) => {
     const { by } = await dayTypes(request);
     await mkHabit(request, { title: 'Büro-Habit', windows: [{ day_type_id: by.Arbeitstag.id, from: '18:00', to: '19:00' }] });
     await page.goto('/#/habits');
     await expect(page.getByText('Büro-Habit')).toBeVisible();
-    await expect(page.locator('#pin-types')).toHaveCount(0);
     await expect(page.locator('.hb-types')).toHaveCount(0);
-    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Tagestypen' }).click();
+    await page.getByRole('tab', { name: 'Tagestypen' }).click();
     await expect(page.locator('#pin-types .dt-day')).toHaveCount(7);
-    await expect(page.locator('.hb-types')).toContainText('Arbeitstag 18:00 bis 19:00');
+    await page.evaluate(() => localStorage.setItem('habits.pinTypes', 'on'));
+    await page.goto('/#/habits?t=habits');
     await page.reload();
-    await expect(page.locator('#pin-types')).toBeVisible();
-    await page.getByRole('group', { name: 'Oben anzeigen' }).getByRole('button', { name: 'Tagestypen' }).click();
-    await expect(page.locator('#pin-types')).toHaveCount(0);
-    await expect(page.locator('.hb-types')).toHaveCount(0);
+    await expect(page.locator('.hb-types')).toContainText('Arbeitstag 18:00 bis 19:00');
+    await page.evaluate(() => localStorage.removeItem('habits.pinTypes'));
   });
 
   test('Summe nachtragen: 35 mal dieses Jahr, zählt in Statistik und Jahresziel, nicht in Serien', async ({ page, request }) => {
