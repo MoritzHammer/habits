@@ -13,13 +13,13 @@ const GAP = 14;
 // Datenliste der Tour. `sel` darf mehrere Selektoren mit Komma enthalten (erster sichtbarer gewinnt).
 export const TOUR_STEPS = [
   { route: "#/", sel: "#sidebar", title: "Seitenleiste", text: "Hier liegen Aktionen, Darstellung (Modus und Breite) und dein Konto. In Mehr, Darstellung wählst du auch Hintergrund und ob sie links oder rechts steht.", desktopOnly: true },
-  { route: "#/", sel: ".nav", title: "Untere Leiste", text: "Fünf Ziele: Übersicht, Habits, Gruppen, Timer und Statistik. Einstellungen, Kalender, Daten und dein öffentliches Profil erreichst du über deinen Namen oben rechts.", mobileOnly: true },
+  { route: "#/", sel: ".nav", title: "Untere Leiste", text: "Vier Ziele: Übersicht, Habits, Statistik und Mehr (Gruppen, Timer, Suche, Einstellungen).", mobileOnly: true },
   { route: "#/", sel: ".today-summary", title: "Tagesring", text: "Der Ring zeigt, wie viele Habits heute erledigt sind. Mit \"Alle erledigt\" hakst du den Rest auf einmal ab." },
   { route: "#/", sel: ".habit-list > *", title: "Abhaken", text: "Ein Tipp auf das Feld hakt ein Habit ab. Mit der rechten Maustaste öffnest du das Menü für Notiz, Wert, Überspringen und Minimalversion.", mobileText: "Ein Tipp auf das Feld hakt ein Habit ab. Lang drücken öffnet das Menü für Notiz, Wert, Überspringen und Minimalversion." },
   { route: "#/", sel: ".today-mood", title: "Stimmung und Energie", text: "Trage ein, wie der Tag war. In der Statistik siehst du, welche Habits mit guten Tagen zusammenhängen." },
   { route: "#/", sel: ".today-goals", title: "Ziele im Blick", text: "Monats- und Jahresziele sowie messbare Ziele zeigen hier, ob du im Plan bist. Der Strich im Balken ist der Sollwert nach Zeitplan." },
-  { route: "#/habits", sel: "#goals-panel", title: "Ziele", text: "Ein Ziel bündelt Habits, zum Beispiel Abnehmen von 90 auf 85 kg bis Sommer. Du trägst Messwerte ein und siehst den Fortschritt gegen den Zeitplan." },
-  { route: "#/habits", sel: "#period-panel", title: "Monats- und Jahresziele", text: "Zum Beispiel 20 Mal Sport pro Monat oder 200 Haken im Jahr, für ein Habit oder alle zusammen." },
+  { route: "#/habits?t=ziele", sel: "#goals-panel", title: "Ziele", text: "Ein Ziel bündelt Habits, zum Beispiel Abnehmen von 90 auf 85 kg bis Sommer. Du trägst Messwerte ein und siehst den Fortschritt gegen den Zeitplan." },
+  { route: "#/habits?t=ziele", sel: "#period-panel", title: "Monats- und Jahresziele", text: "Zum Beispiel 20 Mal Sport pro Monat oder 200 Haken im Jahr, für ein Habit oder alle zusammen." },
   { route: "#/groups", sel: ".page-head", title: "Gruppen", text: "Starte ein Habit gemeinsam mit anderen. Die Gruppe hat eine gemeinsame Serie, und ihr könnt euch anfeuern." },
   { route: "#/stats", sel: ".dash", title: "Statistik", text: "Aktivitätsraster, Serien, Stärke und Rückblicke pro Woche, Monat und Jahr. Die Filter oben begrenzen auf ein Habit, eine Kategorie oder ein Ziel." },
   { route: "#/mehr?s=darstellung", sel: "#bg-int", title: "Hintergrund", text: "Verläufe, Muster und Szenen aus der Bibliothek, mit Stärke und Mustergröße. Gilt nur auf diesem Gerät." },

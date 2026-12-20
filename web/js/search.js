@@ -50,8 +50,8 @@ async function loadData() {
   ]);
   const items = {
     Habits: habits.map((x) => ({ label: `${x.icon ? x.icon + " " : ""}${x.title}`, sub: x.archived ? "Archiviert" : "", hay: norm(x.title), hash: `#/habits?bearbeiten=${x.id}` })),
-    Ziele: goals.map((x) => ({ label: x.title, sub: "Ziel", hay: norm(x.title), hash: "#/habits" })),
-    Kategorien: cats.map((x) => ({ label: x.name, sub: "Kategorie", hay: norm(x.name), hash: "#/habits" })),
+    Ziele: goals.map((x) => ({ label: x.title, sub: "Ziel", hay: norm(x.title), hash: "#/habits?t=ziele" })),
+    Kategorien: cats.map((x) => ({ label: x.name, sub: "Kategorie", hay: norm(x.name), hash: "#/habits?t=kategorien" })),
     Seiten: PAGES.map((x) => ({ label: x.label, sub: "Seite", hay: norm(`${x.label} ${x.kw}`), hash: x.hash })),
     Einstellungen: SETTINGS.map((x) => ({ label: x.label, sub: "Einstellungen", hay: norm(`${x.label} ${x.kw}`), hash: `#/mehr?s=${x.s}&sec=${encodeURIComponent(x.sec)}` })),
   };
