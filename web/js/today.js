@@ -8,7 +8,7 @@ import { openEditor } from "./habit-editor.js";
 import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
 import { cheerRow } from "./cheer.js";
-import { openReview } from "./review.js";
+import { openReview, openYearReview } from "./review.js";
 import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
 
@@ -211,10 +211,24 @@ export async function renderToday(root, params) {
       } }, icon("close")))
     : null;
   if (reviewCard) reviewCard.querySelector(".review-open").addEventListener("click", () => localStorage.setItem(REVIEW_KEY, review.week_start));
+  // Im Dezember: Karte zum Jahresrückblick, bis sie weggetippt wird (einmal pro Jahr).
+  const nowD = new Date();
+  const yearKey = `habits.yearreview.${nowD.getFullYear()}`;
+  const yearCard = isToday && nowD.getMonth() === 11 && !localStorage.getItem(yearKey)
+    ? h("div", { class: "review-card" },
+      h("button", { type: "button", class: "review-open", onclick: () => openYearReview() },
+        h("span", { class: "panel-title" }, `Dein Jahresrückblick ${nowD.getFullYear()}`),
+        h("span", { class: "meta-label" }, "Stärkster Monat, zuverlässigste Habits")),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Jahresrückblick ausblenden", onclick: (e) => {
+        localStorage.setItem(yearKey, "1");
+        e.currentTarget.closest(".review-card").remove();
+      } }, icon("close")))
+    : null;
   clear(root).append(head, h("div", { class: "today-grid" },
     h("div", { class: "today-side" },
       view.items.length ? h("div", { class: "panel today-summary" }, ringHost, bar) : null,
       reviewCard,
+      yearCard,
       view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null,
       insightsCard(links),
       periods.length || bigGoals.length ? h("div", { class: "panel today-goals" },
