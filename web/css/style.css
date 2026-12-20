@@ -21,7 +21,7 @@
   --wrap-max: 100%; --wrap-pad: clamp(16px, 3.5vw, 44px); --pad: var(--wrap-pad); --sidebar-w: 272px; --header-h: 64px;
   --radius-sm: 2px; --radius-md: 4px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --nav-h: 4.25rem;
+  --nav-h: 5.25rem;
   --heat-0: color-mix(in srgb, var(--ink) 7%, var(--paper));
   --heat-1: color-mix(in srgb, var(--green) 28%, var(--paper));
   --heat-2: color-mix(in srgb, var(--green) 52%, var(--paper));
@@ -74,22 +74,24 @@ a { color: inherit; }
 .logo svg { width: 1.75rem; height: 1.75rem; display: block; }
 .wordmark { font: 900 1.375rem/1 var(--font-display); text-transform: uppercase; letter-spacing: .02em; }
 .nav {
-  position: fixed; inset: auto 0 0 0; z-index: 100; display: flex; justify-content: space-around;
-  padding: .375rem max(.5rem, var(--sar)) calc(.375rem + env(safe-area-inset-bottom)) max(.5rem, var(--sal));
-  background: var(--glass-bg); border-top: 1px solid var(--glass-border);
+  position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 100;
+  width: min(calc(100% - 20px), 560px); display: flex; justify-content: space-around; gap: .25rem;
+  padding: .25rem; border-radius: 28px;
+  background: var(--glass-bg); border: 1px solid var(--glass-border);
   -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
 }
 @supports not (backdrop-filter: blur(1px)) { .nav { background: var(--paper); } }
 @media (prefers-reduced-transparency: reduce) { .nav { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; } }
-.nav a {
+.nav a, .nav button {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem;
   min-height: 3.25rem; text-decoration: none; font-size: .75rem; font-weight: 500; color: var(--muted);
-  position: relative; border-radius: var(--radius-md); min-width: 0;
+  position: relative; border-radius: 22px; min-width: 0;
 }
-.nav a svg { width: 1.5rem; height: 1.5rem; }
-.nav a[aria-current="page"] { color: var(--ink); font-weight: 700; }
-.nav a[aria-current="page"]::before { content: ""; position: absolute; top: -.375rem; left: 28%; right: 28%; height: 3px; background: var(--red); }
+.nav a svg, .nav button svg { width: 1.5rem; height: 1.5rem; }
+.nav button { appearance: none; border: 0; background: none; font-family: inherit; cursor: pointer; }
+.nav a[aria-current="page"], .nav button[aria-current="page"] { color: var(--ink); font-weight: 700; background: var(--surface); }
+.nav .nav-desk { display: none; }
 .header-actions .add-btn, .header-actions .sidebar-toggle { display: none; }
 .sidebar { display: none; }
 
@@ -100,9 +102,12 @@ a { color: inherit; }
   .logo { order: 0; }
   .nav { order: 1; }
   .header-actions { order: 2; }
-  .nav { position: static; background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; gap: .25rem; justify-content: center; flex: 1; }
+  .nav { position: static; transform: none; width: auto; border-radius: 0; background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; gap: .25rem; justify-content: center; flex: 1; }
   .nav a { flex: none; flex-direction: row; gap: .5rem; padding: 0 1rem; min-height: var(--header-h); font-size: .875rem; font-weight: 700; }
   .nav a svg { display: none; }
+  .nav .nav-desk { display: flex; }
+  .nav .nav-more { display: none; }
+  .nav a[aria-current="page"] { background: none; border-radius: 0; }
   .nav a[aria-current="page"]::before { top: auto; bottom: -1px; left: 1rem; right: 1rem; height: 2px; }
   .header-actions .add-btn { display: inline-flex; }
   .header-actions .sidebar-toggle { display: inline-grid; }
@@ -759,7 +764,7 @@ button.dt-day { font-family: inherit; color: var(--ink); text-align: left; curso
 /* Heute: Ansicht und Filter nebeneinander; Tabs mittig */
 .seg-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .nav { justify-content: center; gap: .25rem; }
-.nav a { max-width: 8rem; }
+.nav a, .nav button { max-width: 8rem; }
 @media (min-width: 961px) { .nav a { max-width: none; } }
 
 /* Timer */
