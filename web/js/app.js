@@ -6,12 +6,14 @@ import { renderTimer } from "./timer.js";
 import { renderGroups } from "./groups.js";
 import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
+import { initMoreMenu } from "./more-menu.js";
 import { renderSearchPage, initSearchKeys } from "./search.js";
 import { initShortcuts } from "./shortcuts.js";
 import { toast } from "./ui.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
 import { api } from "./api.js";
+import { todayStr } from "./util.js";
 import { mountUserPill, initSessionBanner, showAccessProblem } from "./session.js";
 
 const ROUTES = {
@@ -25,6 +27,20 @@ const ROUTES = {
 };
 
 const main = document.getElementById("main");
+
+// Daten des Ziel-Tabs schon beim Berühren oder Darüberfahren laden, damit der Wechsel nicht warten muss.
+const WARM = {
+  today: () => { const d = todayStr(); return [`/api/today?date=${d}`, "/api/categories", "/api/review", "/api/period-goals", "/api/goals", "/api/mood/stats"]; },
+  habits: () => ["/api/habits", "/api/categories", "/api/goals", "/api/period-goals"],
+  groups: () => ["/api/habits"],
+};
+function warmTab(e) {
+  const a = e.target instanceof Element ? e.target.closest(".nav a[data-tab]") : null;
+  const fn = a && WARM[a.dataset.tab];
+  if (fn) api.prefetch(fn());
+}
+document.addEventListener("pointerdown", warmTab, { passive: true });
+document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") warmTab(e); }, { passive: true });
 let token = 0;
 
 function parseHash() {
@@ -37,8 +53,10 @@ async function route() {
   const { path, params } = parseHash();
   const [name, render] = ROUTES[path];
   const mine = ++token;
-  document.querySelectorAll(".nav a").forEach((a) => {
-    if (a.dataset.tab === name) a.setAttribute("aria-current", "page");
+  const moreNames = ["groups", "timer", "mehr", "suche"];
+  document.querySelectorAll(".nav a, .nav button").forEach((a) => {
+    const on = a.dataset.tab === name || (a.dataset.tab === "mehr" && moreNames.includes(name) && window.matchMedia("(max-width: 960px)").matches);
+    if (on) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
   await render(main, params);
@@ -63,6 +81,7 @@ initLock();
 initSearchKeys();
 initShortcuts();
 initSessionBanner();
+initMoreMenu();
 
 // Einrichtung und Tour (dynamisch geladen, nur wenn nötig).
 const guide = { me: null };

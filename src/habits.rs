@@ -548,11 +548,12 @@ struct Entry {
     value: Option<f64>,
     note: String,
     level: String,
+    effort: Option<i64>,
 }
 
 async fn load_entries(db: &SqlitePool, user_id: i64, day: NaiveDate) -> AppResult<HashMap<i64, Entry>> {
     let rows: Vec<Entry> = sqlx::query_as(
-        "SELECT c.habit_id, c.status, c.value, c.note, c.level FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day = ?",
+        "SELECT c.habit_id, c.status, c.value, c.note, c.level, c.effort FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day = ?",
     )
     .bind(user_id)
     .bind(fmt(day))
@@ -612,13 +613,15 @@ pub struct CheckChange {
     pub note: Option<String>,
     /// Nur die Minimalversion geschafft: zählt als erledigt, wird markiert.
     pub minimal: bool,
+    /// Wie schwer es fiel, 1 bis 5. `None` behält den Wert, 0 löscht ihn.
+    pub effort: Option<i64>,
 }
 
 pub const NOTE_MAX: usize = 500;
 
 /// Stores, changes or clears the entry of a habit for a day. Clearing keeps an existing note.
 pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: CheckChange) -> AppResult<()> {
-    let old: Option<(String,)> = sqlx::query_as("SELECT note FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).fetch_optional(db).await?;
+    let old: Option<(String, Option<i64>)> = sqlx::query_as("SELECT note, effort FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).fetch_optional(db).await?;
     let note = match c.note {
         Some(n) => {
             let n = n.trim().to_string();
@@ -627,7 +630,13 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
             }
             n
         }
-        None => old.map(|o| o.0).unwrap_or_default(),
+        None => old.as_ref().map(|o| o.0.clone()).unwrap_or_default(),
+    };
+    let mut effort = match c.effort {
+        Some(0) => None,
+        Some(e) if (1..=5).contains(&e) => Some(e),
+        Some(_) => return Err(AppError::BadRequest("Die Anstrengung geht von 1 bis 5.".into())),
+        None => old.and_then(|o| o.1),
     };
     let counting = habit.kind == "count";
     let quit = habit.mode == "quit";
@@ -668,16 +677,19 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
     } else {
         "none"
     };
+    if status == "none" || status == "skip" {
+        effort = None;
+    }
     if status == "skip" {
         check_joker(db, habit, day).await?;
     }
-    if status == "none" && note.is_empty() {
+    if status == "none" && note.is_empty() && effort.is_none() {
         sqlx::query("DELETE FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).execute(db).await?;
         return Ok(());
     }
     sqlx::query(
-        "INSERT INTO checks (habit_id, day, status, value, note, level) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(habit_id, day) DO UPDATE SET status = excluded.status, value = excluded.value, note = excluded.note, level = excluded.level",
+        "INSERT INTO checks (habit_id, day, status, value, note, level, effort) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(habit_id, day) DO UPDATE SET status = excluded.status, value = excluded.value, note = excluded.note, level = excluded.level, effort = excluded.effort",
     )
     .bind(habit.id)
     .bind(fmt(day))
@@ -685,6 +697,7 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
     .bind(if status == "skip" || status == "none" { None } else { value })
     .bind(note)
     .bind(level)
+    .bind(effort)
     .execute(db)
     .await?;
     // Nachtragen vor dem Startdatum: Start rückt auf diesen Tag, damit der Tag sichtbar bleibt und zählt.
@@ -744,6 +757,7 @@ pub struct Item {
     /// Progress of a counting habit (also below the target).
     pub value: Option<f64>,
     pub note: String,
+    pub effort: Option<i64>,
     /// Habit strength 0 to 1.
     pub strength: f64,
     /// Days since the last completion relative to the interval (1.2 = 20 percent overdue).
@@ -836,6 +850,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             members: h.share_code.as_ref().and_then(|c| counts.get(c)).copied().unwrap_or(0),
             value: entry.value,
             note: entry.note,
+            effort: entry.effort,
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
             week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),

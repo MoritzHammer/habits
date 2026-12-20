@@ -1311,3 +1311,78 @@ async fn priority_orders_habits_and_only_must_and_should_count_streaks() {
     let (_, s) = call(&app, Method::GET, "/api/stats", None).await;
     assert_eq!(s["best_streak"], 2);
 }
+
+#[tokio::test]
+async fn delete_account_removes_everything_of_one_person_only() {
+    let (app, db) = app_with_db().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true}))).await;
+    let anna: i64 = sqlx::query_scalar("INSERT INTO users (username, display_name) VALUES ('anna', 'Anna') RETURNING id").fetch_one(&db).await.unwrap();
+    sqlx::query("INSERT INTO habits (user_id, uid, title, start_date) VALUES (?, 'ua', 'Laufen', '2026-01-01')").bind(anna).execute(&db).await.unwrap();
+
+    // Ohne den richtigen Benutzernamen passiert nichts.
+    let (st, _) = call(&app, Method::DELETE, "/api/account", Some(json!({"confirm": "falsch"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, list) = call(&app, Method::GET, "/api/habits", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let (st, _) = call(&app, Method::DELETE, "/api/account", Some(json!({"confirm": "tester"}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let gone: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE title = 'Lesen'").fetch_one(&db).await.unwrap();
+    let checks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks").fetch_one(&db).await.unwrap();
+    let others: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE user_id = ?").bind(anna).fetch_one(&db).await.unwrap();
+    assert_eq!((gone, checks, others), (0, 0, 1));
+
+    // Die Anmeldung bleibt: der nächste Aufruf legt ein neues, leeres Konto an.
+    let (st, list) = call(&app, Method::GET, "/api/habits", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn effort_is_optional_kept_and_cleared() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let put = |b: Value| { let app = app.clone(); async move { call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(b)).await } };
+    let (_, t) = put(json!({"done": true})).await;
+    assert!(t["items"][0]["effort"].is_null());
+    let (_, t) = put(json!({"done": true, "effort": 4})).await;
+    assert_eq!(t["items"][0]["effort"], 4);
+    let (_, t) = put(json!({"done": true})).await;
+    assert_eq!(t["items"][0]["effort"], 4, "bleibt erhalten");
+    let (st, _) = put(json!({"done": true, "effort": 6})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, t) = put(json!({"done": true, "effort": 0})).await;
+    assert!(t["items"][0]["effort"].is_null());
+    put(json!({"done": true, "effort": 2})).await;
+    let (_, t) = put(json!({"done": false})).await;
+    assert!(t["items"][0]["effort"].is_null(), "offen: keine Anstrengung");
+}
+
+#[tokio::test]
+async fn effort_stats_average_distribution_and_open_days() {
+    let app = app().await;
+    let (_, s) = call(&app, Method::GET, "/api/effort/stats", None).await;
+    assert_eq!(s["tracked"], 0);
+    assert!(s["avg"].is_null());
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let today = crate::habits::today();
+    for (back, e) in [(0, 2), (1, 4), (2, 4)] {
+        let d = crate::habits::fmt(today - chrono::Duration::days(back));
+        call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": d, "done": true, "effort": e}))).await;
+    }
+    // Ohne Anstrengung zählt nicht mit.
+    let d = crate::habits::fmt(today - chrono::Duration::days(3));
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": d, "done": true}))).await;
+    let (st, s) = call(&app, Method::GET, "/api/effort/stats", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(s["tracked"], 3);
+    assert!((s["avg"].as_f64().unwrap() - 10.0 / 3.0).abs() < 1e-9);
+    assert_eq!(s["distribution"], json!([0, 1, 0, 2, 0]));
+    assert_eq!(s["habits"][0]["n"], 3);
+    assert_eq!(s["habits"][0]["series"].as_array().unwrap().len(), 12);
+    assert!(s["habits"][0]["trend"].is_null(), "zu wenig Daten im Vergleichszeitraum");
+}

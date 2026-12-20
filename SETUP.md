@@ -13,7 +13,7 @@ Das Image kommt fertig gebaut aus `ghcr.io/moritzhammer/habits` (wird bei jedem 
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (Volume `habits_data`). Sicherung: Volume kopieren oder `sqlite3 habits.sqlite ".backup out.sqlite"`.
+Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (Volume `habits_data`). Sicherung: siehe Abschnitt 20.
 
 ## 2. Reverse Proxy mit Authelia
 
@@ -29,7 +29,7 @@ Das Image enthält Binary und Frontend. Daten liegen in `/data/habits.sqlite` (V
 
 ### Anmeldung, Abmelden, Fehlerseiten
 
-Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**.
+Die Anmeldung übernimmt Authelia. Die App zeigt oben rechts den angemeldeten Namen (führt zu Mehr, Konto) und dort den Knopf **Abmelden**. Darunter löscht **Konto und alle Daten löschen** alles, was die Person auf diesem Server hat (nach Eingabe des Benutzernamens, endgültig, auch die Erinnerungen in Radicale). Gruppen bleiben für die anderen bestehen. Der Authelia-Login bleibt: Wer die App danach wieder öffnet, bekommt ein neues leeres Konto, den Login entfernt die Server-Verwaltung.
 
 - **Abmelden** geht zu Authelias Logout-Adresse mit Rücksprung auf die App. Ohne Einstellung (oder mit der Beispieladresse `auth.example.com`, die ignoriert wird) wird sie aus der Domain abgeleitet (`habits.example.com` führt zu `https://auth.example.com/logout?rd=...`). Liegt Authelia anderswo, `LOGOUT_URL` setzen, z. B. `https://auth.example.com/logout`. Authelia muss die App-Domain als Rücksprungziel erlauben.
 - **Sitzung abgelaufen** während der Nutzung: Die App lädt einmal neu (der Proxy leitet zur Anmeldung). Klappt das nicht, erscheint oben ein Banner "Neu anmelden".
@@ -160,7 +160,7 @@ Das Thema ist nicht das Geheimnis, die Zugriffsrechte sind es. Trotzdem ein lang
    - `NTFY_URL=http://ntfy:80` (interne Adresse, bleibt im Docker-Netz)
    - `NTFY_TOKEN=tk_...` (der Token des Benutzers `habits`, nur als Secret oder Umgebungsvariable des Stacks, nie ins Repo)
    - `PUBLIC_URL=https://habits.example.com` (für den Knopf "Erledigt" und den Link in der Nachricht)
-2. Im habits-Reverse-Proxy die Ausnahme für `/api/ntfy/done/` ergänzen (steht in `deploy/nginx-authelia.conf`). Der Knopf "Erledigt" ruft diese Adresse vom Handy aus auf. Der Link ist für genau ein Habit und einen Tag signiert und gilt höchstens zwei Tage, mehr kann er nicht. Der Schlüssel dafür liegt in `/data/ntfy.key` und gehört mit zum Backup. Wird er gelöscht, funktionieren nur bereits verschickte Knöpfe nicht mehr.
+2. Im habits-Reverse-Proxy die Ausnahme für `/api/ntfy/done/` ergänzen (steht in `deploy/nginx-authelia.conf`). Der Knopf "Erledigt" ruft diese Adresse vom Handy aus auf. Der Link ist für genau ein Habit und einen Tag signiert, gilt höchstens zwei Tage und nur einmal: Jede Nachricht trägt einen eigenen Link, der nach dem ersten Tipp verbraucht ist (ein zweiter Tipp zeigt "Der Link wurde schon benutzt"). Der Schlüssel dafür liegt in `/data/ntfy.key` und gehört mit zum Backup. Wird er gelöscht, funktionieren nur bereits verschickte Knöpfe nicht mehr.
 3. In der App unter **Mehr, Benachrichtigungen, ntfy** das Thema eintragen (Vorschlag erzeugen, dasselbe Thema wie in 9.2) und **Testnachricht** senden.
 4. In der ntfy-App: Server `https://ntfy.example.com` hinzufügen (Anmelden mit dem Benutzer aus 9.2), dann das Thema abonnieren. Auf Android die Option "Sofort zustellen" aktivieren, damit sie auch bei gesperrtem Gerät sofort ankommen.
 
@@ -343,3 +343,47 @@ Als **Automation** (Kurzbefehle-App, Zeit des Tages, "Vor Ausführen fragen" aus
 
 **Hinweis zur Datei:** Eine fertige `.shortcut`-Datei liegt nicht bei: iOS importiert nur signierte Kurzbefehle, der Schlüssel gehört nicht in eine geteilte Datei, und ein ungetesteter Kurzbefehl würde beim Import still falsch gebaut. Auf einem Mac lässt sich ein selbst gebauter Kurzbefehl mit `shortcuts sign --mode anyone -i in.shortcut -o out.shortcut` zum Teilen signieren (ohne Schlüssel darin, den trägt jede Person nach dem Import selbst ein).
 
+## 20. Sicherung und Wiederherstellung
+
+Gesichert werden muss alles in `/data`: die Datenbank `habits.sqlite` und die Schlüsseldateien `secret.key` (verschlüsselt Radicale-Passwort und Kalender-Abos, entfällt bei gesetzter Umgebungsvariable `SECRET_KEY`) und `ntfy.key` (signiert die Knöpfe in ntfy). Die Datenbank im WAL-Modus nie einfach mit `cp` kopieren, das kann eine kaputte Sicherung ergeben. `sqlite3 .backup` ist dagegen auch bei laufender App konsistent.
+
+Eingebaute Hilfe: Export unter Mehr liefert deine eigenen Habits als Datei. Das ist kein Ersatz für die Server-Sicherung, weil Gruppen, Schlüssel und andere Konten fehlen.
+
+### 20.1 Täglich per Cron
+
+`deploy/backup/backup.sh` auf den Docker-Host legen und ausführbar machen. Es startet einen kurzen Alpine-Container mit `sqlite3`, schreibt `habits-<Zeitstempel>.sqlite`, prüft sie mit `PRAGMA integrity_check` und löscht Sicherungen, die älter als 30 Tage sind.
+
+```bash
+sudo install -m 755 deploy/backup/backup.sh /usr/local/bin/habits-backup
+# crontab -e (als Nutzer mit Docker-Rechten): täglich um 03:15
+15 3 * * * BACKUP_DIR=/srv/backups/habits /usr/local/bin/habits-backup >> /var/log/habits-backup.log 2>&1
+```
+
+Einstellbar über Umgebungsvariablen: `HABITS_VOLUME` (Standard `habits_data`, bei Compose-Projekten oft `<projekt>_habits_data`, `docker volume ls` zeigt es), `BACKUP_DIR`, `KEEP_DAYS`.
+
+Die Schlüsseldateien landen im selben Ordner. Das hebt den Schutz auf, den die Verschlüsselung bietet. Kopiere deshalb den Ordner (Datenbank) und die Schlüssel an getrennte Orte, zum Beispiel Datenbank auf das NAS und Schlüssel in den Passwortmanager. Mit `SECRET_KEY` in Portainer-Secrets entfallen die Dateien fast ganz.
+
+### 20.2 Wiederherstellungsprobe
+
+Eine Sicherung zählt erst, wenn man sie gelesen hat. Einmal im Quartal:
+
+```bash
+deploy/backup/restore-check.sh /srv/backups/habits/habits-2026-12-20_031500.sqlite
+```
+
+Das Skript öffnet die Datei nur lesend und zeigt Integritätsprüfung, Zahl der Nutzer, Habits und Einträge sowie den neuesten Eintrag. Passt der neueste Eintrag zu gestern oder heute, ist die Sicherung gut.
+
+### 20.3 Wiederherstellen
+
+```bash
+docker compose stop habits
+# Volume-Namen mit `docker volume ls` prüfen. Beispiel für /srv/backups/habits und habits_data:
+docker run --rm -v habits_data:/data -v /srv/backups/habits:/b:ro alpine:3 sh -c '
+  rm -f /data/habits.sqlite-wal /data/habits.sqlite-shm
+  cp /b/habits-2026-12-20_031500.sqlite /data/habits.sqlite
+  cp /b/secret.key-2026-12-20_031500 /data/secret.key   # nur wenn du keinen SECRET_KEY setzt
+  cp /b/ntfy.key-2026-12-20_031500 /data/ntfy.key'
+docker compose start habits
+```
+
+Die alten `-wal`- und `-shm`-Dateien müssen vorher weg, sonst mischt SQLite sie in die wiederhergestellte Datei. Fehlen die Schlüssel, startet die App trotzdem: ntfy-Knöpfe in alten Nachrichten gehen dann nicht mehr, und Radicale-Passwort und Kalender-Abos müssen neu eingetragen werden.

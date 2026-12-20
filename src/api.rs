@@ -15,7 +15,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    achievements, calsub, daytypes, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    account, achievements, calsub, daytypes, effort, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -65,6 +65,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/tokens/{id}", axum::routing::delete(hooks::delete))
         .route("/api/mood", put(mood::put))
         .route("/api/mood/stats", get(mood::stats))
+        .route("/api/effort/stats", get(effort::stats))
         .route("/api/achievements", get(achievements::list))
         .route("/api/achievements/seen", post(achievements::seen))
         .route("/api/review", get(review::review))
@@ -88,6 +89,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/templates/{uid}", get(public::template).post(public::adopt))
         .route("/api/public-settings", get(public::get_settings).put(public::put_settings))
         .route("/api/calendar", get(portability::calendar))
+        .route("/api/account", delete(account::delete))
         .route("/api/export", get(portability::export))
         .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/api/widget-data", get(widget_data))
@@ -287,12 +289,14 @@ struct CheckBody {
     note: Option<String>,
     #[serde(default)]
     minimal: bool,
+    /// 1 bis 5, 0 löscht, fehlt: bleibt.
+    effort: Option<i64>,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let habit = habits::get_habit(&s.db, u.id, id).await?;
-    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal }).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal, effort: b.effort }).await?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 
@@ -499,7 +503,7 @@ async fn user_row(s: &AppState, id: i64) -> AppResult<UserRow> {
     Ok(sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password, widget_key, default_reminder_time, default_reminder_lead, caldav_mode, caldav_color FROM users WHERE id = ?").bind(id).fetch_one(&s.db).await?)
 }
 
-async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
+pub(crate) async fn target_for(s: &AppState, u: &CurrentUser) -> AppResult<Option<caldav::Target>> {
     let r = user_row(s, u.id).await?;
     let pass = r.caldav_password.as_deref().map(crate::secrets::open_lossy);
     Ok(caldav::resolve_target(&s.config, &u.username, r.caldav_url.as_deref(), r.caldav_user.as_deref(), pass.as_deref()))

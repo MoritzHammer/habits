@@ -120,7 +120,7 @@ test.describe('Heute', () => {
     await mkHabit(request, { title: 'Groß genug' });
     await page.goto('/#/');
     await expect(row(page, 'Groß genug')).toBeVisible();
-    const sizes = await page.evaluate(() => [...document.querySelectorAll('#main .habit-main, #main .btn--primary, .nav a')].map((e) => Math.round(e.getBoundingClientRect().height)));
+    const sizes = await page.evaluate(() => [...document.querySelectorAll('#main .habit-main, #main .btn--primary, .nav a, .nav button')].filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect().height)));
     expect(sizes.length).toBeGreaterThan(3);
     for (const s of sizes) expect(s).toBeGreaterThanOrEqual(44);
   });

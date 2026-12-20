@@ -8,11 +8,12 @@ import { openEditor } from "./habit-editor.js";
 import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
 import { cheerRow } from "./cheer.js";
-import { openReview } from "./review.js";
+import { openReview, openYearReview } from "./review.js";
 import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
+const EFFORT_LABEL = { 1: "mühelos", 2: "leicht", 3: "mittel", 4: "schwer", 5: "sehr schwer" };
 const QUEUE_KEY = "habits.queue";
 
 function queue() {
@@ -211,10 +212,24 @@ export async function renderToday(root, params) {
       } }, icon("close")))
     : null;
   if (reviewCard) reviewCard.querySelector(".review-open").addEventListener("click", () => localStorage.setItem(REVIEW_KEY, review.week_start));
+  // Im Dezember: Karte zum Jahresrückblick, bis sie weggetippt wird (einmal pro Jahr).
+  const nowD = new Date();
+  const yearKey = `habits.yearreview.${nowD.getFullYear()}`;
+  const yearCard = isToday && nowD.getMonth() === 11 && !localStorage.getItem(yearKey)
+    ? h("div", { class: "review-card" },
+      h("button", { type: "button", class: "review-open", onclick: () => openYearReview() },
+        h("span", { class: "panel-title" }, `Dein Jahresrückblick ${nowD.getFullYear()}`),
+        h("span", { class: "meta-label" }, "Stärkster Monat, zuverlässigste Habits")),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Jahresrückblick ausblenden", onclick: (e) => {
+        localStorage.setItem(yearKey, "1");
+        e.currentTarget.closest(".review-card").remove();
+      } }, icon("close")))
+    : null;
   clear(root).append(head, h("div", { class: "today-grid" },
     h("div", { class: "today-side" },
       view.items.length ? h("div", { class: "panel today-summary" }, ringHost, bar) : null,
       reviewCard,
+      yearCard,
       view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null,
       insightsCard(links),
       periods.length || bigGoals.length ? h("div", { class: "panel today-goals" },
@@ -250,6 +265,7 @@ export async function renderToday(root, params) {
     else if (hb.kind === "count") parts.push(`${fmtNum(item.value ?? 0)} ${hb.mode === "quit" ? "bei höchstens" : "von"} ${fmtNum(hb.target)}${hb.unit ? ` ${hb.unit}` : ""}`);
     else parts.push(baseMeta(item));
     if (item.minimal_done) parts.push("Minimalversion");
+    if (item.done && item.effort) parts.push(`Anstrengung ${item.effort}/5`);
     if (item.open && item.overdue > 1.001) parts.push(`${Math.round(item.overdue * 100)} % überfällig`);
     else if (item.strength >= 0.05) parts.push(`Stärke ${Math.round(item.strength * 100)} %`);
     if (item.note) parts.push("Notiz");
@@ -279,7 +295,17 @@ export async function renderToday(root, params) {
       h("span", { class: "streak" }),
     );
     const strip = h("div", { class: "week-strip", role: "group", "aria-label": `Woche: ${hb.title}` });
-    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) } }, main, strip);
+    const half = hb.kind === "count" && hb.mode !== "quit"
+      ? h("button", { type: "button", class: "half-btn", title: "Halbes Ziel", "aria-label": `Halbes Ziel: ${hb.title}`, onclick: () => { const it = rows.get(hb.id).item; if (!it.done && !it.skipped) setHalf(it); } }, "½")
+      : hb.kind !== "count" && hb.minimal
+        ? h("button", { type: "button", class: "half-btn", title: `Minimalversion: ${hb.minimal}`, "aria-label": `Minimalversion: ${hb.title}, ${hb.minimal}`, onclick: async () => {
+          const it = rows.get(hb.id).item;
+          if (it.done || it.skipped) return;
+          const fresh = await setEntry(hb.id, { done: true, minimal: true });
+          if (fresh) { haptics.success(); toast(`Minimalversion zählt: ${hb.minimal}`); }
+        } }, "Min")
+        : null;
+    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) } }, main, half, strip);
     pressable(main, { onTap: () => toggle(item.habit.id), onLong: () => openMenu(item.habit.id) });
     rows.set(hb.id, { li, main, item, strip });
     patchRow(item);
@@ -294,6 +320,8 @@ export async function renderToday(root, params) {
     r.li.classList.toggle("is-skipped", !!item.skipped);
     r.li.classList.toggle("is-chained", !!item.habit.after_id && view.items.some((i) => i.habit.id === item.habit.after_id));
     r.main.setAttribute("aria-pressed", String(item.done));
+    const hf = r.li.querySelector(".half-btn");
+    if (hf) hf.hidden = item.done || !!item.skipped;
     r.main.querySelector(".habit-meta").textContent = meta(item);
     paintStrip(r, item);
     const st = r.main.querySelector(".streak");
@@ -527,12 +555,26 @@ export async function renderToday(root, params) {
     setTimeout(() => el.classList.remove("is-flash"), 1200);
   }
 
+  /** Halbes Ziel: speichert die Hälfte des Zielwerts, der Tag zählt als teilweise. */
+  async function setHalf(item) {
+    const hb = item.habit;
+    const v = Math.round((hb.target / 2) * 100) / 100;
+    const done = hb.minimal_target != null && v >= hb.minimal_target;
+    const fresh = await setEntry(hb.id, { value: v, done });
+    if (fresh) {
+      haptics.tap();
+      toast(`Halbes Ziel: ${fmtNum(v)}${hb.unit ? ` ${hb.unit}` : ""} von ${fmtNum(hb.target)}`, { kind: "ok" });
+      flash(hb.id);
+    }
+  }
+
   function valueSheet(item) {
     const hb = item.habit;
     const input = h("input", { class: "input", type: "number", inputMode: "decimal", step: "any", min: 0, value: item.value ?? "", "aria-label": `Wert${hb.unit ? ` in ${hb.unit}` : ""}` });
     const close = openSheet(hb.title, [
       h("div", { class: "field" }, h("label", {}, `Wert${hb.unit ? ` (${hb.unit})` : ""}, Ziel ${fmtNum(hb.target)}`), input),
       h("div", { class: "sheet-actions" },
+        hb.mode !== "quit" && h("button", { type: "button", class: "btn", onclick: () => { close(); setHalf(item); } }, `Hälfte (${fmtNum(hb.target / 2)})`),
         h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
           const v = Number(String(input.value).replace(",", "."));
           if (input.value === "" || !Number.isFinite(v) || v < 0) {
@@ -579,9 +621,19 @@ export async function renderToday(root, params) {
         h("span", { class: "hint" }, `${rhythmLabel(hb)}${item.streak ? `, Serie ${item.streak}, Rekord ${item.best}` : ""}`),
         item.note && h("span", { class: "hint menu-note" }, `Notiz: ${item.note}`),
       ),
+      item.done && h("div", { class: "effort" },
+        h("div", { class: "meta-label" }, "Wie schwer ist es gefallen? (optional)"),
+        h("div", { class: "seg effort-seg", role: "group", "aria-label": "Anstrengung von 1 bis 5" },
+          ...[1, 2, 3, 4, 5].map((n) => h("button", { type: "button", "aria-pressed": String(item.effort === n), title: EFFORT_LABEL[n], onclick: async () => {
+            close();
+            const fresh = await setEntry(id, { done: true, minimal: !!item.minimal_done, value: item.value ?? undefined, effort: item.effort === n ? 0 : n });
+            if (fresh) { haptics.tap(); toast(item.effort === n ? "Anstrengung entfernt" : `Anstrengung ${n} von 5: ${EFFORT_LABEL[n]}`, { kind: "ok" }); flash(id); }
+          } }, String(n)))),
+        h("span", { class: "hint" }, "1 = mühelos, 5 = sehr schwer. Nochmal tippen entfernt die Angabe.")),
       h("div", { class: "meta-label" }, "Heute"),
       h("div", { class: "menu-list" },
         h("button", { type: "button", class: "btn", onclick: () => { close(); toggle(id); } }, item.done ? "Als offen markieren" : "Als erledigt markieren"),
+        hb.kind === "count" && hb.mode !== "quit" && h("button", { type: "button", class: "btn", onclick: () => { close(); setHalf(item); } }, `Halbes Ziel (${fmtNum(hb.target / 2)}${hb.unit ? ` ${hb.unit}` : ""})`),
         hb.kind === "count" && h("button", { type: "button", class: "btn", onclick: () => { close(); valueSheet(item); } }, "Wert eintragen"),
         hb.kind !== "count" && hb.minimal && !item.minimal_done && h("button", { type: "button", class: "btn", title: hb.minimal, onclick: async () => {
           close();

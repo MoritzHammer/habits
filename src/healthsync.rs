@@ -235,14 +235,14 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, Json(body): J
                     if old.as_ref().is_some_and(|(st, v)| st == "skip" || v.unwrap_or(0.0) >= a) {
                         None
                     } else {
-                        Some(CheckChange { done: false, skip: false, value: Some(a), note: None, minimal: false })
+                        Some(CheckChange { done: false, skip: false, value: Some(a), note: None, minimal: false, effort: None })
                     }
                 }
                 // Zahl-Habit ohne passende Einheit: nur abhaken (Ziel erreicht).
-                None => (!old.as_ref().is_some_and(|(st, _)| st == "done" || st == "skip")).then_some(CheckChange { done: true, skip: false, value: None, note: None, minimal: false }),
+                None => (!old.as_ref().is_some_and(|(st, _)| st == "done" || st == "skip")).then_some(CheckChange { done: true, skip: false, value: None, note: None, minimal: false, effort: None }),
             }
         } else {
-            (!old.as_ref().is_some_and(|(st, _)| st == "done" || st == "skip")).then_some(CheckChange { done: true, skip: false, value: None, note: None, minimal: false })
+            (!old.as_ref().is_some_and(|(st, _)| st == "done" || st == "skip")).then_some(CheckChange { done: true, skip: false, value: None, note: None, minimal: false, effort: None })
         };
         match change {
             Some(c) => {
