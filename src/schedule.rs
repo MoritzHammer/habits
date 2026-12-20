@@ -92,7 +92,8 @@ pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips
         Freq::Daily | Freq::Weekdays => {
             let mut d = first;
             while d <= today {
-                if s.scheduled_on(d) {
+                // Auch ein erledigter Tag zählt, an dem das Habit nicht dran war (etwa wegen Zeitfenstern): sonst fehlt er in der Serie, obwohl er abgehakt ist.
+                if s.scheduled_on(d) || days.contains(&d) {
                     let met = days.contains(&d);
                     // Übersprungene Tage zählen weder als Erfolg noch als Bruch.
                     if met || (d != today && !skips.contains(&d)) {
@@ -271,5 +272,19 @@ mod tests {
         let days = set(&["2026-12-01"]);
         assert!((overdue_ratio(&s, d("2026-11-01"), &days, d("2026-12-10")) - 9.0 / 7.0).abs() < 1e-9);
         assert_eq!(overdue_ratio(&DAILY, d("2026-12-18"), &NONE, d("2026-12-18")), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod unscheduled_done_tests {
+    use super::*;
+    fn d(s: &str) -> NaiveDate { NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap() }
+
+    #[test]
+    fn done_on_unscheduled_day_counts_in_streak() {
+        // Nur Mo bis Fr dran, aber auch Sa 2026-12-19 erledigt: 14.-19. am Stück = 6.
+        let s = Schedule { freq: Freq::Weekdays, per_week: 1, weekdays: 0b0011111 };
+        let days: BTreeSet<NaiveDate> = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"].iter().map(|x| d(x)).collect();
+        assert_eq!(streaks(&s, d("2026-12-14"), &days, &BTreeSet::new(), d("2026-12-20")).0, 6);
     }
 }
