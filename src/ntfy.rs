@@ -56,7 +56,11 @@ fn hmac(key: &[u8], msg: &[u8]) -> Vec<u8> {
 }
 
 fn sign(state: &AppState, habit_id: i64, date: &str) -> anyhow::Result<String> {
-    let payload = format!("{habit_id}.{date}");
+    // Jede Nachricht bekommt einen eigenen Link (Zufallsteil), damit einer verbrauchte Links anderer Nachrichten nicht sperrt.
+    use std::io::Read;
+    let mut nonce = [0u8; 8];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut nonce)?;
+    let payload = format!("{habit_id}.{date}.{}", hex::encode(nonce));
     let sig = hex::encode(hmac(secret(state)?, payload.as_bytes()));
     Ok(format!("{payload}.{sig}"))
 }
@@ -65,15 +69,15 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Prüft den Einmal-Link und liefert Habit-Id und Tag.
-fn verify(state: &AppState, token: &str) -> Option<(i64, String)> {
-    let mut parts = token.splitn(3, '.');
-    let (id, date, sig) = (parts.next()?, parts.next()?, parts.next()?);
-    let expected = hex::encode(hmac(secret(state).ok()?, format!("{id}.{date}").as_bytes()));
+/// Prüft die Signatur des Links und liefert Habit-Id, Tag und Signatur (zum Verbrauchen).
+fn verify(state: &AppState, token: &str) -> Option<(i64, String, String)> {
+    let mut parts = token.splitn(4, '.');
+    let (id, date, nonce, sig) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let expected = hex::encode(hmac(secret(state).ok()?, format!("{id}.{date}.{nonce}").as_bytes()));
     if !same(expected.as_bytes(), sig.as_bytes()) {
         return None;
     }
-    Some((id.parse().ok()?, date.to_string()))
+    Some((id.parse().ok()?, date.to_string(), sig.to_string()))
 }
 
 fn valid_topic(t: &str) -> bool {
@@ -125,13 +129,20 @@ pub async fn done(State(s): State<AppState>, parts: axum::http::request::Parts, 
         return Err(AppError::BadRequest("Zu viele Anfragen.".into()));
     }
     let bad = || AppError::Forbidden("Der Link ist ungültig.".into());
-    let (id, date) = verify(&s, &token).ok_or_else(bad)?;
+    let (id, date, sig) = verify(&s, &token).ok_or_else(bad)?;
     let day = habits::parse_day(&date).map_err(|_| bad())?;
     if (habits::today() - day).num_days().abs() > 1 || day > habits::today() + Duration::days(1) {
         return Err(AppError::Forbidden("Der Link ist abgelaufen.".into()));
     }
     let owner: Option<i64> = sqlx::query_scalar("SELECT user_id FROM habits WHERE id = ?").bind(id).fetch_optional(&s.db).await?;
     let habit = habits::get_habit(&s.db, owner.ok_or_else(bad)?, id).await?;
+    // Einmal-Link: Die Signatur wird atomar verbraucht, ein zweiter Aufruf scheitert. Alte Einträge fallen nach 3 Tagen weg
+    // (der Link gilt höchstens 2 Tage).
+    sqlx::query("DELETE FROM ntfy_used WHERE used_at < datetime('now', '-3 days')").execute(&s.db).await?;
+    let fresh = sqlx::query("INSERT OR IGNORE INTO ntfy_used (sig) VALUES (?)").bind(&sig).execute(&s.db).await?.rows_affected();
+    if fresh == 0 {
+        return Err(AppError::Forbidden("Der Link wurde schon benutzt.".into()));
+    }
     habits::set_check(&s.db, &habit, day, true).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -200,10 +211,16 @@ mod tests {
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = ?").bind(h2).fetch_one(&db).await.unwrap();
         assert_eq!(n, 0);
         // Ein anderes Habit oder Datum lässt sich mit diesem Link nicht abhaken.
-        let (id, date, sig) = { let mut p = token.splitn(3, '.'); (p.next().unwrap().to_string(), p.next().unwrap().to_string(), p.next().unwrap().to_string()) };
-        assert!(verify(&s, &format!("{h2}.{date}.{sig}")).is_none());
-        assert!(verify(&s, &format!("{id}.2020-01-01.{sig}")).is_none());
+        let (id, date, nonce, sig) = { let mut p = token.splitn(4, '.'); (p.next().unwrap().to_string(), p.next().unwrap().to_string(), p.next().unwrap().to_string(), p.next().unwrap().to_string()) };
+        assert!(verify(&s, &format!("{h2}.{date}.{nonce}.{sig}")).is_none());
+        assert!(verify(&s, &format!("{id}.2020-01-01.{nonce}.{sig}")).is_none());
+        assert!(verify(&s, &format!("{id}.{date}.0000000000000000.{sig}")).is_none());
         assert!(verify(&s, "1.2026-01-01.abc").is_none());
+        // Einmal-Link: der zweite Aufruf scheitert, ein neuer Link für dasselbe Habit geht wieder.
+        assert!(done(State(s.clone()), no_parts(), Path(token.clone())).await.is_err());
+        assert_ne!(sign(&s, h1, &today).unwrap(), token);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = ?").bind(h1).fetch_one(&db).await.unwrap();
+        assert_eq!(n, 1);
         // Zu alte Tage sind abgelaufen.
         let old = habits::fmt(habits::today() - Duration::days(5));
         assert!(done(State(s.clone()), no_parts(), Path(sign(&s, h1, &old).unwrap())).await.is_err());
