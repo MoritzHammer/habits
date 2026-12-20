@@ -51,8 +51,32 @@ async function request(method, url, body) {
   return data;
 }
 
+// Vorgeladene GET-Antworten: Beim Berühren eines Tabs starten die Anfragen schon, der Wechsel findet sie fertig vor.
+const warm = new Map();
+const WARM_MS = 6000;
+window.addEventListener("habits:changed", () => warm.clear());
+
+function prefetch(urls) {
+  const now = Date.now();
+  for (const u of urls) {
+    const hit = warm.get(u);
+    if (hit && now - hit.at < WARM_MS) continue;
+    const p = request("GET", u);
+    p.catch(() => {});
+    warm.set(u, { at: now, p });
+  }
+}
+
+function take(u) {
+  const hit = warm.get(u);
+  if (!hit) return null;
+  warm.delete(u);
+  return Date.now() - hit.at < WARM_MS ? hit.p : null;
+}
+
 export const api = {
-  get: (u) => request("GET", u),
+  prefetch,
+  get: (u) => take(u) || request("GET", u),
   post: (u, b = {}) => request("POST", u, b),
   put: (u, b = {}) => request("PUT", u, b),
   del: (u) => request("DELETE", u),

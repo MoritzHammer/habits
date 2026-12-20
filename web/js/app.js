@@ -12,6 +12,7 @@ import { toast } from "./ui.js";
 import { renderSettings } from "./settings.js";
 import { initLock } from "./lock.js";
 import { api } from "./api.js";
+import { todayStr } from "./util.js";
 import { mountUserPill, initSessionBanner, showAccessProblem } from "./session.js";
 
 const ROUTES = {
@@ -25,6 +26,20 @@ const ROUTES = {
 };
 
 const main = document.getElementById("main");
+
+// Daten des Ziel-Tabs schon beim Berühren oder Darüberfahren laden, damit der Wechsel nicht warten muss.
+const WARM = {
+  today: () => { const d = todayStr(); return [`/api/today?date=${d}`, "/api/categories", "/api/review", "/api/period-goals", "/api/goals", "/api/mood/stats"]; },
+  habits: () => ["/api/habits", "/api/categories", "/api/goals", "/api/period-goals"],
+  groups: () => ["/api/habits"],
+};
+function warmTab(e) {
+  const a = e.target instanceof Element ? e.target.closest(".nav a[data-tab]") : null;
+  const fn = a && WARM[a.dataset.tab];
+  if (fn) api.prefetch(fn());
+}
+document.addEventListener("pointerdown", warmTab, { passive: true });
+document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") warmTab(e); }, { passive: true });
 let token = 0;
 
 function parseHash() {
