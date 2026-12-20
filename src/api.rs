@@ -15,7 +15,7 @@ use crate::{
     caldav::{self, ReminderHabit},
     error::{AppError, AppResult},
     habits::{self, Filter, Habit, HabitInput, COLORS},
-    account, achievements, calsub, daytypes, effort, goals, healthsync, hooks, library, mood, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    account, achievements, calsub, daytypes, effort, goals, healthsync, hooks, library, mood, motivation, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -66,6 +66,14 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/mood", put(mood::put))
         .route("/api/mood/stats", get(mood::stats))
         .route("/api/effort/stats", get(effort::stats))
+        .route("/api/motivation", get(motivation::overview))
+        .route("/api/motivation/hints", get(motivation::hints))
+        .route("/api/motivation/notes", post(motivation::add_note))
+        .route("/api/motivation/notes/{id}", delete(motivation::delete_note))
+        .route("/api/habits/{id}/motivation", get(motivation::get_habit).put(motivation::put_habit))
+        .route("/api/habits/{id}/reward/claim", post(motivation::claim))
+        .route("/api/habits/{id}/raise", post(motivation::apply_raise))
+        .route("/api/habits/{id}/raise/dismiss", post(motivation::dismiss_raise))
         .route("/api/achievements", get(achievements::list))
         .route("/api/achievements/seen", post(achievements::seen))
         .route("/api/review", get(review::review))

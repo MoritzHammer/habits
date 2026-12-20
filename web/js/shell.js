@@ -49,6 +49,7 @@ export function mountSidebar(me) {
         action("plus", "Neues Habit", { href: "#/habits?neu=1", title: "Neues Habit anlegen" }),
         action("users", "Gruppe starten", { href: "#/groups?neu=1", title: "Gruppe starten" }),
         action("login", "Mit Code beitreten", { href: "#/groups?beitreten=1", title: "Mit Einladungscode beitreten" }),
+        action("timer", "Timer", { href: "#/timer", title: "Fokuszeit messen" }),
         action("target", "Ziele", { href: "#/habits?t=ziele", title: "Ziele ansehen" }),
         action("calendar", "Tagestypen", { href: "#/mehr?s=benachrichtigungen&sec=Tagestypen", title: "Tagestypen und Kalender" }),
         action("sliders", "Einstellungen", { href: "#/mehr", title: "Einstellungen öffnen" }))),

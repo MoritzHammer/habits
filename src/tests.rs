@@ -1386,3 +1386,118 @@ async fn effort_stats_average_distribution_and_open_days() {
     assert_eq!(s["habits"][0]["series"].as_array().unwrap().len(), 12);
     assert!(s["habits"][0]["trend"].is_null(), "zu wenig Daten im Vergleichszeitraum");
 }
+
+fn back(n: i64) -> String {
+    crate::habits::fmt(crate::habits::today() - chrono::Duration::days(n))
+}
+
+#[tokio::test]
+async fn motivation_fields_reward_claim_and_validation() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Schreiben"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let (st, m) = call(&app, Method::GET, &format!("/api/habits/{id}/motivation"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(m["why"], "");
+    assert_eq!(m["reward_after"], 30);
+    let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{id}/motivation"), Some(json!({"reward_after": 0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, m) = call(&app, Method::PUT, &format!("/api/habits/{id}/motivation"), Some(json!({"why": "Klar im Kopf", "identity": "Ich bin jemand, der schreibt", "reward": "Neues Buch", "reward_after": 2}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(m["reward"], "Neues Buch");
+    // Noch nichts erreicht.
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/reward/claim"), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    for d in [0, 1] {
+        call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": back(d), "done": true}))).await;
+    }
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert_eq!(hints["rewards"][0]["reward"], "Neues Buch");
+    let (_, ov) = call(&app, Method::GET, "/api/motivation", None).await;
+    assert_eq!(ov["habits"][0]["total"], 2);
+    assert_eq!(ov["habits"][0]["identity"], "Ich bin jemand, der schreibt");
+    assert_eq!(ov["habits"][0]["reward_due"], true);
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/reward/claim"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert!(hints["rewards"].as_array().unwrap().is_empty());
+    let (st, _) = call(&app, Method::POST, &format!("/api/habits/{id}/reward/claim"), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "nicht doppelt abholbar");
+    let (st, _) = call(&app, Method::GET, "/api/habits/99999/motivation", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn never_miss_twice_hint() {
+    let app = app().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let (_, b) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen"}))).await;
+    let (a, b) = (a["id"].as_i64().unwrap(), b["id"].as_i64().unwrap());
+    call(&app, Method::PUT, &format!("/api/habits/{a}/motivation"), Some(json!({"why": "Ruhe am Abend"}))).await;
+    // Lesen: vorgestern erledigt, gestern ausgelassen. Laufen: gestern erledigt.
+    call(&app, Method::PUT, &format!("/api/habits/{a}/check"), Some(json!({"date": back(2), "done": true}))).await;
+    call(&app, Method::PUT, &format!("/api/habits/{b}/check"), Some(json!({"date": back(1), "done": true}))).await;
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    let missed = hints["missed"].as_array().unwrap();
+    assert_eq!(missed.len(), 1);
+    assert_eq!(missed[0]["title"], "Lesen");
+    assert_eq!(missed[0]["why"], "Ruhe am Abend");
+    // Heute erledigt: der Hinweis verschwindet.
+    call(&app, Method::PUT, &format!("/api/habits/{a}/check"), Some(json!({"done": true}))).await;
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert!(hints["missed"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn notes_set_mood_and_are_private_to_delete() {
+    let app = app().await;
+    let (st, _) = call(&app, Method::POST, "/api/motivation/notes", Some(json!({"text": "  "}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/motivation/notes", Some(json!({"text": "x", "mood": 9}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, n) = call(&app, Method::POST, "/api/motivation/notes", Some(json!({"text": "Heute war schwer, aber ich war da.", "mood": 2}))).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, ov) = call(&app, Method::GET, "/api/motivation", None).await;
+    assert_eq!(ov["notes"][0]["mood"], 2);
+    assert_eq!(ov["moods"][0]["mood"], 2, "Stimmung des Tages gesetzt");
+    let id = n["id"].as_i64().unwrap();
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/motivation/notes/{id}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/motivation/notes/{id}"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn raise_suggestion_when_effort_stays_low() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Seiten", "kind": "count", "target": 5, "unit": "Seiten"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    for d in 0..5 {
+        call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": back(d), "done": true, "value": 5, "effort": 1}))).await;
+    }
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert!(hints["raise"].as_array().unwrap().is_empty(), "zu wenige Bewertungen");
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": back(5), "done": true, "value": 5, "effort": 2}))).await;
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert_eq!(hints["raise"][0]["to"], 6.0);
+    let (st, r) = call(&app, Method::POST, &format!("/api/habits/{id}/raise"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r["value"], 6.0);
+    let (_, list) = call(&app, Method::GET, "/api/habits", None).await;
+    assert_eq!(list[0]["target"], 6.0);
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert!(hints["raise"].as_array().unwrap().is_empty(), "nach dem Anheben erst mal Ruhe");
+}
+
+#[tokio::test]
+async fn anniversary_card_with_first_note() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Meditieren"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"date": back(100), "done": true, "note": "Erster Versuch"}))).await;
+    let (_, hints) = call(&app, Method::GET, "/api/motivation/hints", None).await;
+    assert_eq!(hints["anniversaries"][0]["days"], 100);
+    assert_eq!(hints["anniversaries"][0]["note"], "Erster Versuch");
+    let (_, hints) = call(&app, Method::GET, &format!("/api/motivation/hints?date={}", back(1)), None).await;
+    assert!(hints["anniversaries"].as_array().unwrap().is_empty(), "99 Tage sind kein Jahrestag");
+}

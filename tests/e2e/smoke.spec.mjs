@@ -4,6 +4,7 @@ const ROUTES = [
   ['#/', 'Übersicht'],
   ['#/habits', 'Habits'],
   ['#/groups', 'Gruppen'],
+  ['#/motivation', 'Dein Warum'],
   ['#/stats', 'Statistik'],
   ['#/mehr', 'Einstellungen'],
   ['#/suche', 'Suche'],
@@ -32,16 +33,21 @@ test.describe('Start und Navigation', () => {
   test('Hauptnavigation wechselt die Seiten und markiert die aktuelle', async ({ page }, testInfo) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
-    for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Timer', '#/timer'], ['Statistik', '#/stats'], ['Übersicht', '#/']]) {
+    for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Timer', '#/timer'], ['Motivation', '#/motivation'], ['Statistik', '#/stats'], ['Übersicht', '#/']]) {
+      // Timer liegt am Desktop in der Seitenleiste, am Handy im Mehr-Blatt.
+      const viaSidebar = !isMobile(testInfo) && label === 'Timer';
       const viaMore = isMobile(testInfo) && ['Gruppen', 'Timer'].includes(label);
       if (viaMore) {
         // Handy: Gruppen und Timer liegen im Mehr-Blatt, „Mehr“ ist dann markiert.
         await nav.getByRole('button', { name: 'Mehr' }).click();
         await page.getByRole('dialog', { name: 'Mehr' }).getByRole('link', { name: label }).click();
+      } else if (viaSidebar) {
+        await page.locator('#sidebar').getByRole('link', { name: 'Timer' }).click();
       } else {
         await nav.getByRole('link', { name: label }).click();
       }
       await expect(page).toHaveURL(new RegExp(`${hash.replace('/', '\\/')}$`));
+      if (viaSidebar) continue;
       const current = viaMore ? nav.getByRole('button', { name: 'Mehr' }) : nav.getByRole('link', { name: label });
       await expect(current).toHaveAttribute('aria-current', 'page');
     }

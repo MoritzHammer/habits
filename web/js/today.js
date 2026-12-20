@@ -7,6 +7,7 @@ import { openSheet, toast } from "./ui.js";
 import { openEditor } from "./habit-editor.js";
 import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
+import { hintsCard } from "./motivation.js";
 import { cheerRow } from "./cheer.js";
 import { openReview, openYearReview } from "./review.js";
 import { openDayTypeSheet } from "./daytypes.js";
@@ -92,13 +93,15 @@ export async function renderToday(root, params) {
   let periods = [];
   let bigGoals = [];
   let links = null;
+  let hintData = null;
   try {
-    [view, cats, review, periods, bigGoals, links] = await Promise.all([
+    [view, cats, review, periods, bigGoals, links, hintData] = await Promise.all([
       api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => []),
       isToday ? api.get("/api/review").catch(() => null) : null,
       isToday ? api.get("/api/period-goals").catch(() => []) : [],
       isToday ? api.get("/api/goals").catch(() => []) : [],
       isToday ? api.get("/api/mood/stats").catch(() => null) : null,
+      isToday ? api.get(`/api/motivation/hints?date=${date}`).catch(() => null) : null,
     ]);
     bigGoals = bigGoals.filter((g) => !g.archived && g.progress != null);
   } catch (e) {
@@ -225,9 +228,11 @@ export async function renderToday(root, params) {
         e.currentTarget.closest(".review-card").remove();
       } }, icon("close")))
     : null;
+  const hints = hintsCard(hintData, () => renderToday(root, params));
   clear(root).append(head, h("div", { class: "today-grid" },
     h("div", { class: "today-side" },
       view.items.length ? h("div", { class: "panel today-summary" }, ringHost, bar) : null,
+      hints.el,
       reviewCard,
       yearCard,
       view.items.length ? h("div", { class: "panel today-mood" }, moodCard(date, view.mood)) : null,
@@ -305,7 +310,7 @@ export async function renderToday(root, params) {
           if (fresh) { haptics.success(); toast(`Minimalversion zählt: ${hb.minimal}`); }
         } }, "Min")
         : null;
-    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) } }, main, half, strip);
+    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) }, dataset: hints.missed.has(hb.id) ? { missed: "1" } : {} }, main, half, strip);
     pressable(main, { onTap: () => toggle(item.habit.id), onLong: () => openMenu(item.habit.id) });
     rows.set(hb.id, { li, main, item, strip });
     patchRow(item);

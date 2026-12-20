@@ -9,6 +9,7 @@ const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-
 
 const PAGES = [
   { label: "Übersicht", hash: "#/", kw: "heute tag erledigt abhaken plan" },
+  { label: "Motivation", hash: "#/motivation", kw: "warum grund belohnung schlechter tag stimmung tagebuch identität" },
   { label: "Timer", hash: "#/timer", kw: "stoppuhr zeit messen minuten start stopp" },
   { label: "Habits", hash: "#/habits", kw: "gewohnheiten liste rhythmus ziele kategorien" },
   { label: "Gruppen", hash: "#/groups", kw: "gemeinsam freunde anfeuern" },

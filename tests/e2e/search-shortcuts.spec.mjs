@@ -112,7 +112,7 @@ test.describe('Tastenkürzel', () => {
     await page.keyboard.press('?');
     const dlg = page.getByRole('dialog', { name: 'Tastenkürzel' });
     await expect(dlg).toBeVisible();
-    await expect(dlg.locator('.shortcut-row')).toHaveCount(13);
+    await expect(dlg.locator('.shortcut-row')).toHaveCount(14);
     await page.keyboard.press('Escape');
     await expect(dlg).toHaveCount(0);
   });
