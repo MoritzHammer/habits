@@ -6,6 +6,7 @@ import { renderTimer } from "./timer.js";
 import { renderGroups } from "./groups.js";
 import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
+import { initMoreMenu } from "./more-menu.js";
 import { renderSearchPage, initSearchKeys } from "./search.js";
 import { initShortcuts } from "./shortcuts.js";
 import { toast } from "./ui.js";
@@ -52,8 +53,10 @@ async function route() {
   const { path, params } = parseHash();
   const [name, render] = ROUTES[path];
   const mine = ++token;
-  document.querySelectorAll(".nav a").forEach((a) => {
-    if (a.dataset.tab === name) a.setAttribute("aria-current", "page");
+  const moreNames = ["groups", "timer", "mehr", "suche"];
+  document.querySelectorAll(".nav a, .nav button").forEach((a) => {
+    const on = a.dataset.tab === name || (a.dataset.tab === "mehr" && moreNames.includes(name) && window.matchMedia("(max-width: 960px)").matches);
+    if (on) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
   await render(main, params);
@@ -78,6 +81,7 @@ initLock();
 initSearchKeys();
 initShortcuts();
 initSessionBanner();
+initMoreMenu();
 
 // Einrichtung und Tour (dynamisch geladen, nur wenn nötig).
 const guide = { me: null };
