@@ -29,13 +29,21 @@ test.describe('Start und Navigation', () => {
     });
   }
 
-  test('Hauptnavigation wechselt die Seiten und markiert die aktuelle', async ({ page }) => {
+  test('Hauptnavigation wechselt die Seiten und markiert die aktuelle', async ({ page }, testInfo) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
     for (const [label, hash] of [['Habits', '#/habits'], ['Gruppen', '#/groups'], ['Timer', '#/timer'], ['Statistik', '#/stats'], ['Übersicht', '#/']]) {
-      await nav.getByRole('link', { name: label }).click();
+      const viaMore = isMobile(testInfo) && ['Gruppen', 'Timer'].includes(label);
+      if (viaMore) {
+        // Handy: Gruppen und Timer liegen im Mehr-Blatt, „Mehr“ ist dann markiert.
+        await nav.getByRole('button', { name: 'Mehr' }).click();
+        await page.getByRole('dialog', { name: 'Mehr' }).getByRole('link', { name: label }).click();
+      } else {
+        await nav.getByRole('link', { name: label }).click();
+      }
       await expect(page).toHaveURL(new RegExp(`${hash.replace('/', '\\/')}$`));
-      await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+      const current = viaMore ? nav.getByRole('button', { name: 'Mehr' }) : nav.getByRole('link', { name: label });
+      await expect(current).toHaveAttribute('aria-current', 'page');
     }
   });
 
