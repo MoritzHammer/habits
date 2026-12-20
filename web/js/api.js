@@ -1,5 +1,11 @@
 import { toast } from "./ui.js";
 
+/**
+ * @typedef {{ id: number, title: string, icon: string, color: string, category_id: number|null, goal_id: number|null, freq: string, per_week: number, weekdays: number, interval_days: number, end_date: string|null, steps: string[], archived: boolean, kind: string, target: number, unit: string, mode: string, priority: string }} Habit
+ * @typedef {{ habit: Habit, done: boolean, open: boolean, complete: boolean, skipped: boolean, paused: boolean, streak: number, best: number, value: number|null, note: string, effort: number|null, steps_done: boolean[], week: Array<{ d: string, s: string }> }} TodayItem
+ * @typedef {{ date: string, is_today: boolean, items: TodayItem[], summary: { total: number, complete: number, open: number } }} Today
+ */
+
 /** Leert den Daten-Cache des Service Workers (Tagesdaten, Einstellungen), z. B. beim Abmelden. */
 export async function clearDataCache() {
   try {

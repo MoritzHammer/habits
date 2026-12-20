@@ -12,30 +12,13 @@ import { cheerRow } from "./cheer.js";
 import { openReview, openYearReview } from "./review.js";
 import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
+import { timerMode } from "./timer.js";
+import { queue, saveQueue, failedQueue, flushQueue, openQueueSheet } from "./offline-queue.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
 const EFFORT_LABEL = { 1: "mühelos", 2: "leicht", 3: "mittel", 4: "schwer", 5: "sehr schwer" };
-const QUEUE_KEY = "habits.queue";
 
-function queue() {
-  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch { return []; }
-}
-function saveQueue(q) {
-  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch { /* ignorieren */ }
-}
-
-/** Sendet zuvor offline abgehakte Habits nach. */
-export async function flushQueue() {
-  const q = queue();
-  if (!q.length) return;
-  saveQueue([]);
-  const failed = [];
-  for (const job of q) {
-    try { await api.put(`/api/habits/${job.id}/check`, { date: job.date, done: job.done, ...(job.extra || {}) }); } catch (e) { if (e.offline) failed.push(job); }
-  }
-  if (failed.length) saveQueue(failed);
-  else toast(`${plural(q.length, "Eintrag", "Einträge")} synchronisiert`);
-}
+export { flushQueue };
 
 let achievementsAt = 0;
 /** Zeigt neu freigeschaltete Erfolge genau einmal an. */
@@ -95,15 +78,14 @@ export async function renderToday(root, params) {
   let links = null;
   let hintData = null;
   try {
-    [view, cats, review, periods, bigGoals, links, hintData] = await Promise.all([
-      api.get(`/api/today?date=${date}`), api.get("/api/categories").catch(() => []),
-      isToday ? api.get("/api/review").catch(() => null) : null,
-      isToday ? api.get("/api/period-goals").catch(() => []) : [],
-      isToday ? api.get("/api/goals").catch(() => []) : [],
-      isToday ? api.get("/api/mood/stats").catch(() => null) : null,
-      isToday ? api.get(`/api/motivation/hints?date=${date}`).catch(() => null) : null,
-    ]);
-    bigGoals = bigGoals.filter((g) => !g.archived && g.progress != null);
+    const bundle = await api.get(`/api/today/bundle?date=${date}`);
+    view = bundle.today;
+    cats = bundle.categories || [];
+    review = bundle.review || null;
+    periods = bundle.periods || [];
+    bigGoals = (bundle.goals || []).filter((g) => !g.archived && g.progress != null);
+    links = bundle.mood || null;
+    hintData = bundle.hints || null;
   } catch (e) {
     errorBox(root, e, () => renderToday(root, params));
     return;
@@ -252,11 +234,16 @@ export async function renderToday(root, params) {
     if (node) updateRing(node, view.summary.complete, view.summary.total);
     else ringHost.append(ring(view.summary.complete, view.summary.total));
     clear(bar);
-    if (!view.items.length) return;
-    if (view.summary.open === 0) {
-      bar.append(h("div", { class: "all-done" }, icon("today"), "Alles erledigt"));
-    } else {
-      bar.append(h("button", { type: "button", class: "btn btn--primary btn--block", onclick: doAll }, `Alle erledigt (${view.summary.open})`));
+    const qTotal = queue().length + failedQueue().length;
+    if (view.items.length) {
+      if (view.summary.open === 0) {
+        bar.append(h("div", { class: "all-done" }, icon("today"), "Alles erledigt"));
+      } else {
+        bar.append(h("button", { type: "button", class: "btn btn--primary btn--block", onclick: doAll }, `Alle erledigt (${view.summary.open})`));
+      }
+    }
+    if (qTotal > 0) {
+      bar.append(h("button", { type: "button", class: "btn btn--outline btn--sm", style: { "margin-top": ".5rem" }, onclick: () => openQueueSheet(() => renderToday(root, params)) }, `Warteschlange (${qTotal})`));
     }
   }
 
@@ -310,9 +297,10 @@ export async function renderToday(root, params) {
           if (fresh) { haptics.success(); toast(`Minimalversion zählt: ${hb.minimal}`); }
         } }, "Min")
         : null;
-    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) }, dataset: hints.missed.has(hb.id) ? { missed: "1" } : {} }, main, half, strip);
+    const stepsEl = h("div", { class: "habit-steps", hidden: true });
+    const li = h("li", { class: "habit", style: { "--hc": colorVar(hb.color) }, dataset: { ...(hints.missed.has(hb.id) ? { missed: "1" } : {}), color: hb.color } }, main, half, stepsEl, strip);
     pressable(main, { onTap: () => toggle(item.habit.id), onLong: () => openMenu(item.habit.id) });
-    rows.set(hb.id, { li, main, item, strip });
+    rows.set(hb.id, { li, main, item, strip, stepsEl });
     patchRow(item);
     return li;
   }
@@ -328,6 +316,7 @@ export async function renderToday(root, params) {
     const hf = r.li.querySelector(".half-btn");
     if (hf) hf.hidden = item.done || !!item.skipped;
     r.main.querySelector(".habit-meta").textContent = meta(item);
+    paintSteps(r, item);
     paintStrip(r, item);
     const st = r.main.querySelector(".streak");
     clear(st);
@@ -335,6 +324,22 @@ export async function renderToday(root, params) {
       st.classList.toggle("is-hot", item.streak >= 7);
       st.append(flame(), String(item.streak));
     }
+  }
+
+  function paintSteps(r, item) {
+    const steps = item.habit.steps || [];
+    r.stepsEl.hidden = !steps.length;
+    if (!steps.length) { clear(r.stepsEl); return; }
+    const state = steps.map((_, idx) => !!(item.steps_done?.[idx] ?? item.done));
+    r.stepsEl.replaceChildren(...steps.map((label, idx) => {
+      const cb = h("input", { type: "checkbox", checked: state[idx], onchange: async () => {
+        const next = [...state];
+        next[idx] = cb.checked;
+        const allDone = next.every(Boolean);
+        await setEntry(item.habit.id, { done: allDone, steps_done: next });
+      } });
+      return h("label", { class: "habit-step" }, cb, h("span", {}, label));
+    }));
   }
 
   const GLYPH = { done: "✓", part: "◐", skip: "»", miss: "×" };
@@ -651,6 +656,7 @@ export async function renderToday(root, params) {
           if (!item.skipped) toast("Übersprungen, die Serie bleibt erhalten");
         } }, item.skipped ? "Überspringen aufheben" : item.jokers_left != null ? `Joker einsetzen (${item.jokers_left} übrig)` : "Überspringen"),
         h("button", { type: "button", class: "btn", onclick: () => { close(); noteSheet(item); } }, item.note ? "Notiz bearbeiten" : "Notiz hinzufügen"),
+        timerMode(hb) && h("button", { type: "button", class: "btn", onclick: () => { close(); location.hash = `#/timer?habit=${id}`; } }, "Timer starten"),
         isToday && h("button", { type: "button", class: "btn", onclick: async () => {
           close();
           const ok = await guard(async () => { await api.put(`/api/habits/${id}/check`, { date: addDays(date, -1), done: true }); return true; });

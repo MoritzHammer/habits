@@ -32,7 +32,7 @@ const main = document.getElementById("main");
 
 // Daten des Ziel-Tabs schon beim Berühren oder Darüberfahren laden, damit der Wechsel nicht warten muss.
 const WARM = {
-  today: () => { const d = todayStr(); return [`/api/today?date=${d}`, "/api/categories", "/api/review", "/api/period-goals", "/api/goals", "/api/mood/stats", `/api/motivation/hints?date=${d}`]; },
+  today: () => [`/api/today/bundle?date=${todayStr()}`],
   motivation: () => ["/api/motivation"],
   habits: () => ["/api/habits", "/api/categories", "/api/goals", "/api/period-goals"],
   groups: () => ["/api/habits"],
@@ -62,7 +62,21 @@ async function route() {
     if (on) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  await render(main, params);
+  const timer = setTimeout(() => {
+    if (mine === token) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.setAttribute("role", "status");
+      p.setAttribute("aria-live", "polite");
+      p.textContent = "Lade …";
+      main.replaceChildren(p);
+    }
+  }, 120);
+  try {
+    await render(main, params);
+  } finally {
+    clearTimeout(timer);
+  }
   if (mine === token) window.scrollTo(0, 0);
   if (mine === token && path === "/") showResumeHint();
 }
@@ -111,6 +125,11 @@ async function boot() {
     mountUserPill(me);
     mountSidebar(me);
     guide.me = me;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+    const off = -new Date().getTimezoneOffset();
+    if (me.tz_offset_min !== off || (tz && me.timezone !== tz)) {
+      api.put("/api/me/timezone", { timezone: tz, offset_min: off }).catch(() => {});
+    }
   } catch (e) {
     if (e.status === 401 || e.status === 403) {
       showAccessProblem(main, e);

@@ -15,6 +15,7 @@ pub struct AppState {
     /// Erlaubte Ausnahmen für serverseitige Abrufe (siehe netguard).
     pub allow: Arc<crate::netguard::Allow>,
     pub user_cache: Arc<RwLock<HashMap<String, i64>>>,
+    pub stats_cache: Arc<RwLock<HashMap<(i64, i32, String), serde_json::Value>>>,
 }
 
 impl AppState {
@@ -28,6 +29,6 @@ impl AppState {
             .user_agent("habits/0.1")
             .build()
             .expect("http client");
-        Self { db, config: Arc::new(config), http, user_cache: Default::default(), limiter: Default::default(), allow }
+        Self { db, config: Arc::new(config), http, user_cache: Default::default(), stats_cache: Default::default(), limiter: Default::default(), allow }
     }
 }

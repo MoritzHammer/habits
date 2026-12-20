@@ -24,10 +24,14 @@ pub fn router(state: AppState) -> Router<AppState> {
     let private = Router::new()
         .route("/api/me", get(me))
         .route("/api/me/onboarding", put(onboarding::put_onboarding))
+        .route("/api/me/timezone", put(put_timezone))
         .route("/api/today", get(today))
+        .route("/api/today/bundle", get(today_bundle))
         .route("/api/check-all", post(check_all))
         .route("/api/habits", get(list_habits).post(create_habit))
         .route("/api/habits/order", put(order_habits))
+        .route("/api/habits/bulk", post(bulk_habits))
+        .route("/api/habits/correlations", get(mood::correlations))
         .route("/api/habits/{id}", put(update_habit).delete(delete_habit))
         .route("/api/habits/{id}/check", put(check_habit))
         .route("/api/habits/{id}/backfills", get(backfill::list).post(backfill::create))
@@ -41,6 +45,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/period-goals", get(goals::list_period).post(goals::create_period))
         .route("/api/period-goals/{id}", delete(goals::delete_period))
         .route("/api/stats", get(stats))
+        .route("/api/stats/bundle", get(stats_bundle))
         .route("/api/routine", get(routine::get).put(routine::put))
         .route("/api/library", get(library::get).put(library::put).delete(library::delete))
         .route("/api/library/sync", post(library::sync))
@@ -85,6 +90,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/push/subscribe", post(push::subscribe))
         .route("/api/push/unsubscribe", post(push::unsubscribe))
         .route("/api/push/test", post(push::test))
+        .route("/api/notify/quiet", get(push::get_quiet).put(push::put_quiet))
         .route("/api/habits/{id}/share", post(sharing::share).delete(sharing::leave))
         .route("/api/habits/{id}/members", get(sharing::members))
         .route("/api/habits/{id}/members/{username}", delete(sharing::remove_member))
@@ -101,6 +107,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/calendar", get(portability::calendar))
         .route("/api/account", delete(account::delete))
         .route("/api/export", get(portability::export))
+        .route("/api/backup", get(portability::backup))
         .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/api/widget-data", get(widget_data))
         .route("/api/settings", get(get_settings).put(put_settings))
@@ -179,7 +186,32 @@ struct DateQuery {
     date: Option<String>,
 }
 
+pub fn is_admin(cfg: &crate::config::Config, u: &CurrentUser) -> bool {
+    cfg.auth_mode == crate::config::AuthMode::None
+        || (!cfg.admin_users.is_empty() && cfg.admin_users.iter().any(|a| a == &u.username))
+        || (cfg.admin_users.is_empty() && u.id == 1)
+}
+
+#[derive(Deserialize)]
+struct TimezoneInput {
+    timezone: Option<String>,
+    offset_min: i32,
+}
+
+async fn put_timezone(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<TimezoneInput>) -> AppResult<Json<Value>> {
+    let tz = i.timezone.map(|v| v.trim().chars().take(64).collect::<String>()).filter(|v| !v.is_empty());
+    let off = i.offset_min.clamp(-14 * 60, 14 * 60);
+    sqlx::query("UPDATE users SET timezone = ?, tz_offset_min = ? WHERE id = ?").bind(&tz).bind(off).bind(u.id).execute(&s.db).await?;
+    Ok(Json(json!({ "timezone": tz, "tz_offset_min": off })))
+}
+
 async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> Json<Value> {
+    let (tz, tz_off): (Option<String>, Option<i32>) = sqlx::query_as("SELECT timezone, tz_offset_min FROM users WHERE id = ?")
+        .bind(u.id)
+        .fetch_one(&s.db)
+        .await
+        .unwrap_or((None, None));
+    let now = habits::today_for(tz_off);
     let mut out = json!({
         "username": u.username,
         "display_name": u.display_name.clone().unwrap_or_else(|| u.username.clone()),
@@ -188,8 +220,11 @@ async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> 
             crate::config::AuthMode::Authelia => "authelia",
             crate::config::AuthMode::None => "none",
         },
-        "today": habits::fmt(habits::today()),
-        "weekday": habits::today().weekday().num_days_from_monday(),
+        "is_admin": is_admin(&s.config, &u),
+        "timezone": tz,
+        "tz_offset_min": tz_off,
+        "today": habits::fmt(now),
+        "weekday": now.weekday().num_days_from_monday(),
     });
     if let (Some(o), Value::Object(extra)) = (out.as_object_mut(), onboarding::json_for(&onboarding::progress(&s.db, u.id).await)) {
         o.extend(extra);
@@ -200,6 +235,45 @@ async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> 
 async fn today(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<DateQuery>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(q.date.as_deref())?;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
+}
+
+async fn today_bundle(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<DateQuery>) -> AppResult<Json<Value>> {
+    let date = habits::checked_day(q.date.as_deref())?;
+    let is_today = date == habits::today();
+    let cats_fut = sqlx::query_as::<_, habits::Category>("SELECT id, name, color, sort FROM categories WHERE user_id = ? ORDER BY sort, id")
+        .bind(u.id)
+        .fetch_all(&s.db);
+    let (view, cats) = tokio::try_join!(
+        habits::today_view(&s.db, u.id, date),
+        async { cats_fut.await.map_err(AppError::from) }
+    )?;
+    if !is_today {
+        return Ok(Json(json!({
+            "today": view,
+            "categories": cats,
+            "review": Value::Null,
+            "periods": [],
+            "goals": [],
+            "mood": Value::Null,
+            "hints": Value::Null,
+        })));
+    }
+    let (rev, periods, goals, mood, hints) = tokio::join!(
+        review::review(State(s.clone()), Extension(u.clone()), Query(review::ReviewQuery::default())),
+        goals::period_progress(&s, u.id, date),
+        habits::goals(&s.db, u.id),
+        mood::stats(State(s.clone()), Extension(u.clone()), Query(mood::StatsQuery::default())),
+        motivation::hints(State(s.clone()), Extension(u.clone()), Query(motivation::HintsQuery { date: Some(habits::fmt(date)) })),
+    );
+    Ok(Json(json!({
+        "today": view,
+        "categories": cats,
+        "review": rev.ok().map(|j| j.0),
+        "periods": periods.unwrap_or_default(),
+        "goals": goals.unwrap_or_default(),
+        "mood": mood.ok().map(|j| j.0),
+        "hints": hints.ok().map(|j| j.0),
+    })))
 }
 
 // ------------------------------------------------------------ Habits
@@ -222,9 +296,10 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     input.validate()?;
     habits::check_refs(&s.db, u.id, input.category_id, input.goal_id).await?;
     habits::check_chain(&s.db, u.id, Some(id), input.after_id).await?;
+    let steps_json = serde_json::to_string(&input.steps).unwrap_or_else(|_| "[]".into());
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, priority = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, priority = ?, interval_days = ?, end_date = ?, steps = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -249,6 +324,9 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     .bind(&input.minimal)
     .bind(input.minimal_target)
     .bind(&input.priority)
+    .bind(input.interval_days)
+    .bind(&input.end_date)
+    .bind(&steps_json)
     .bind(id)
     .bind(u.id)
     .execute(&s.db)
@@ -289,6 +367,39 @@ async fn order_habits(State(s): State<AppState>, Extension(u): Extension<Current
 }
 
 #[derive(Deserialize)]
+struct BulkInput {
+    ids: Vec<i64>,
+    action: String,
+    target_id: Option<i64>,
+}
+
+async fn bulk_habits(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(b): Json<BulkInput>) -> AppResult<Json<Value>> {
+    if b.ids.is_empty() || b.ids.len() > 200 {
+        return Err(AppError::BadRequest("Bitte 1 bis 200 Habits auswählen.".into()));
+    }
+    match b.action.as_str() {
+        "category" => habits::check_refs(&s.db, u.id, b.target_id, None).await?,
+        "goal" => habits::check_refs(&s.db, u.id, None, b.target_id).await?,
+        "archive" | "unarchive" => {}
+        _ => return Err(AppError::BadRequest("Unbekannte Aktion.".into())),
+    }
+    let mut tx = s.db.begin().await?;
+    let mut updated = 0u64;
+    for id in &b.ids {
+        let res = match b.action.as_str() {
+            "archive" => sqlx::query("UPDATE habits SET archived = 1 WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&mut *tx).await?,
+            "unarchive" => sqlx::query("UPDATE habits SET archived = 0 WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&mut *tx).await?,
+            "category" => sqlx::query("UPDATE habits SET category_id = ? WHERE id = ? AND user_id = ?").bind(b.target_id).bind(id).bind(u.id).execute(&mut *tx).await?,
+            "goal" => sqlx::query("UPDATE habits SET goal_id = ? WHERE id = ? AND user_id = ?").bind(b.target_id).bind(id).bind(u.id).execute(&mut *tx).await?,
+            _ => unreachable!(),
+        };
+        updated += res.rows_affected();
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "updated": updated })))
+}
+
+#[derive(Deserialize)]
 struct CheckBody {
     date: Option<String>,
     #[serde(default)]
@@ -301,12 +412,14 @@ struct CheckBody {
     minimal: bool,
     /// 1 bis 5, 0 löscht, fehlt: bleibt.
     effort: Option<i64>,
+    steps_done: Option<Vec<bool>>,
 }
 
 async fn check_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>, Json(b): Json<CheckBody>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let habit = habits::get_habit(&s.db, u.id, id).await?;
-    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal, effort: b.effort }).await?;
+    habits::apply_check(&s.db, &habit, date, habits::CheckChange { done: b.done, skip: b.skip, value: b.value, note: b.note, minimal: b.minimal, effort: b.effort, steps_done: b.steps_done }).await?;
+    invalidate_stats(&s, u.id).await;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 
@@ -317,6 +430,7 @@ async fn check_all(State(s): State<AppState>, Extension(u): Extension<CurrentUse
     for item in view.items.iter().filter(|i| i.open) {
         habits::set_check(&s.db, &item.habit, date, true).await?;
     }
+    invalidate_stats(&s, u.id).await;
     Ok(Json(habits::today_view(&s.db, u.id, date).await?))
 }
 
@@ -488,6 +602,56 @@ struct StatsQuery {
 async fn stats(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<StatsQuery>) -> AppResult<Json<habits::Stats>> {
     let f = Filter { habit: q.habit, category: q.category, goal: q.goal };
     Ok(Json(habits::stats(&s.db, u.id, q.year, &f).await?))
+}
+
+async fn invalidate_stats(s: &AppState, user_id: i64) {
+    s.stats_cache.write().await.retain(|k, _| k.0 != user_id);
+}
+
+async fn stats_bundle(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<StatsQuery>) -> AppResult<Json<Value>> {
+    let now_year = habits::today().year();
+    let year = q.year.unwrap_or(now_year).clamp(2000, now_year + 1);
+    let f = Filter { habit: q.habit, category: q.category, goal: q.goal };
+    let filter_key = format!("{:?}:{:?}:{:?}", q.habit, q.category, q.goal);
+    let cache_key = (u.id, year, filter_key);
+    let cached_stats = if year < now_year {
+        s.stats_cache.read().await.get(&cache_key).cloned()
+    } else {
+        None
+    };
+    let name = u.display_name.clone().unwrap_or_else(|| u.username.clone());
+    let (st_val, widget, cats, goals, habits_list, ach, mood, effort, corr) = tokio::join!(
+        async {
+            if let Some(v) = cached_stats {
+                return Ok::<Value, AppError>(v);
+            }
+            let st = habits::stats(&s.db, u.id, Some(year), &f).await?;
+            let v = serde_json::to_value(&st).map_err(|e| AppError::Internal(e.into()))?;
+            if year < now_year {
+                s.stats_cache.write().await.insert(cache_key, v.clone());
+            }
+            Ok(v)
+        },
+        habits::widget_data(&s.db, u.id, name),
+        sqlx::query_as::<_, habits::Category>("SELECT id, name, color, sort FROM categories WHERE user_id = ? ORDER BY sort, id").bind(u.id).fetch_all(&s.db),
+        habits::goals(&s.db, u.id),
+        habits::list_habits(&s.db, u.id, true),
+        achievements::list(State(s.clone()), Extension(u.clone())),
+        mood::stats(State(s.clone()), Extension(u.clone()), Query(mood::StatsQuery::default())),
+        effort::stats(State(s.clone()), Extension(u.clone()), Query(effort::StatsQuery::default())),
+        mood::correlations(State(s.clone()), Extension(u.clone())),
+    );
+    Ok(Json(json!({
+        "stats": st_val?,
+        "widget": widget?,
+        "categories": cats?,
+        "goals": goals?,
+        "habits": habits_list?,
+        "achievements": ach.ok().map(|j| j.0),
+        "mood": mood.ok().map(|j| j.0),
+        "effort": effort.ok().map(|j| j.0),
+        "correlations": corr.ok().map(|j| j.0),
+    })))
 }
 
 async fn widget_data(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<habits::WidgetData>> {

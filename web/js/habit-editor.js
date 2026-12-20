@@ -1,5 +1,5 @@
 import { api, guard } from "./api.js";
-import { h, icon as svgIcon, COLORS, colorVar, DAY_LABELS } from "./util.js";
+import { h, icon as svgIcon, COLORS, colorVar, DAY_LABELS, addDays, todayStr } from "./util.js";
 import { openSheet, toast, confirmSheet } from "./ui.js";
 import { backfillBox } from "./backfill.js";
 import { haptics } from "./haptics.js";
@@ -29,20 +29,29 @@ function dayPicker(mask, onChange) {
   return box;
 }
 
+const COLOR_LABELS = { red: "Rot", blue: "Blau", yellow: "Gelb", green: "Grün", ink: "Schwarz" };
+
 export function colorPicker(value, onChange) {
   const box = h("div", { class: "swatches", role: "group", "aria-label": "Farbe" });
   const paint = (v) => [...box.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
-  COLORS.forEach((c) => box.append(h("button", { type: "button", class: "swatch", dataset: { v: c }, "aria-label": c, style: { "--sw": colorVar(c) }, onclick: () => { paint(c); onChange(c); } })));
+  COLORS.forEach((c) => box.append(h("button", { type: "button", class: "swatch", dataset: { v: c }, "aria-label": COLOR_LABELS[c] || c, style: { "--sw": colorVar(c) }, onclick: () => { paint(c); onChange(c); } })));
   paint(value);
   return box;
 }
 
 /** Neues Habit (habit = null) oder bestehendes bearbeiten. */
 export async function openEditor(habit, { onSaved } = {}) {
-  const [cats, goals, st, all, dt] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits"), api.get("/api/day-types")]);
+  let cats, goals, st, all, dt;
+  try {
+    [cats, goals, st, all, dt] = await Promise.all([api.get("/api/categories"), api.get("/api/goals"), api.get("/api/settings"), api.get("/api/habits"), api.get("/api/day-types")]);
+  } catch (e) {
+    toast(e.message || "Editor konnte nicht geladen werden.", { kind: "error" });
+    return;
+  }
   const f = habit
-    ? { ...habit, windows: (habit.windows || []).map((w) => ({ ...w })) }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null, priority: "must" };
+    ? { ...habit, windows: (habit.windows || []).map((w) => ({ ...w })), steps: [...(habit.steps || [])] }
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null, priority: "must", interval_days: 0, end_date: null, steps: [] };
+  if (f.interval_days >= 2 && f.freq === "daily") f.freq = "interval";
   const mot = await motivationFields(habit);
   const draft = { newCategory: "", newGoal: "" };
 
@@ -52,9 +61,12 @@ export async function openEditor(habit, { onSaved } = {}) {
   const detail = h("div", { class: "stack-sm" });
   const paintDetail = () => {
     detail.replaceChildren();
-    if (f.freq === "weekly") {
-      const n = h("input", { class: "input", type: "number", min: 1, max: 7, value: f.per_week, "aria-label": "Wie oft pro Woche", oninput: () => { f.per_week = Number(n.value) || 1; } });
-      detail.append(h("div", { class: "field" }, h("label", {}, "Wie oft pro Woche?"), n));
+    if (f.freq === "interval") {
+      const iv = h("input", { class: "input", id: "f-interval", type: "number", min: 2, max: 365, value: f.interval_days >= 2 ? f.interval_days : 2, "aria-label": "Alle wie viele Tage", oninput: () => { f.interval_days = Math.max(2, Number(iv.value) || 2); } });
+      detail.append(h("div", { class: "field" }, h("label", { for: "f-interval" }, "Alle wie viele Tage?"), iv));
+    } else if (f.freq === "weekly") {
+      const n = h("input", { class: "input", id: "f-per-week", type: "number", min: 1, max: 7, value: f.per_week, "aria-label": "Wie oft pro Woche", oninput: () => { f.per_week = Number(n.value) || 1; } });
+      detail.append(h("div", { class: "field" }, h("label", { for: "f-per-week" }, "Wie oft pro Woche?"), n));
     } else if (f.freq === "weekdays") {
       detail.append(h("div", { class: "field" }, h("span", { class: "label" }, "An welchen Tagen?"), dayPicker(f.weekdays, (m) => { f.weekdays = m; })));
     }
@@ -173,59 +185,140 @@ export async function openEditor(habit, { onSaved } = {}) {
   const remDays = h("div", { class: "field", hidden: !f.reminder_time }, h("span", { class: "label" }, "Erinnern an"), dayPicker(f.reminder_days, (m) => { f.reminder_days = m; }));
   time.addEventListener("input", () => { remDays.hidden = !time.value; remMore.hidden = !time.value; });
 
-  // Zeitfenster pro Tagestyp. Ohne Fenster gilt das Habit an jedem Tag.
+  // Tagestypen und optionales Zeitfenster. Leer = gilt an jedem Tag.
   const win = (t) => f.windows.find((w) => w.day_type_id === t.id);
-  const setWin = (t, patch) => {
-    const cur = win(t);
-    if (patch.from === "" || (patch.from === undefined && !cur)) { f.windows = f.windows.filter((w) => w.day_type_id !== t.id); return; }
-    if (cur) Object.assign(cur, patch); else f.windows.push({ day_type_id: t.id, from: "", to: null, ...patch });
+  const allEqual = f.windows.length <= 1 || f.windows.every((w) => w.from === f.windows[0].from && (w.to || "") === (f.windows[0].to || ""));
+  let customTimes = !allEqual;
+  const shared = { from: f.windows[0]?.from || "", to: f.windows[0]?.to || "" };
+  const syncShared = () => {
+    const fromVal = shared.from || time.value || "08:00";
+    f.windows = f.windows.map((w) => ({ day_type_id: w.day_type_id, from: fromVal, to: shared.to || null }));
   };
-  const tins = [];
-  const tin = (t, key) => { const el = h("input", { class: "input", type: "time", value: win(t)?.[key] || "", "aria-label": `${t.name}, ${key === "from" ? "von" : "bis"}`,
-    oninput: (e) => { if (key === "from") setWin(t, { from: e.target.value }); else if (win(t)) win(t).to = e.target.value || null; } }); tins.push({ t, key, el }); return el; };
-  // Das erste eingetragene Zeitfenster für alle Tagestypen übernehmen.
-  const applyAll = () => {
-    const src = dt.types.map(win).find((w) => w && w.from);
-    if (!src) { toast("Trage zuerst bei einem Tagestyp eine Zeit ein."); return; }
-    for (const t of dt.types) setWin(t, { from: src.from, to: src.to || null });
-    for (const { t, key, el } of tins) el.value = win(t)?.[key] || "";
-    toast("Zeit für alle Tagestypen übernommen.");
+  const routineChips = h("div", { class: "chips chips--wrap", role: "group", "aria-label": "Tagestypen" });
+  const fromIn = h("input", { class: "input", type: "time", id: "f-win-from", value: shared.from, "aria-label": "Zeitfenster von", oninput: () => {
+    shared.from = fromIn.value;
+    if (!f.windows.length && shared.from) f.windows = dt.types.map((t) => ({ day_type_id: t.id, from: shared.from, to: shared.to || null }));
+    else syncShared();
+  } });
+  const toIn = h("input", { class: "input", type: "time", id: "f-win-to", value: shared.to, "aria-label": "Zeitfenster bis", oninput: () => {
+    shared.to = toIn.value;
+    if (!f.windows.length && (shared.from || shared.to)) f.windows = dt.types.map((t) => ({ day_type_id: t.id, from: shared.from || time.value || "08:00", to: shared.to || null }));
+    else syncShared();
+  } });
+  const customBox = h("div", { class: "stack-sm", hidden: !customTimes });
+  const paintCustom = () => {
+    customBox.replaceChildren(
+      ...dt.types.map((t) => {
+        const cur = win(t);
+        const fEl = h("input", { class: "input", type: "time", value: cur?.from || "", "aria-label": `${t.name}, von`, oninput: () => {
+          if (!fEl.value) f.windows = f.windows.filter((w) => w.day_type_id !== t.id);
+          else if (win(t)) win(t).from = fEl.value;
+          else f.windows.push({ day_type_id: t.id, from: fEl.value, to: tEl.value || null });
+        } });
+        const tEl = h("input", { class: "input", type: "time", value: cur?.to || "", "aria-label": `${t.name}, bis`, oninput: () => {
+          if (win(t)) win(t).to = tEl.value || null;
+        } });
+        return h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, t.name), fEl, h("span", { class: "meta-label" }, "bis"), tEl);
+      }),
+    );
   };
+  const simpleBox = h("div", { class: "stack-sm", hidden: customTimes },
+    routineChips,
+    h("div", { class: "field" }, h("label", { for: "f-win-from" }, "Zeitfenster (optional)"),
+      h("div", { class: "row" }, fromIn, h("span", { class: "meta-label" }, "bis"), toIn)));
+  const paintChips = () => {
+    const isAll = f.windows.length === 0;
+    routineChips.replaceChildren(
+      h("button", { type: "button", class: "chip", "aria-pressed": String(isAll), onclick: () => {
+        f.windows = [];
+        shared.from = "";
+        shared.to = "";
+        fromIn.value = "";
+        toIn.value = "";
+        paintChips();
+      } }, "Alle Tage"),
+      ...dt.types.map((t) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!win(t)), onclick: () => {
+        if (win(t)) {
+          f.windows = f.windows.filter((w) => w.day_type_id !== t.id);
+        } else {
+          f.windows.push({ day_type_id: t.id, from: shared.from || time.value || "08:00", to: shared.to || null });
+        }
+        paintChips();
+      } }, t.name)),
+    );
+  };
+  paintChips();
+  if (customTimes) paintCustom();
+  const modeToggle = dt.types.length > 1 ? h("button", { type: "button", class: "btn btn--sm btn--outline", onclick: () => {
+    customTimes = !customTimes;
+    simpleBox.hidden = customTimes;
+    customBox.hidden = !customTimes;
+    modeToggle.textContent = customTimes ? "Einfach (eine Zeit für alle)" : "Zeiten je Tagestyp anpassen";
+    if (customTimes) paintCustom();
+    else {
+      shared.from = f.windows[0]?.from || "";
+      shared.to = f.windows[0]?.to || "";
+      fromIn.value = shared.from;
+      toIn.value = shared.to;
+      syncShared();
+      paintChips();
+    }
+  } }, customTimes ? "Einfach (eine Zeit für alle)" : "Zeiten je Tagestyp anpassen") : null;
   const nudgeSw = h("input", { type: "checkbox", role: "switch", checked: !!f.nudge, onchange: () => { f.nudge = nudgeSw.checked; } });
   const routineBox = h("div", { class: "stack-sm" },
-    ...dt.types.map((t) => h("div", { class: "row" }, h("span", { class: "panel-title routine-label" }, t.name), tin(t, "from"), h("span", { class: "meta-label" }, "bis"), tin(t, "to"))),
-    h("button", { class: "btn btn--sm btn--outline", type: "button", onclick: applyAll }, "Für alle Tagestypen übernehmen"),
-    h("p", { class: "hint" }, "Wann im Tag das Habit drankommt. Ist nur bei manchen Tagestypen eine Zeit eingetragen, ist das Habit nur an diesen Tagen dran, und die Erinnerung kommt auch nur dann. Ganz leer heißt: jeden Tag. Welche Tage welcher Typ sind, stellst du unter Mehr, Benachrichtigungen, Tagestypen ein."),
-    h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Nachfragen, wenn offen"), h("br"), h("span", { class: "meta-label" }, "Eine Stunde nach Beginn, Zeit einstellbar unter Mehr")), nudgeSw));
+    simpleBox,
+    customBox,
+    modeToggle,
+    h("p", { class: "hint" }, "Leer heißt: gilt jeden Tag. Wählst du einzelne Tagestypen oder eine Uhrzeit, erscheint das Habit nur dann (im Tagesplan nach Uhrzeit sortiert)."),
+    h("label", { class: "switch" }, h("span", {}, h("span", { class: "panel-title" }, "Nachfragen, wenn offen"), h("br"), h("span", { class: "meta-label" }, "Zeit einstellbar unter Mehr")), nudgeSw));
+
+  const endIn = h("input", { class: "input", id: "f-end", type: "date", value: f.end_date || "", "aria-label": "Enddatum" });
+  const stepsIn = h("textarea", { class: "input", id: "f-steps", rows: 3, value: (f.steps || []).join("\n"), placeholder: "Ein Schritt pro Zeile (optional)", "aria-label": "Checkliste" });
+  stepsIn.value = (f.steps || []).join("\n");
 
   paintMode();
+  const section = (label, ...kids) => h("details", { class: "archive" },
+    h("summary", { class: "panel-title" }, label),
+    h("div", { class: "stack-sm", style: { "padding-bottom": ".75rem" } }, ...kids));
   const body = [
     h("div", { class: "field" }, h("label", { for: "f-title" }, "Name"), title),
     h("div", { class: "field" }, h("span", { class: "label" }, "Farbe"), colorPicker(f.color, (c) => { f.color = c; })),
     h("div", { class: "field" }, h("label", { for: "f-icon" }, "Symbol"), icon),
     h("div", { class: "field" }, h("span", { class: "label" }, "Art"),
       seg([["check", "Ja / Nein"], ["count", "Zahl"]], f.kind, (v) => { f.kind = v; countBox.hidden = v !== "count"; if (v === "count" && !(f.target > 0)) { f.target = 1; targetIn.value = 1; } paintMode(); }), countBox),
-    h("div", { class: "field" }, h("span", { class: "label" }, "Richtung"),
-      seg([["build", "Aufbauen"], ["quit", "Abbauen"]], f.mode || "build", (v) => { f.mode = v; paintMode(); }),
-      h("p", { class: "hint" }, "Abbauen heißt: du willst etwas weniger oder gar nicht tun. Du hakst ab, wenn du es heute geschafft hast. Bei Zahlen ist das Ziel eine Obergrenze."), minBox),
-    h("div", { class: "field" }, h("span", { class: "label" }, "Priorität"),
-      seg([["must", "Auf jeden Fall"], ["should", "Sollte"], ["nice", "Wäre schön"]], f.priority || "must", (v) => { f.priority = v; }),
-      h("p", { class: "hint" }, "Bestimmt die Reihenfolge. Nur „Auf jeden Fall“ und „Sollte“ zählen in Serien, „Wäre schön“ nicht.")),
     h("div", { class: "field" }, h("span", { class: "label" }, "Rhythmus"),
-      seg([["daily", "Täglich"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => { f.freq = v; paintDetail(); }), detail),
-    h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),
-    h("div", { class: "field" }, h("label", {}, "Kommt nach (Kette)"), chainSel,
-      h("p", { class: "hint" }, "In der Übersicht steht das Habit direkt unter dem davor, nach dem Abhaken kommt ein Hinweis auf den nächsten Schritt.")),
-    h("div", { class: "field" }, h("label", {}, "Größeres Ziel"), goalSel, goalNew),
-    h("div", { class: "field" }, h("label", {}, "Erinnerung im Radicale-Kalender"), time,
-      h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
-    remMore,
-    remDays,
-    h("div", { class: "field" }, h("span", { class: "label" }, "Motivation"), mot.el),
-    h("div", { class: "field" }, h("span", { class: "label" }, "Tagesroutine"), routineBox),
-    h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
-    h("div", { class: "field" }, h("span", { class: "label" }, "Öffentlich"), pubBox),
-    ...(habit ? [h("div", { class: "field" }, h("span", { class: "label" }, "Summe nachtragen"), backfillBox(habit))] : []),
+      seg([["daily", "Täglich"], ["interval", "Alle X Tage"], ["weekly", "X pro Woche"], ["weekdays", "Wochentage"]], f.freq, (v) => {
+        f.freq = v;
+        if (v === "interval" && !(f.interval_days >= 2)) f.interval_days = 2;
+        else if (v !== "interval") f.interval_days = 0;
+        paintDetail();
+      }), detail),
+    section("Checkliste & Zeitrahmen",
+      h("div", { class: "field" }, h("label", { for: "f-steps" }, "Checkliste (optional)"), stepsIn),
+      h("div", { class: "field" }, h("label", { for: "f-end" }, "Enddatum (optional)"),
+        h("div", { class: "row" }, endIn, h("button", { type: "button", class: "btn btn--sm btn--outline", onclick: () => { endIn.value = addDays(todayStr(), 29); } }, "30 Tage"))),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Richtung"),
+        seg([["build", "Aufbauen"], ["quit", "Abbauen"]], f.mode || "build", (v) => { f.mode = v; paintMode(); }),
+        h("p", { class: "hint" }, "Abbauen heißt: du willst etwas weniger oder gar nicht tun. Du hakst ab, wenn du es heute geschafft hast. Bei Zahlen ist das Ziel eine Obergrenze."), minBox)),
+    section("Ordnung & Ziele",
+      h("div", { class: "field" }, h("span", { class: "label" }, "Priorität"),
+        seg([["must", "Auf jeden Fall"], ["should", "Sollte"], ["nice", "Wäre schön"]], f.priority || "must", (v) => { f.priority = v; }),
+        h("p", { class: "hint" }, "Bestimmt die Reihenfolge. Nur „Auf jeden Fall“ und „Sollte“ zählen in Serien, „Wäre schön“ nicht.")),
+      h("div", { class: "field" }, h("label", {}, "Kategorie"), catSel, catNew),
+      h("div", { class: "field" }, h("label", {}, "Kommt nach (Kette)"), chainSel,
+        h("p", { class: "hint" }, "In der Übersicht steht das Habit direkt unter dem davor, nach dem Abhaken kommt ein Hinweis auf den nächsten Schritt.")),
+      h("div", { class: "field" }, h("label", {}, "Größeres Ziel"), goalSel, goalNew)),
+    section("Erinnerungen & Routine",
+      h("div", { class: "field" }, h("label", {}, "Erinnerung im Radicale-Kalender"), time,
+        h("p", { class: "hint" }, "Leer lassen für keine Erinnerung. Der Termin wird automatisch angelegt und aktuell gehalten.")),
+      remMore,
+      remDays,
+      h("div", { class: "field" }, h("span", { class: "label" }, "Tagesroutine"), routineBox)),
+    section("Motivation & Teilen",
+      h("div", { class: "field" }, h("span", { class: "label" }, "Motivation"), mot.el),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Gemeinsam"), shareBox),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Öffentlich"), pubBox),
+      ...(habit ? [h("div", { class: "field" }, h("span", { class: "label" }, "Summe nachtragen"), backfillBox(habit))] : [])),
   ];
   paintDetail();
 
@@ -236,7 +329,8 @@ export async function openEditor(habit, { onSaved } = {}) {
       let goal_id = goalSel.value === NEW ? null : goalSel.value ? Number(goalSel.value) : null;
       if (catSel.value === NEW && catNew.value.trim()) category_id = (await api.post("/api/categories", { name: catNew.value, color: f.color })).id;
       if (goalSel.value === NEW && goalNew.value.trim()) goal_id = (await api.post("/api/goals", { title: goalNew.value, color: f.color })).id;
-      const payload = { ...f, title: title.value, icon: icon.value, category_id, goal_id, reminder_time: time.value || null, reminder_extra: extras.filter(Boolean).join(",") };
+      const steps = stepsIn.value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 20);
+      const payload = { ...f, title: title.value, icon: icon.value, category_id, goal_id, end_date: endIn.value || null, steps, reminder_time: time.value || null, reminder_extra: extras.filter(Boolean).join(",") };
       let saved = habit;
       if (habit) await api.put(`/api/habits/${habit.id}`, payload);
       else saved = await api.post("/api/habits", payload);

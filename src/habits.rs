@@ -50,6 +50,13 @@ pub struct Habit {
     pub minimal_target: Option<f64>,
     /// must (auf jeden Fall), should (sollte), nice (wäre schön).
     pub priority: String,
+    pub interval_days: i64,
+    pub end_date: Option<String>,
+    #[sqlx(rename = "steps")]
+    #[serde(skip)]
+    pub steps_raw: String,
+    #[sqlx(skip)]
+    pub steps: Vec<String>,
     /// Zeitfenster pro Tagestyp. Leer = das Habit gilt an jedem Tag.
     #[sqlx(skip)]
     pub windows: Vec<Window>,
@@ -82,6 +89,13 @@ impl Habit {
     }
 
     fn schedule_with(&self, blocked: u8) -> Schedule {
+        if self.interval_days >= 2 && self.freq == "daily" {
+            return Schedule {
+                freq: Freq::Interval(self.interval_days.clamp(2, 365) as u32, self.start()),
+                per_week: 1,
+                weekdays: 127,
+            };
+        }
         let mut freq = Freq::parse(&self.freq).unwrap_or(Freq::Daily);
         let mut weekdays = (self.weekdays & 127) as u8;
         if blocked != 0 {
@@ -158,6 +172,12 @@ pub struct HabitInput {
     pub minimal_target: Option<f64>,
     #[serde(default = "default_priority")]
     pub priority: String,
+    #[serde(default)]
+    pub interval_days: i64,
+    #[serde(default)]
+    pub end_date: Option<String>,
+    #[serde(default)]
+    pub steps: Vec<String>,
 }
 
 pub fn default_priority() -> String {
@@ -202,6 +222,25 @@ pub fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
+pub fn now_for(offset_min: Option<i32>) -> chrono::DateTime<chrono::FixedOffset> {
+    use chrono::Offset;
+    match offset_min {
+        Some(m) => {
+            let off = chrono::FixedOffset::east_opt(m.clamp(-14 * 60, 14 * 60) * 60).unwrap_or_else(|| chrono::Local::now().offset().fix());
+            chrono::Utc::now().with_timezone(&off)
+        }
+        None => chrono::Local::now().fixed_offset(),
+    }
+}
+
+pub fn today_for(offset_min: Option<i32>) -> NaiveDate {
+    now_for(offset_min).date_naive()
+}
+
+pub async fn user_offset(db: &SqlitePool, user_id: i64) -> Option<i32> {
+    sqlx::query_scalar::<_, Option<i32>>("SELECT tz_offset_min FROM users WHERE id = ?").bind(user_id).fetch_one(db).await.ok().flatten()
+}
+
 pub fn parse_day(s: &str) -> AppResult<NaiveDate> {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| AppError::BadRequest("Datum im Format JJJJ-MM-TT erwartet.".into()))
 }
@@ -233,9 +272,23 @@ impl HabitInput {
         if !COLORS.contains(&self.color.as_str()) {
             return Err(AppError::BadRequest("Unbekannte Farbe.".into()));
         }
-        if Freq::parse(&self.freq).is_none() {
+        if self.freq == "interval" {
+            self.freq = "daily".into();
+            if !(2..=365).contains(&self.interval_days) {
+                return Err(AppError::BadRequest("Das Intervall muss zwischen 2 und 365 Tagen liegen.".into()));
+            }
+        } else if Freq::parse(&self.freq).is_none() {
             return Err(AppError::BadRequest("Unbekannter Rhythmus.".into()));
+        } else if self.freq != "daily" || self.interval_days < 2 {
+            self.interval_days = 0;
+        } else if self.interval_days > 365 {
+            return Err(AppError::BadRequest("Das Intervall muss zwischen 2 und 365 Tagen liegen.".into()));
         }
+        self.end_date = self.end_date.take().map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+        if let Some(d) = &self.end_date {
+            self.end_date = Some(fmt(parse_day(d)?));
+        }
+        self.steps = self.steps.iter().map(|s| s.trim().chars().take(80).collect::<String>()).filter(|s| !s.is_empty()).take(20).collect();
         if !(1..=7).contains(&self.per_week) {
             return Err(AppError::BadRequest("Pro Woche sind 1 bis 7 Mal möglich.".into()));
         }
@@ -322,7 +375,7 @@ impl HabitInput {
 pub const PRIORITIES: [&str; 3] = ["must", "should", "nice"];
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target, priority";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target, priority, interval_days, end_date, steps";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
@@ -337,11 +390,12 @@ pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> 
 /// Inserts a validated habit at the end of the list and returns its id.
 pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, start: &str) -> AppResult<i64> {
     let sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM habits WHERE user_id = ?").bind(user_id).fetch_one(db).await?;
+    let steps_json = serde_json::to_string(&input.steps).unwrap_or_else(|_| "[]".into());
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
             reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
-            nudge, mode, minimal, minimal_target, priority)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            nudge, mode, minimal, minimal_target, priority, interval_days, end_date, steps)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -369,6 +423,9 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.minimal)
     .bind(input.minimal_target)
     .bind(&input.priority)
+    .bind(input.interval_days)
+    .bind(&input.end_date)
+    .bind(&steps_json)
     .fetch_one(db)
     .await?;
     save_windows(db, user_id, id, &input.windows).await?;
@@ -402,6 +459,7 @@ pub async fn attach_windows(db: &SqlitePool, user_id: i64, list: &mut [Habit]) -
         sqlx::query_as("SELECT w.habit_id, w.day_type_id, w.from_time, w.to_time FROM habit_windows w JOIN habits h ON h.id = w.habit_id WHERE h.user_id = ? ORDER BY w.day_type_id").bind(user_id).fetch_all(db).await?;
     let map = crate::daytypes::weekday_map(&crate::daytypes::load(db, user_id).await?);
     for h in list {
+        h.steps = serde_json::from_str(&h.steps_raw).unwrap_or_default();
         h.windows = rows.iter().filter(|r| r.0 == h.id).map(|r| Window { day_type_id: r.1, from: r.2.clone(), to: r.3.clone() }).collect();
         h.blocked_days = crate::routine::blocked_days(h, &map);
     }
@@ -416,7 +474,12 @@ pub async fn get_habit(db: &SqlitePool, user_id: i64, id: i64) -> AppResult<Habi
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::NotFound("Habit nicht gefunden.".into()))?;
-    attach_windows(db, user_id, std::slice::from_mut(&mut h)).await?;
+    let rows: Vec<(i64, String, Option<String>)> =
+        sqlx::query_as("SELECT day_type_id, from_time, to_time FROM habit_windows WHERE habit_id = ? ORDER BY day_type_id").bind(id).fetch_all(db).await?;
+    let map = crate::daytypes::weekday_map(&crate::daytypes::load(db, user_id).await?);
+    h.steps = serde_json::from_str(&h.steps_raw).unwrap_or_default();
+    h.windows = rows.into_iter().map(|(day_type_id, from, to)| Window { day_type_id, from, to }).collect();
+    h.blocked_days = crate::routine::blocked_days(&h, &map);
     Ok(h)
 }
 
@@ -451,9 +514,12 @@ pub async fn check_chain(db: &SqlitePool, user_id: i64, id: Option<i64>, after: 
     if Some(cur) == id {
         return Err(AppError::BadRequest("Ein Habit kann nicht auf sich selbst folgen.".into()));
     }
+    let rows: Vec<(i64, Option<i64>)> = sqlx::query_as("SELECT id, after_id FROM habits WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
+    let next_map: HashMap<i64, Option<i64>> = rows.into_iter().collect();
     for _ in 0..30 {
-        let row: Option<(Option<i64>,)> = sqlx::query_as("SELECT after_id FROM habits WHERE id = ? AND user_id = ?").bind(cur).bind(user_id).fetch_optional(db).await?;
-        let Some((next,)) = row else { return Err(AppError::BadRequest("Das Habit für die Kette gibt es nicht.".into())) };
+        let Some(&next) = next_map.get(&cur) else {
+            return Err(AppError::BadRequest("Das Habit für die Kette gibt es nicht.".into()));
+        };
         match next {
             Some(n) if Some(n) == id => return Err(AppError::BadRequest("Die Kette würde sich im Kreis drehen.".into())),
             Some(n) => cur = n,
@@ -549,11 +615,12 @@ struct Entry {
     note: String,
     level: String,
     effort: Option<i64>,
+    steps_done: String,
 }
 
 async fn load_entries(db: &SqlitePool, user_id: i64, day: NaiveDate) -> AppResult<HashMap<i64, Entry>> {
     let rows: Vec<Entry> = sqlx::query_as(
-        "SELECT c.habit_id, c.status, c.value, c.note, c.level, c.effort FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day = ?",
+        "SELECT c.habit_id, c.status, c.value, c.note, c.level, c.effort, c.steps_done FROM checks c JOIN habits h ON h.id = c.habit_id WHERE h.user_id = ? AND c.day = ?",
     )
     .bind(user_id)
     .bind(fmt(day))
@@ -615,13 +682,15 @@ pub struct CheckChange {
     pub minimal: bool,
     /// Wie schwer es fiel, 1 bis 5. `None` behält den Wert, 0 löscht ihn.
     pub effort: Option<i64>,
+    pub steps_done: Option<Vec<bool>>,
 }
 
 pub const NOTE_MAX: usize = 500;
 
 /// Stores, changes or clears the entry of a habit for a day. Clearing keeps an existing note.
 pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: CheckChange) -> AppResult<()> {
-    let old: Option<(String, Option<i64>)> = sqlx::query_as("SELECT note, effort FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).fetch_optional(db).await?;
+    let old: Option<(String, Option<i64>, String)> =
+        sqlx::query_as("SELECT note, effort, steps_done FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).fetch_optional(db).await?;
     let note = match c.note {
         Some(n) => {
             let n = n.trim().to_string();
@@ -636,7 +705,14 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
         Some(0) => None,
         Some(e) if (1..=5).contains(&e) => Some(e),
         Some(_) => return Err(AppError::BadRequest("Die Anstrengung geht von 1 bis 5.".into())),
-        None => old.and_then(|o| o.1),
+        None => old.as_ref().and_then(|o| o.1),
+    };
+    let steps_done = match c.steps_done {
+        Some(mut v) => {
+            v.truncate(habit.steps.len());
+            serde_json::to_string(&v).unwrap_or_else(|_| "[]".into())
+        }
+        None => old.as_ref().map(|o| o.2.clone()).unwrap_or_else(|| "[]".into()),
     };
     let counting = habit.kind == "count";
     let quit = habit.mode == "quit";
@@ -683,13 +759,14 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
     if status == "skip" {
         check_joker(db, habit, day).await?;
     }
-    if status == "none" && note.is_empty() && effort.is_none() {
+    let has_steps = steps_done != "[]" && steps_done.contains("true");
+    if status == "none" && note.is_empty() && effort.is_none() && !has_steps {
         sqlx::query("DELETE FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).execute(db).await?;
         return Ok(());
     }
     sqlx::query(
-        "INSERT INTO checks (habit_id, day, status, value, note, level, effort) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(habit_id, day) DO UPDATE SET status = excluded.status, value = excluded.value, note = excluded.note, level = excluded.level, effort = excluded.effort",
+        "INSERT INTO checks (habit_id, day, status, value, note, level, effort, steps_done) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(habit_id, day) DO UPDATE SET status = excluded.status, value = excluded.value, note = excluded.note, level = excluded.level, effort = excluded.effort, steps_done = excluded.steps_done",
     )
     .bind(habit.id)
     .bind(fmt(day))
@@ -698,6 +775,7 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
     .bind(note)
     .bind(level)
     .bind(effort)
+    .bind(steps_done)
     .execute(db)
     .await?;
     // Nachtragen vor dem Startdatum: Start rückt auf diesen Tag, damit der Tag sichtbar bleibt und zählt.
@@ -770,6 +848,7 @@ pub struct Item {
     pub minimal_done: bool,
     /// Übrige Joker in diesem Monat, nur wenn Joker-Tage eingeschaltet sind.
     pub jokers_left: Option<i64>,
+    pub steps_done: Vec<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -800,8 +879,11 @@ pub struct Today {
 pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppResult<Today> {
     let habits = list_habits(db, user_id, false).await?;
     let days = load_days(db, user_id).await?;
-    let skips = load_skips(db, user_id).await?;
     let pauses = pause_days(db, user_id).await?;
+    let mut skips = load_skip_rows(db, user_id).await?;
+    for (id, d) in &pauses {
+        skips.entry(*id).or_default().extend(d);
+    }
     let counts = crate::sharing::member_counts(db, &habits).await?;
     let entries = load_entries(db, user_id, date).await?;
     let week_start = schedule::week_start(date);
@@ -840,8 +922,13 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         if h.start() > date && !done {
             continue;
         }
+        if h.end_date.as_deref().and_then(|s| parse_day(s).ok()).is_some_and(|e| date > e) && !done {
+            continue;
+        }
         let weekly_met = s.freq == Freq::Weekly && week_done >= s.per_week;
         let (streak, best) = h.streaks(set, skip_set, date);
+        let mut steps_done: Vec<bool> = serde_json::from_str(&entry.steps_done).unwrap_or_default();
+        steps_done.resize(h.steps.len(), done);
         items.push(Item {
             open: !done && !weekly_met && !skipped,
             complete: done || weekly_met || skipped,
@@ -851,6 +938,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
             value: entry.value,
             note: entry.note,
             effort: entry.effort,
+            steps_done,
             strength: schedule::strength(&s, h.start(), set, skip_set, date),
             overdue: schedule::overdue_ratio(&s, h.start(), set, date),
             week: week_cells(&h, week_start, week_rows.get(&h.id), pauses.get(&h.id)),

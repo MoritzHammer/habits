@@ -5,7 +5,6 @@ import { prefs, applyTheme } from "./prefs.js";
 import { performLogout } from "./session.js";
 import { searchBox } from "./search.js";
 
-const WIDTHS = [["960", "Schmal"], ["1360", "Mittel"], ["1600", "Breit"], ["full", "Voll"]];
 const THEMES = [["auto", "Auto"], ["day", "Tag"], ["night", "Nacht"]];
 
 const VIEWS = [["list", "Liste"], ["plan", "Tagesplan"]];
@@ -35,8 +34,7 @@ export function mountSidebar(me) {
   const showLogout = me?.auth_mode !== "none";
   clear(side).append(
     h("section", { class: "sb-section", "aria-label": "Darstellung" }, h("span", { class: "meta-label" }, "Darstellung"),
-      segment("", "Modus", THEMES, prefs.theme, (v) => { prefs.theme = v; applyTheme(); }),
-      segment("", "Breite", WIDTHS, prefs.width, (v) => { prefs.width = v; })),
+      segment("", "Modus", THEMES, prefs.theme, (v) => { prefs.theme = v; applyTheme(); })),
     h("section", { class: "sb-section sb-search", "aria-label": "Suche" }, searchBox().wrap),
     h("section", { class: "sb-section", "aria-label": "Ansicht" }, h("span", { class: "meta-label" }, "Ansicht"),
       segment("mode-switch--ink", "Übersicht als", VIEWS, localStorage.getItem("habits.view") === "plan" ? "plan" : "list", (v) => {

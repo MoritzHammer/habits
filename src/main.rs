@@ -52,7 +52,7 @@ pub async fn open_db(path: &str) -> anyhow::Result<sqlx::SqlitePool> {
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
         .busy_timeout(std::time::Duration::from_secs(5));
-    let pool = SqlitePoolOptions::new().max_connections(4).connect_with(opts).await?;
+    let pool = SqlitePoolOptions::new().max_connections(8).connect_with(opts).await?;
     sqlx::migrate!("./migrations").run(&pool).await.context("Migrationen fehlgeschlagen")?;
     Ok(pool)
 }

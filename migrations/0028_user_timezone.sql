@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN timezone TEXT;
+ALTER TABLE users ADD COLUMN tz_offset_min INTEGER;

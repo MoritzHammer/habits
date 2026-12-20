@@ -184,6 +184,12 @@ struct HabitFields {
     minimal_target: Option<f64>,
     #[serde(default = "crate::habits::default_priority")]
     priority: String,
+    #[serde(default)]
+    interval_days: i64,
+    #[serde(default)]
+    end_date: Option<String>,
+    #[serde(default)]
+    steps: Vec<String>,
 }
 
 fn build() -> String {
@@ -287,6 +293,9 @@ pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 minimal: h.minimal.clone(),
                 minimal_target: h.minimal_target,
                 priority: h.priority.clone(),
+                interval_days: h.interval_days,
+                end_date: h.end_date.clone(),
+                steps: h.steps.clone(),
             },
             start_date: Some(h.start_date.clone()),
             category: h.category_id.and_then(|c| cats.get(&c).cloned()),
@@ -384,6 +393,9 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
                 minimal: f.minimal,
                 minimal_target: f.minimal_target,
                 priority: f.priority,
+                interval_days: f.interval_days,
+                end_date: f.end_date,
+                steps: f.steps,
             };
             input.validate()?;
             if let Some(c) = eh.category.as_deref().filter(|c| !c.trim().is_empty()) {
@@ -430,4 +442,28 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         spawn_sync(&s, &u, new_ids);
     }
     Ok(Json(json!({ "created": created, "matched": matched, "checks": checks })))
+}
+
+/// Consistent SQLite snapshot via VACUUM INTO (admins only).
+pub async fn backup(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Response> {
+    if !crate::api::is_admin(&s.config, &u) {
+        return Err(AppError::Forbidden("Nur für Admins.".into()));
+    }
+    let tmp = std::env::temp_dir().join(format!("habits-backup-{}.sqlite", ulid::Ulid::new()));
+    let tmp_str = tmp.to_string_lossy().to_string();
+    let res = sqlx::query("VACUUM INTO ?").bind(&tmp_str).execute(&s.db).await;
+    if let Err(e) = res {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(e.into());
+    }
+    let bytes = tokio::fs::read(&tmp).await;
+    let _ = tokio::fs::remove_file(&tmp).await;
+    let bytes = bytes.map_err(anyhow::Error::from)?;
+    let name = format!("habits-{}.sqlite", habits::fmt(habits::today()));
+    let mut res = bytes.into_response();
+    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.sqlite3"));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        res.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    Ok(res)
 }

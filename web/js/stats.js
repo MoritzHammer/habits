@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { h, errorBox, clear, pageHead, colorVar, DAY_LABELS, monthShort, pct, pctW, todayStr, parseYmd, ymd, addDays } from "./util.js";
+import { h, errorBox, clear, pageHead, colorVar, DAY_LABELS, pct, pctW, todayStr, parseYmd, ymd } from "./util.js";
 import { calendarSection } from "./calendar.js";
 import { reviewPanel, openYearReview } from "./review.js";
 import { renderWidget, heatGrid, legend } from "/widget/render.js";
@@ -18,18 +18,22 @@ export async function renderStats(root, params) {
     const [kind, id] = filter.split(":");
     query.set({ h: "habit", c: "category", g: "goal" }[kind], id);
   }
-  let stats, widget, cats, goals, habits;
+  let stats, widget, cats, goals, habits, ach, moodStats, effortStats, corrStats;
   try {
-    [stats, widget, cats, goals, habits] = await Promise.all([
-      api.get(`/api/stats?${query}`), api.get("/api/widget-data"), api.get("/api/categories"), api.get("/api/goals"), api.get("/api/habits"),
-    ]);
+    const bundle = await api.get(`/api/stats/bundle?${query}`);
+    stats = bundle.stats;
+    widget = bundle.widget;
+    cats = bundle.categories || [];
+    goals = bundle.goals || [];
+    habits = bundle.habits || [];
+    ach = bundle.achievements || null;
+    moodStats = bundle.mood || null;
+    effortStats = bundle.effort || null;
+    corrStats = bundle.correlations || null;
   } catch (e) {
     errorBox(root, e, () => renderStats(root, params));
     return;
   }
-  const [ach, moodStats, effortStats] = await Promise.all([
-    api.get("/api/achievements").catch(() => null), api.get("/api/mood/stats").catch(() => null), api.get("/api/effort/stats").catch(() => null),
-  ]);
   const go = (patch) => {
     const p = new URLSearchParams({ y: year, f: filter, ...patch });
     if (!p.get("f")) p.delete("f");
@@ -62,15 +66,19 @@ export async function renderStats(root, params) {
   const wdPanel = panel("Wochentage", "w6", wdBars);
   const mood = moodSection(moodStats);
   mood?.classList.add("w6");
+  const corr = corrSection(corrStats);
   clear(root).append(
-    pageHead(`${year}`, "Statistik", [h("button", { type: "button", class: "btn btn--outline btn--sm", onclick: openYearReview }, "Jahresrückblick"), h("div", { class: "stats-filter" }, select)]),
+    pageHead(`${year}`, "Statistik", [
+      h("button", { type: "button", class: "btn btn--outline btn--sm", onclick: () => window.print() }, "Drucken / PDF"),
+      h("button", { type: "button", class: "btn btn--outline btn--sm", onclick: openYearReview }, "Jahresrückblick"),
+      h("div", { class: "stats-filter" }, select)]),
     h("div", { class: "dash" },
       kpi(stats.total, "Erledigt gesamt"), kpi(stats.active_days, "Aktive Tage"),
       kpi(stats.best_streak, "Beste Serie"), kpi(pct(stats.rate30), "Quote, 30 Tage"),
       ...["heute", "streak", "woche"].map((k) => { const w = renderWidget(k, widget); w.classList.add("w4"); return w; }),
       reviewPanel(),
       panel("Kalender", "w6", calendarSection(habits)),
-      wdPanel, mood, effortSection(effortStats),
+      wdPanel, mood, effortSection(effortStats), corr,
       h("section", { class: "panel stack-sm w12" },
         h("div", { class: "row row--between" },
           h("h2", { class: "shelf-title" }, `Heatmap ${year}`),
@@ -86,7 +94,6 @@ export async function renderStats(root, params) {
           h("span", { class: "meta-label" }, `Gesamt ${x.total}, Serie ${x.streak}, Rekord ${x.best}, ${pct(x.rate30)}`),
           h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: pctW(x.rate30) } })))) : h("p", { class: "hint" }, "Noch keine Daten."))),
   );
-  void monthShort; void addDays;
 }
 
 function levelSection(a) {
@@ -109,7 +116,8 @@ function moodSection(m) {
   if (!m) return null;
   if (!m.tracked) return h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Stimmung"), h("p", { class: "hint" }, "Trag in der Übersicht Stimmung und Energie ein. Hier siehst du dann, welche Habits zu besseren Tagen passen."));
   const f = (v) => (v == null ? "" : String(Math.round(v * 10) / 10).replace(".", ","));
-  const bars = h("div", { class: "bars", "aria-hidden": "true" }, m.series.slice(-30).map((d) =>
+  const slice = m.series.slice(-30);
+  const bars = h("div", { class: "bars bars--n", style: { "--n": String(slice.length || 1) }, "aria-hidden": "true" }, slice.map((d) =>
     h("div", { class: "col" }, h("i", { style: { height: `${Math.max(3, ((d.mood || 0) / 5) * 100)}%` }, title: `${d.day}: ${d.mood ?? "-"}` }))));
   return h("section", { class: "panel stack-sm" }, h("h2", { class: "shelf-title" }, "Stimmung"),
     h("div", { class: "kpis" },
@@ -172,4 +180,18 @@ function effortSection(e) {
       sparkline(x.series, "currentColor"),
       h("span", { class: "meta-label" }, `Ø ${f(x.avg)} bei ${x.n} Mal${x.trend == null ? "" : `, ${trendText(x.trend)}`}`)))),
     h("p", { class: "hint" }, "Verlauf: Wochenschnitt der letzten 12 Wochen. Die Veränderung vergleicht die letzten 30 Tage mit den 30 davor."));
+}
+
+function corrSection(c) {
+  const pairs = c?.pairs || [];
+  if (!pairs.length) return null;
+  return h("section", { class: "panel stack-sm w6" },
+    h("h2", { class: "shelf-title" }, "Gewohnheits-Muster"),
+    h("div", {}, pairs.map((p) => {
+      const sign = p.diff >= 0 ? "+" : "";
+      return h("div", { class: "stat-row" },
+        h("span", { class: "panel-title" }, `Wenn ${p.a_title} → ${p.b_title}`),
+        h("span", { class: "meta-label" }, `${pct(p.rate_with)} mit, ${pct(p.rate_without)} ohne (${sign}${pct(p.diff)})`));
+    })),
+    h("p", { class: "hint" }, "Vergleich der letzten 90 Tage (mindestens je 5 Tage mit und ohne)."));
 }

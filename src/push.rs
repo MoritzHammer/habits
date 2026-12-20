@@ -151,6 +151,71 @@ fn minutes_of(t: &str) -> Option<i64> {
     Some(h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?)
 }
 
+pub fn is_quiet(quiet_from: Option<&str>, quiet_to: Option<&str>, snooze_until: Option<&str>, today: chrono::NaiveDate, minute: i64) -> bool {
+    if let Some(s) = snooze_until.filter(|s| !s.is_empty()) {
+        if let Ok(d) = habits::parse_day(s) {
+            if today <= d {
+                return true;
+            }
+        }
+    }
+    if let (Some(f), Some(t)) = (quiet_from.and_then(minutes_of), quiet_to.and_then(minutes_of)) {
+        if f < t {
+            return minute >= f && minute < t;
+        }
+        if f > t {
+            return minute >= f || minute < t;
+        }
+    }
+    false
+}
+
+#[derive(Deserialize)]
+pub struct QuietInput {
+    quiet_from: Option<String>,
+    quiet_to: Option<String>,
+    snooze_today: Option<bool>,
+}
+
+pub async fn get_quiet(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
+    let (qf, qt, sn): (Option<String>, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT quiet_from, quiet_to, snooze_until FROM users WHERE id = ?").bind(u.id).fetch_one(&s.db).await?;
+    let now = Local::now();
+    let minute = now.hour() as i64 * 60 + now.minute() as i64;
+    let active = is_quiet(qf.as_deref(), qt.as_deref(), sn.as_deref(), now.date_naive(), minute);
+    Ok(Json(json!({ "quiet_from": qf, "quiet_to": qt, "snooze_until": sn, "active_now": active })))
+}
+
+pub async fn put_quiet(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(i): Json<QuietInput>) -> AppResult<Json<Value>> {
+    let qf = i.quiet_from.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let qt = i.quiet_to.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    if qf.is_some() != qt.is_some() {
+        return Err(AppError::BadRequest("Bitte Start- und Endzeit für die Ruhezeit angeben.".into()));
+    }
+    if let (Some(f), Some(t)) = (&qf, &qt) {
+        if !habits::valid_time(f) || !habits::valid_time(t) {
+            return Err(AppError::BadRequest("Uhrzeit im Format HH:MM erwartet.".into()));
+        }
+    }
+    let current_sn: Option<String> = sqlx::query_scalar("SELECT snooze_until FROM users WHERE id = ?").bind(u.id).fetch_one(&s.db).await?;
+    let sn = match i.snooze_today {
+        Some(true) => Some(habits::fmt(habits::today())),
+        Some(false) => None,
+        None => current_sn,
+    };
+    sqlx::query("UPDATE users SET quiet_from = ?, quiet_to = ?, snooze_until = ? WHERE id = ?")
+        .bind(&qf)
+        .bind(&qt)
+        .bind(&sn)
+        .bind(u.id)
+        .execute(&s.db)
+        .await?;
+    let now = Local::now();
+    let minute = now.hour() as i64 * 60 + now.minute() as i64;
+    let active = is_quiet(qf.as_deref(), qt.as_deref(), sn.as_deref(), now.date_naive(), minute);
+    Ok(Json(json!({ "quiet_from": qf, "quiet_to": qt, "snooze_until": sn, "active_now": active })))
+}
+
 /// Reminder times of a habit as minutes after midnight, lead time already subtracted.
 fn fire_minutes(h: &habits::Habit) -> Vec<(i64, String)> {
     let Some(main) = h.reminder_time.as_deref().and_then(minutes_of) else { return Vec::new() };
@@ -165,11 +230,16 @@ fn fire_minutes(h: &habits::Habit) -> Vec<(i64, String)> {
 
 /// Looks at the current minute and sends what is due.
 pub async fn tick(s: &AppState) -> AppResult<()> {
-    let now = Local::now();
-    let minute = now.hour() as i64 * 60 + now.minute() as i64;
-    let today = now.date_naive();
     let users: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM push_subs UNION SELECT id FROM users WHERE ntfy_topic IS NOT NULL").fetch_all(&s.db).await?;
     for user_id in users {
+        let (qf, qt, sn, tz_off): (Option<String>, Option<String>, Option<String>, Option<i32>) =
+            sqlx::query_as("SELECT quiet_from, quiet_to, snooze_until, tz_offset_min FROM users WHERE id = ?").bind(user_id).fetch_one(&s.db).await?;
+        let now = habits::now_for(tz_off);
+        let minute = now.hour() as i64 * 60 + now.minute() as i64;
+        let today = now.date_naive();
+        if is_quiet(qf.as_deref(), qt.as_deref(), sn.as_deref(), today, minute) {
+            continue;
+        }
         let list = habits::list_habits(&s.db, user_id, false).await?;
         let due: Vec<(&habits::Habit, String)> = list
             .iter()
@@ -297,6 +367,7 @@ mod tests {
             start_date: "2026-01-01".into(), archived: false, sort: 0, sync_status: "off".into(), sync_error: None,
             kind: "check".into(), target: 1.0, unit: String::new(), reminder_extra: "20:00".into(), reminder_lead: 10, after_id: None, share_code: None,
             is_public: false, public_fields: 15, mode: "build".into(), minimal: String::new(), minimal_target: None, priority: "must".into(),
+            interval_days: 0, end_date: None, steps_raw: "[]".into(), steps: vec![],
             windows: vec![], blocked_days: 0, nudge: true,
         };
         let m: Vec<i64> = fire_minutes(&h).into_iter().map(|(m, _)| m).collect();

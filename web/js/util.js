@@ -100,6 +100,7 @@ export function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 export function rhythmLabel(hb) {
+  if (hb.interval_days >= 2) return `Alle ${hb.interval_days} Tage`;
   if (hb.freq === "weekly") return `${hb.per_week}× pro Woche`;
   if (hb.freq === "weekdays") return DAY_LABELS.filter((_, i) => hb.weekdays & (1 << i)).join(" ");
   return "Täglich";

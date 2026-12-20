@@ -62,7 +62,7 @@ pub async fn put(State(s): State<AppState>, Extension(u): Extension<CurrentUser>
     Ok(Json(Some(Mood { mood, energy })))
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct StatsQuery {
     days: Option<i64>,
 }
@@ -114,4 +114,63 @@ pub async fn stats(State(s): State<AppState>, Extension(u): Extension<CurrentUse
     let all_m: Vec<i64> = mood_by_day.values().copied().collect();
     let all_e: Vec<i64> = energy_by_day.values().copied().collect();
     Ok(Json(json!({ "days": window, "tracked": rows.len(), "avg_mood": avg(&all_m), "avg_energy": avg(&all_e), "series": series, "habits": per_habit })))
+}
+
+/// Habit-to-habit correlations over the last 90 days.
+pub async fn correlations(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
+    let today = habits::today();
+    let from = today - chrono::Duration::days(89);
+    let list = habits::list_habits(&s.db, u.id, false).await?;
+    let days = habits::load_days(&s.db, u.id).await?;
+    let empty = BTreeSet::new();
+    let mut pairs = Vec::new();
+    for a in &list {
+        let sa = days.get(&a.id).unwrap_or(&empty);
+        let a_start = a.start().max(from);
+        for b in &list {
+            if a.id == b.id {
+                continue;
+            }
+            let sb = days.get(&b.id).unwrap_or(&empty);
+            let start = a_start.max(b.start());
+            if start > today {
+                continue;
+            }
+            let (mut with_n, mut with_b, mut without_n, mut without_b) = (0usize, 0usize, 0usize, 0usize);
+            let mut d = start;
+            while d <= today {
+                if sa.contains(&d) {
+                    with_n += 1;
+                    if sb.contains(&d) {
+                        with_b += 1;
+                    }
+                } else {
+                    without_n += 1;
+                    if sb.contains(&d) {
+                        without_b += 1;
+                    }
+                }
+                d += chrono::Duration::days(1);
+            }
+            if with_n >= 5 && without_n >= 5 {
+                let rw = with_b as f64 / with_n as f64;
+                let rwo = without_b as f64 / without_n as f64;
+                let diff = rw - rwo;
+                if diff.abs() >= 0.15 {
+                    pairs.push((
+                        diff.abs(),
+                        json!({
+                            "a_id": a.id, "a_title": a.title, "a_icon": a.icon,
+                            "b_id": b.id, "b_title": b.title, "b_icon": b.icon,
+                            "rate_with": rw, "rate_without": rwo, "diff": diff,
+                        }),
+                    ));
+                }
+            }
+        }
+    }
+    pairs.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap_or(std::cmp::Ordering::Equal));
+    pairs.truncate(8);
+    let out: Vec<Value> = pairs.into_iter().map(|(_, v)| v).collect();
+    Ok(Json(json!({ "pairs": out })))
 }

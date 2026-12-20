@@ -12,6 +12,8 @@ pub enum Freq {
     Weekly,
     /// Fixed weekdays (bit mask).
     Weekdays,
+    /// Every `every` days starting from `start`.
+    Interval(u32, NaiveDate),
 }
 
 impl Freq {
@@ -47,6 +49,7 @@ impl Schedule {
         match self.freq {
             Freq::Daily | Freq::Weekly => true,
             Freq::Weekdays => in_mask(self.weekdays, d),
+            Freq::Interval(every, start) => d >= start && every >= 2 && ((d - start).num_days() % every as i64) == 0,
         }
     }
 
@@ -58,11 +61,11 @@ impl Schedule {
         let days = (to - from).num_days() + 1;
         match self.freq {
             Freq::Daily => days as f64,
-            Freq::Weekdays => {
+            Freq::Weekdays | Freq::Interval(_, _) => {
                 let mut n = 0;
                 let mut d = from;
                 while d <= to {
-                    if in_mask(self.weekdays, d) {
+                    if self.scheduled_on(d) {
                         n += 1;
                     }
                     d += Duration::days(1);
@@ -89,7 +92,7 @@ pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips
     }
     let mut units: Vec<bool> = Vec::new();
     match s.freq {
-        Freq::Daily | Freq::Weekdays => {
+        Freq::Daily | Freq::Weekdays | Freq::Interval(_, _) => {
             let mut d = first;
             while d <= today {
                 // Auch ein erledigter Tag zählt, an dem das Habit nicht dran war (etwa wegen Zeitfenstern): sonst fehlt er in der Serie, obwohl er abgehakt ist.
@@ -105,9 +108,13 @@ pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips
         }
         Freq::Weekly => {
             let current = week_start(today);
+            let mut week_counts: std::collections::HashMap<NaiveDate, u32> = std::collections::HashMap::new();
+            for &d in days.range(week_start(first)..=today) {
+                *week_counts.entry(week_start(d)).or_default() += 1;
+            }
             let mut w = week_start(first);
             while w <= current {
-                let met = week_count(days, w) >= s.per_week;
+                let met = week_counts.get(&w).copied().unwrap_or(0) >= s.per_week;
                 if met || w != current {
                     units.push(met);
                 }
@@ -128,13 +135,15 @@ pub fn streaks(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips
 /// Daily and weekday habits step per scheduled day (half-life about 13 days), weekly habits
 /// step per finished week (half-life 6 weeks). Skipped days are neutral.
 pub fn strength(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skips: &BTreeSet<NaiveDate>, today: NaiveDate) -> f64 {
-    let first = days.iter().next().copied().map_or(start, |f| f.min(start));
-    if first > today {
+    let raw_first = days.iter().next().copied().map_or(start, |f| f.min(start));
+    if raw_first > today {
         return 0.0;
     }
     let mut score = 0.0f64;
     match s.freq {
-        Freq::Daily | Freq::Weekdays => {
+        Freq::Daily | Freq::Weekdays | Freq::Interval(_, _) => {
+            // Halbwertszeit ~13 Tage: nach 180 Tagen liegt der Einfluss davor unter 0,01 %.
+            let first = raw_first.max(today - Duration::days(180));
             let m = 0.5f64.powf(1.0 / 13.0);
             let mut d = first;
             while d <= today {
@@ -148,11 +157,18 @@ pub fn strength(s: &Schedule, start: NaiveDate, days: &BTreeSet<NaiveDate>, skip
             }
         }
         Freq::Weekly => {
+            // Halbwertszeit 6 Wochen: nach 84 Wochen liegt der Einfluss davor unter 0,01 %.
+            let first = raw_first.max(today - Duration::days(7 * 84));
             let m = 0.5f64.powf(1.0 / 6.0);
             let current = week_start(today);
+            let mut week_counts: std::collections::HashMap<NaiveDate, u32> = std::collections::HashMap::new();
+            for &d in days.range(week_start(first)..=today) {
+                *week_counts.entry(week_start(d)).or_default() += 1;
+            }
             let mut w = week_start(first);
             while w <= current {
-                let v = (week_count(days, w) as f64 / s.per_week as f64).min(1.0);
+                let c = week_counts.get(&w).copied().unwrap_or(0);
+                let v = (c as f64 / s.per_week as f64).min(1.0);
                 if w != current || v >= 1.0 {
                     score = score * m + v * (1.0 - m);
                 }
@@ -169,6 +185,7 @@ pub fn interval_days(s: &Schedule) -> f64 {
         Freq::Daily => 1.0,
         Freq::Weekly => 7.0 / s.per_week.max(1) as f64,
         Freq::Weekdays => 7.0 / s.weekdays.count_ones().max(1) as f64,
+        Freq::Interval(every, _) => every.max(1) as f64,
     }
 }
 

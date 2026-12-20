@@ -48,11 +48,14 @@ function renderPicker(users) {
   const paint = () => {
     const q = search.value.trim().toLowerCase();
     const shown = users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
-    list.replaceChildren(...(shown.length ? shown.map((u) => h("a", { class: "pub-user", href: `/u/${encodeURIComponent(u.username)}`, style: { "--c": colorVar(accent(u.username)) },
+    list.replaceChildren(...(shown.length ? shown.map((u) => {
+      const col = accent(u.username);
+      return h("a", { class: "pub-user", href: `/u/${encodeURIComponent(u.username)}`, dataset: { color: col }, style: { "--c": colorVar(col) },
       onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goTo(`/u/${encodeURIComponent(u.username)}`); } },
       h("span", { class: "pub-user-initial", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
       h("span", { class: "pub-user-text" }, h("strong", {}, u.name), h("span", { class: "meta-label" }, `@${u.username}`), u.bio ? h("span", { class: "hint" }, u.bio) : null),
-      h("span", { class: "meta-label pub-count" }, plural(u.habits, "Habit", "Habits"))))
+      h("span", { class: "meta-label pub-count" }, plural(u.habits, "Habit", "Habits")));
+    })
       : [h("p", { class: "hint" }, users.length ? "Niemand gefunden." : "Noch hat niemand sein Profil in der Übersicht freigegeben.")]));
   };
   search.addEventListener("input", paint);

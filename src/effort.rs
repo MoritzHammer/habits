@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{auth::CurrentUser, error::AppResult, habits, state::AppState};
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct StatsQuery {
     days: Option<i64>,
 }
