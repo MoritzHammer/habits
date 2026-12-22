@@ -79,3 +79,9 @@ export function ymd(offset = 0) {
   const d = new Date(Date.now() + offset * 86400000);
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(d);
 }
+
+/** Klappt einen Abschnitt des Habit-Editors auf (Checkliste & Zeitrahmen, Ordnung & Ziele, Erinnerungen & Routine, Motivation & Teilen). */
+export async function openSection(page, label) {
+  const d = page.locator('details.archive', { has: page.locator('summary', { hasText: label }) });
+  if ((await d.getAttribute('open')) === null) await d.locator('summary').click();
+}

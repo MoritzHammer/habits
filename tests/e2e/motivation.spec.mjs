@@ -1,10 +1,11 @@
-import { test, expect, mkHabit, ymd } from './fixtures.mjs';
+import { test, expect, mkHabit, ymd, openSection } from './fixtures.mjs';
 
 test.describe('Motivation', () => {
   test('Grund, Identität und Belohnung im Editor, Anzeige im Reiter', async ({ page, request }) => {
     await mkHabit(request, { title: 'Schreiben' });
     await page.goto('/#/habits');
     await page.getByText('Schreiben').first().click();
+    await openSection(page, 'Motivation & Teilen');
     await page.locator('#f-why').fill('Klar im Kopf');
     await page.locator('#f-identity').fill('Ich bin jemand, der schreibt');
     await page.locator('#f-reward').fill('Neues Buch');
