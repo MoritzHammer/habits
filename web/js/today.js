@@ -179,7 +179,7 @@ export async function renderToday(root, params) {
       paintList();
     } }, label)));
 
-  const head = pageHead(view.day_type?.name || "", isToday ? "Übersicht" : "Tag",
+  const head = pageHead(view.day_type?.name ? h("span", { class: "dt-label" }, h("span", { class: "dt-dot", style: { background: colorVar(view.day_type.color) }, "aria-hidden": "true" }), view.day_type.name) : "", isToday ? "Übersicht" : "Tag",
     h("div", { class: "daynav" },
       h("button", { type: "button", class: "icon-btn", title: "Vorheriger Tag", "aria-label": "Vorheriger Tag", onclick: () => go(addDays(date, -1)) }, icon("left")),
       h("span", { class: "hint" }, longDate(date)),
