@@ -185,7 +185,7 @@ export async function renderToday(root, params) {
       h("span", { class: "hint" }, longDate(date)),
       h("button", { type: "button", class: "icon-btn", title: "Nächster Tag", "aria-label": "Nächster Tag", disabled: date >= todayStr(), onclick: () => go(addDays(date, 1)) }, icon("right")),
       !isToday && h("button", { type: "button", class: "btn btn--sm", onclick: () => go(todayStr()) }, "Heute"),
-      h("button", { type: "button", class: "btn btn--sm", title: "Tagestyp nur für diesen Tag ändern", onclick: () => openDayTypeSheet(date, view.day_type, () => renderToday(root, params)) }, view.day_type?.overridden ? "Typ geändert" : "Tagestyp")));
+      h("button", { type: "button", class: "btn btn--sm", title: "Tagestyp nur für diesen Tag ändern", onclick: () => openDayTypeSheet(date, view.day_type, () => renderToday(root, params)) }, view.day_type?.name ? [h("span", { class: "dt-dot", style: { background: colorVar(view.day_type.color) }, "aria-hidden": "true" }), view.day_type.name, view.day_type.overridden ? " (geändert)" : ""] : "Tagestyp")));
   const reviewCard = review?.has_data && localStorage.getItem(REVIEW_KEY) !== review.week_start
     ? h("div", { class: "review-card" },
       h("button", { type: "button", class: "review-open", onclick: () => { openReview(review); } },
