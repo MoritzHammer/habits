@@ -12,6 +12,7 @@ import { renderSearchPage, initSearchKeys } from "./search.js";
 import { initShortcuts } from "./shortcuts.js";
 import { toast } from "./ui.js";
 import { renderSettings } from "./settings.js";
+import { renderDataCare } from "./datacare.js";
 import { initLock } from "./lock.js";
 import { api } from "./api.js";
 import { todayStr } from "./util.js";
@@ -23,6 +24,7 @@ const ROUTES = {
   "/stats": ["stats", renderStats],
   "/habits": ["habits", renderHabits],
   "/mehr": ["mehr", renderSettings],
+  "/daten": ["daten", renderDataCare],
   "/motivation": ["motivation", renderMotivation],
   "/timer": ["timer", renderTimer],
   "/suche": ["suche", renderSearchPage],
@@ -56,7 +58,7 @@ async function route() {
   const { path, params } = parseHash();
   const [name, render] = ROUTES[path];
   const mine = ++token;
-  const moreNames = ["groups", "timer", "mehr", "suche"];
+  const moreNames = ["groups", "timer", "mehr", "suche", "daten"];
   document.querySelectorAll(".nav a, .nav button").forEach((a) => {
     const on = a.dataset.tab === name || (a.dataset.tab === "mehr" && moreNames.includes(name) && window.matchMedia("(max-width: 960px)").matches);
     if (on) a.setAttribute("aria-current", "page");

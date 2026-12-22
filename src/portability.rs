@@ -244,6 +244,7 @@ fn csv_cell(v: &str) -> String {
 }
 
 pub async fn export(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Query(q): Query<ExportQuery>) -> AppResult<Response> {
+    crate::datacare::touch_meta(&s.db, &format!("last_export:{}", u.id)).await;
     let list = habits::list_habits(&s.db, u.id, true).await?;
     let cats: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM categories WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?.into_iter().collect();
     let goals: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>("SELECT id, title FROM goals WHERE user_id = ?").bind(u.id).fetch_all(&s.db).await?.into_iter().collect();
@@ -324,6 +325,9 @@ pub struct ImportBody {
     #[serde(default)]
     format: String,
     habits: Vec<ExportHabit>,
+    /// Nur prüfen und zählen, nichts schreiben (Vorschau).
+    #[serde(default)]
+    dry_run: bool,
 }
 
 async fn find_or_create(db: &sqlx::SqlitePool, user_id: i64, table: &str, col: &str, name: &str, cache: &mut HashMap<String, i64>) -> AppResult<i64> {
@@ -344,6 +348,55 @@ async fn find_or_create(db: &sqlx::SqlitePool, user_id: i64, table: &str, col: &
     Ok(id)
 }
 
+fn to_input(f: HabitFields, type_ids: &HashMap<String, i64>) -> HabitInput {
+    HabitInput {
+        title: f.title,
+        icon: f.icon,
+        color: f.color,
+        category_id: None,
+        goal_id: None,
+        freq: f.freq,
+        per_week: f.per_week,
+        weekdays: f.weekdays,
+        reminder_time: f.reminder_time,
+        reminder_days: f.reminder_days,
+        archived: f.archived,
+        kind: f.kind,
+        target: f.target,
+        unit: f.unit,
+        reminder_extra: f.reminder_extra,
+        reminder_lead: f.reminder_lead,
+        after_id: None,
+        windows: f
+            .windows
+            .into_iter()
+            .filter_map(|w| Some(habits::Window { day_type_id: *type_ids.get(&w.day_type.trim().to_lowercase())?, from: w.from, to: w.to }))
+            .collect(),
+        nudge: f.nudge,
+        mode: f.mode,
+        minimal: f.minimal,
+        minimal_target: f.minimal_target,
+        priority: f.priority,
+        interval_days: f.interval_days,
+        end_date: f.end_date,
+        steps: f.steps,
+    }
+}
+
+fn validate_check(c: &ExportCheck, limit: NaiveDate) -> AppResult<NaiveDate> {
+    let day = habits::parse_day(&c.day)?;
+    if day > limit || day.year() < 2000 {
+        return Err(AppError::BadRequest(format!("Datum {} ist nicht erlaubt.", c.day)));
+    }
+    if !["done", "part", "skip", "none"].contains(&c.status.as_str()) {
+        return Err(AppError::BadRequest("Unbekannter Status im Eintrag.".into()));
+    }
+    if c.value.is_some_and(|v| !v.is_finite() || !(0.0..=1_000_000.0).contains(&v)) {
+        return Err(AppError::BadRequest("Ungültiger Wert im Eintrag.".into()));
+    }
+    Ok(day)
+}
+
 /// Adds the habits of an export. Habits with the same title are kept, their entries are merged
 /// (the imported entry wins on the same day).
 pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(body): Json<ImportBody>) -> AppResult<Json<Value>> {
@@ -359,44 +412,51 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
     let (mut created, mut matched, mut checks) = (0u32, 0u32, 0u32);
     let (mut cat_cache, mut goal_cache) = (HashMap::new(), HashMap::new());
     let mut new_ids = Vec::new();
+    let dry = body.dry_run;
+    let mut preview = Vec::new();
+    let (mut c_new, mut c_changed, mut c_same) = (0u32, 0u32, 0u32);
     for eh in body.habits {
+        if dry {
+            let title = eh.input.title.trim().to_string();
+            let known = existing.get(&title.to_lowercase()).copied();
+            if known.is_none() {
+                to_input(eh.input, &type_ids).validate()?;
+            }
+            let have: HashMap<String, (String, Option<f64>, String)> = match known {
+                Some(id) => sqlx::query_as::<_, (String, String, Option<f64>, String)>("SELECT day, status, value, note FROM checks WHERE habit_id = ?")
+                    .bind(id)
+                    .fetch_all(&s.db)
+                    .await?
+                    .into_iter()
+                    .map(|(d, st, v, n)| (d, (st, v, n)))
+                    .collect(),
+                None => HashMap::new(),
+            };
+            let (mut n_new, mut n_changed, mut n_same) = (0u32, 0u32, 0u32);
+            for c in &eh.checks {
+                let day = habits::fmt(validate_check(c, limit)?);
+                let note: String = c.note.trim().chars().take(NOTE_MAX).collect();
+                match have.get(&day) {
+                    None => n_new += 1,
+                    Some((st, v, n)) if *st == c.status && *v == c.value && *n == note => n_same += 1,
+                    Some(_) => n_changed += 1,
+                }
+            }
+            if known.is_some() {
+                matched += 1;
+            } else {
+                created += 1;
+            }
+            (c_new, c_changed, c_same) = (c_new + n_new, c_changed + n_changed, c_same + n_same);
+            preview.push(json!({ "title": title, "new": known.is_none(), "new_checks": n_new, "changed": n_changed, "same": n_same }));
+            continue;
+        }
         let f = eh.input;
         let id = if let Some(id) = existing.get(&f.title.trim().to_lowercase()) {
             matched += 1;
             *id
         } else {
-            let mut input = HabitInput {
-                title: f.title,
-                icon: f.icon,
-                color: f.color,
-                category_id: None,
-                goal_id: None,
-                freq: f.freq,
-                per_week: f.per_week,
-                weekdays: f.weekdays,
-                reminder_time: f.reminder_time,
-                reminder_days: f.reminder_days,
-                archived: f.archived,
-                kind: f.kind,
-                target: f.target,
-                unit: f.unit,
-                reminder_extra: f.reminder_extra,
-                reminder_lead: f.reminder_lead,
-                after_id: None,
-                windows: f
-                    .windows
-                    .into_iter()
-                    .filter_map(|w| Some(habits::Window { day_type_id: *type_ids.get(&w.day_type.trim().to_lowercase())?, from: w.from, to: w.to }))
-                    .collect(),
-                nudge: f.nudge,
-                mode: f.mode,
-                minimal: f.minimal,
-                minimal_target: f.minimal_target,
-                priority: f.priority,
-                interval_days: f.interval_days,
-                end_date: f.end_date,
-                steps: f.steps,
-            };
+            let mut input = to_input(f, &type_ids);
             input.validate()?;
             if let Some(c) = eh.category.as_deref().filter(|c| !c.trim().is_empty()) {
                 input.category_id = Some(find_or_create(&s.db, u.id, "categories", "name", c, &mut cat_cache).await?);
@@ -412,16 +472,7 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         };
         let mut tx = s.db.begin().await?;
         for c in eh.checks {
-            let day = habits::parse_day(&c.day)?;
-            if day > limit || day.year() < 2000 {
-                return Err(AppError::BadRequest(format!("Datum {} ist nicht erlaubt.", c.day)));
-            }
-            if !["done", "part", "skip", "none"].contains(&c.status.as_str()) {
-                return Err(AppError::BadRequest("Unbekannter Status im Eintrag.".into()));
-            }
-            if c.value.is_some_and(|v| !v.is_finite() || !(0.0..=1_000_000.0).contains(&v)) {
-                return Err(AppError::BadRequest("Ungültiger Wert im Eintrag.".into()));
-            }
+            let day = validate_check(&c, limit)?;
             let note: String = c.note.trim().chars().take(NOTE_MAX).collect();
             sqlx::query(
                 "INSERT INTO checks (habit_id, day, status, value, note) VALUES (?, ?, ?, ?, ?)
@@ -438,9 +489,13 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         }
         tx.commit().await?;
     }
+    if dry {
+        return Ok(Json(json!({ "dry_run": true, "created": created, "matched": matched, "new_checks": c_new, "changed": c_changed, "same": c_same, "habits": preview })));
+    }
     if !new_ids.is_empty() {
         spawn_sync(&s, &u, new_ids);
     }
+    crate::api::invalidate_stats(&s, u.id).await;
     Ok(Json(json!({ "created": created, "matched": matched, "checks": checks })))
 }
 
@@ -459,6 +514,7 @@ pub async fn backup(State(s): State<AppState>, Extension(u): Extension<CurrentUs
     let bytes = tokio::fs::read(&tmp).await;
     let _ = tokio::fs::remove_file(&tmp).await;
     let bytes = bytes.map_err(anyhow::Error::from)?;
+    crate::datacare::touch_meta(&s.db, "last_backup").await;
     let name = format!("habits-{}.sqlite", habits::fmt(habits::today()));
     let mut res = bytes.into_response();
     res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.sqlite3"));

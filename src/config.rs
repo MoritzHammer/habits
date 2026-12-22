@@ -38,6 +38,8 @@ pub struct Config {
     pub outbound_allow: Vec<String>,
     /// Benutzernamen mit Admin-Rechten (z. B. für /api/backup). Leer = erster Nutzer (id = 1).
     pub admin_users: Vec<String>,
+    /// Nur lesend eingebundener Ordner der Backup-Skripte (BACKUP_DIR), für die Anzeige „letzte Sicherung“.
+    pub backup_dir: Option<PathBuf>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -96,6 +98,7 @@ impl Config {
             public_url: var("PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
             outbound_allow: var("OUTBOUND_ALLOW").map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
             admin_users: var("ADMIN_USERS").map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
+            backup_dir: var("BACKUP_DIR").map(PathBuf::from),
         })
     }
 
@@ -119,6 +122,7 @@ impl Config {
             public_url: None,
             outbound_allow: vec![],
             admin_users: vec![],
+            backup_dir: None,
         }
     }
 }

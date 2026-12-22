@@ -15,6 +15,7 @@ import { seg, toggle } from "./settings-ui.js";
 import { notifyBoxes } from "./settings-notify.js";
 import { accessBoxes } from "./settings-access.js";
 import { subsBox } from "./settings-subs.js";
+import { importPreviewSheet } from "./datacare.js";
 
 export async function renderSettings(root, params = new URLSearchParams()) {
   let me, st;
@@ -56,8 +57,12 @@ export async function renderSettings(root, params = new URLSearchParams()) {
     const text = await file.text();
     try { data = JSON.parse(text); } catch { data = csvToImport(text); }
     if (!data) { toast("Die Datei ist weder JSON noch eine bekannte CSV (Loop Checkmarks.csv, eigener Export)"); return; }
-    const r = await guard(() => api.post("/api/import", data));
-    if (r) { haptics.success(); toast(`${r.created} neu, ${r.matched} vorhanden, ${r.checks} Einträge`); }
+    const preview = await guard(() => api.post("/api/import", { ...data, dry_run: true }));
+    if (!preview) return;
+    importPreviewSheet(preview, async () => {
+      const r = await guard(() => api.post("/api/import", data));
+      if (r) { haptics.success(); toast(`${r.created} neu, ${r.matched} vorhanden, ${r.checks} Einträge`); }
+    });
   } });
 
 
@@ -164,9 +169,10 @@ export async function renderSettings(root, params = new URLSearchParams()) {
         h("a", { class: "btn", href: "/api/export", download: "" }, "Export als JSON"),
         h("a", { class: "btn", href: "/api/export?format=csv", download: "" }, "Export als CSV"),
         me.is_admin ? h("a", { class: "btn", href: "/api/backup", download: "" }, "SQLite-Sicherung") : null,
-        h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Importieren (JSON, Loop-CSV)")),
+        h("button", { type: "button", class: "btn", onclick: () => importInput.click() }, "Importieren (JSON, Loop-CSV)"),
+        h("a", { class: "btn", href: "#/daten" }, "Datenpflege")),
       importInput,
-      h("p", { class: "hint" }, "Beim Import bleiben vorhandene Habits mit gleichem Namen erhalten, ihre Einträge werden ergänzt.")),
+      h("p", { class: "hint" }, "Vor dem Import siehst du eine Vorschau. Vorhandene Habits mit gleichem Namen bleiben erhalten, ihre Einträge werden ergänzt, am selben Tag gewinnt die Datei. Unter „Datenpflege“ findest du Aufräumen, Zusammenführen und die Eintragsliste.")),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Apple Health"), healthMapPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Bibliothek verknüpfen"), libraryPanel()),
     h("section", { class: "panel stack-sm" }, h("h2", { class: "panel-title" }, "Widgets einbetten"), keyBox,
