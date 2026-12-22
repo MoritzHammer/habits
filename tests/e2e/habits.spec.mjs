@@ -1,4 +1,4 @@
-import { test, expect, ymd, mkHabit, dayTypes } from './fixtures.mjs';
+import { test, expect, ymd, mkHabit, dayTypes, openSection } from './fixtures.mjs';
 
 test.describe('Habits verwalten', () => {
   test('Anlegen mit Rhythmus, Erinnerung, Kategorie und Ziel im Editor', async ({ page, request }) => {
@@ -8,6 +8,7 @@ test.describe('Habits verwalten', () => {
     await page.getByRole('button', { name: 'X pro Woche' }).click();
     await expect(page.getByLabel('Wie oft pro Woche')).toBeVisible();
     await page.getByLabel('Wie oft pro Woche').fill('3');
+    await openSection(page, 'Erinnerungen & Routine');
     await page.getByLabel('Uhrzeit der Erinnerung').fill('07:30');
     await expect(page.getByLabel('Vorlaufzeit')).toBeVisible();
     await page.getByRole('button', { name: 'Speichern' }).click();
@@ -79,6 +80,8 @@ test.describe('Habits verwalten', () => {
     const { by } = await dayTypes(request);
     await page.goto('/#/habits?neu=1');
     await page.locator('#f-title').fill('Büro-Habit');
+    await openSection(page, 'Erinnerungen & Routine');
+        await page.getByRole('button', { name: 'Zeiten je Tagestyp anpassen' }).click();
     await page.getByLabel('Arbeitstag, von').fill('18:00');
     await page.getByLabel('Arbeitstag, bis').fill('19:00');
     await page.getByRole('button', { name: 'Speichern' }).click();
@@ -87,15 +90,14 @@ test.describe('Habits verwalten', () => {
     expect(h.windows).toEqual([{ day_type_id: by.Arbeitstag.id, from: '18:00', to: '19:00' }]);
   });
 
-  test('Zeitfenster mit einem Knopf für alle Tagestypen übernehmen', async ({ page, request }) => {
+  test('Eine Zeit gilt für alle Tagestypen', async ({ page, request }) => {
     const { types } = await dayTypes(request);
     await page.goto('/#/habits?neu=1');
     await page.locator('#f-title').fill('Überall');
-    await page.getByRole('button', { name: 'Für alle Tagestypen übernehmen' }).click();
-    await expect(page.getByText('Trage zuerst')).toBeVisible();
-    await page.getByLabel('Arbeitstag, von').fill('07:30');
-    await page.getByLabel('Arbeitstag, bis').fill('08:00');
-    await page.getByRole('button', { name: 'Für alle Tagestypen übernehmen' }).click();
+    await openSection(page, 'Erinnerungen & Routine');
+    await page.getByLabel('Zeitfenster von').fill('07:30');
+    await page.getByLabel('Zeitfenster bis').fill('08:00');
+    await page.getByRole('button', { name: 'Zeiten je Tagestyp anpassen' }).click();
     await expect(page.getByLabel('Frei, von')).toHaveValue('07:30');
     await expect(page.getByLabel('Krank, bis')).toHaveValue('08:00');
     await page.getByRole('button', { name: 'Speichern' }).click();
@@ -108,10 +110,13 @@ test.describe('Habits verwalten', () => {
   test('Ketten, Nachfrage und Minimalversion sind im Editor erreichbar', async ({ page, request }) => {
     await mkHabit(request, { title: 'Erst' });
     await page.goto('/#/habits?neu=1');
+    await openSection(page, 'Ordnung & Ziele');
     await expect(page.getByLabel('Kommt nach')).toBeVisible();
+    await openSection(page, 'Erinnerungen & Routine');
     await expect(page.getByText('Nachfragen, wenn offen')).toBeVisible();
     await page.getByRole('button', { name: 'Zahl' }).click();
     await expect(page.getByLabel('Tagesziel')).toBeVisible();
+    await openSection(page, 'Checkliste & Zeitrahmen');
     await expect(page.getByLabel('Mindestwert')).toBeVisible();
   });
 
@@ -151,6 +156,7 @@ test.describe('Habits verwalten', () => {
     await request.post('/api/period-goals', { data: { period: 'year', habit_id: gym.id, target: 100 } });
     await page.goto(`/#/habits?bearbeiten=${gym.id}`);
     const dlg = page.getByRole('dialog');
+    await openSection(page, 'Motivation & Teilen');
     await expect(dlg.getByText('Summe nachtragen')).toBeVisible();
     await dlg.locator('#bf-count').fill('35');
     await dlg.getByRole('button', { name: 'Dieses Jahr' }).click();
