@@ -178,8 +178,10 @@ test.describe('Bibliothek verknüpfen', () => {
     await page.getByLabel('Widget-Schlüssel der Bibliothek').fill(lib.state.key);
     await page.getByRole('button', { name: 'Verknüpfen' }).click();
     await expect(page.getByText(/Verbunden\. Heute gelesen: 0 Seiten, aktuelles Buch: Dune/)).toBeVisible();
-    await page.getByRole('switch', { name: /Lesen aus der Bibliothek abhaken/ }).check();
+    await page.locator('#lib-habit').selectOption({ label: 'Lesen' });
+    await page.locator('#lib-habit').locator('xpath=ancestor::div[contains(@class,"stack-sm")][1]').getByRole('button', { name: 'Zuordnen' }).click();
     await expect.poll(async () => (await (await request.get('/api/library')).json()).habits.length).toBe(1);
+    await page.getByText('Zugangsdaten und Abgleich').click();
     await page.getByRole('button', { name: 'Trennen' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Trennen' }).click();
     await expect.poll(async () => (await (await request.get('/api/library')).json()).linked).toBe(false);
