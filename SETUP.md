@@ -357,6 +357,8 @@ Als **Automation** (Kurzbefehle-App, Zeit des Tages, "Vor Ausführen fragen" aus
 
 Gesichert werden muss alles in `/data`: die Datenbank `habits.sqlite` und die Schlüsseldateien `secret.key` (verschlüsselt Radicale-Passwort und Kalender-Abos, entfällt bei gesetzter Umgebungsvariable `SECRET_KEY`) und `ntfy.key` (signiert die Knöpfe in ntfy). Die Datenbank im WAL-Modus nie einfach mit `cp` kopieren, das kann eine kaputte Sicherung ergeben. `sqlite3 .backup` ist dagegen auch bei laufender App konsistent.
 
+Anzeige in der App: Mit `BACKUP_DIR` (Ordner der Cron-Sicherungen, im Container nur lesend eingebunden, z. B. `/srv/backups/habits:/backups:ro` mit `BACKUP_DIR=/backups`) zeigt Mehr, Datenpflege, Überblick das Alter der neuesten `.sqlite`-Datei und warnt, wenn die letzte Sicherung älter als 7 Tage ist. Ohne die Variable zählt nur der Download der SQLite-Sicherung in der App.
+
 Eingebaute Hilfe: Export unter Mehr liefert deine eigenen Habits als Datei. Das ist kein Ersatz für die Server-Sicherung, weil Gruppen, Schlüssel und andere Konten fehlen.
 
 ### 20.1 Täglich per Cron
@@ -397,3 +399,15 @@ docker compose start habits
 ```
 
 Die alten `-wal`- und `-shm`-Dateien müssen vorher weg, sonst mischt SQLite sie in die wiederhergestellte Datei. Fehlen die Schlüssel, startet die App trotzdem: ntfy-Knöpfe in alten Nachrichten gehen dann nicht mehr, und Radicale-Passwort und Kalender-Abos müssen neu eingetragen werden.
+
+## 21. Datenpflege
+
+Unter Mehr, Datenpflege (`#/daten`) gibt es fünf Reiter:
+
+- **Überblick:** Zahl der Habits, Einträge und Notizen, Größe der Datenbank (nur Admins), Alter des letzten Exports und der letzten Sicherung samt Warnung.
+- **Einträge:** Suche über Zeitraum, Habit, Status und Notiztext. Mehrere Einträge lassen sich gesammelt löschen, auf einen Status setzen, um Tage verschieben (z. B. nach einem Zeitzonenfehler) oder von Notizen befreien.
+- **Dubletten:** Habits mit gleichem Namen, und zwei beliebige Habits lassen sich zusammenführen. Am selben Tag gewinnt der bessere Status, Notizen werden verbunden, Pausen und Nachträge wandern mit. Gemeinsame Habits aus Gruppen sind ausgenommen.
+- **Aufräumen:** Lange archivierte Habits, nie benutzte Habits (werden archiviert), leere Kategorien und Ziele, ungenutzte Schlüssel, alte Push-Protokolle. Jede Aktion prüft der Server vor dem Löschen noch einmal.
+- **Status:** Zustand von Radicale (Fehler je Habit), Kalender-Abos, Bibliothek, ntfy und Web-Push. Adressen der Abos werden nie angezeigt.
+
+Der Import zeigt vor dem Schreiben eine Vorschau (neue Habits, neue, überschriebene und gleiche Einträge).

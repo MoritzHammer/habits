@@ -1,4 +1,4 @@
-use crate::backfill;
+use crate::{backfill, datacare};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -107,6 +107,13 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/calendar", get(portability::calendar))
         .route("/api/account", delete(account::delete))
         .route("/api/export", get(portability::export))
+        .route("/api/data/overview", get(datacare::overview))
+        .route("/api/data/status", get(datacare::status))
+        .route("/api/data/duplicates", get(datacare::duplicates))
+        .route("/api/data/merge", post(datacare::merge))
+        .route("/api/data/cleanup", get(datacare::cleanup_list).post(datacare::cleanup_run))
+        .route("/api/data/entries", get(datacare::entries))
+        .route("/api/data/entries/bulk", post(datacare::entries_bulk))
         .route("/api/backup", get(portability::backup))
         .route("/api/import", post(portability::import).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/api/widget-data", get(widget_data))
@@ -336,11 +343,9 @@ async fn update_habit(State(s): State<AppState>, Extension(u): Extension<Current
     Ok(Json(habits::get_habit(&s.db, u.id, id).await?))
 }
 
-async fn delete_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<StatusCode> {
-    let h = habits::get_habit(&s.db, u.id, id).await?;
-    sqlx::query("DELETE FROM habits WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
-    // Remove the calendar event of the deleted habit in the background.
-    let reminder = ReminderHabit { uid: h.uid, title: h.title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
+/// Entfernt das Kalenderereignis eines gelöschten Habits im Hintergrund.
+pub(crate) fn remove_calendar_event(s: &AppState, u: &CurrentUser, uid: String, title: String) {
+    let reminder = ReminderHabit { uid, title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
     let (state, user) = (s.clone(), u.clone());
     tokio::spawn(async move {
         if let Ok(Some(t)) = target_for(&state, &user).await {
@@ -349,6 +354,12 @@ async fn delete_habit(State(s): State<AppState>, Extension(u): Extension<Current
             }
         }
     });
+}
+
+async fn delete_habit(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    let h = habits::get_habit(&s.db, u.id, id).await?;
+    sqlx::query("DELETE FROM habits WHERE id = ? AND user_id = ?").bind(id).bind(u.id).execute(&s.db).await?;
+    remove_calendar_event(&s, &u, h.uid, h.title);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -604,7 +615,7 @@ async fn stats(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, 
     Ok(Json(habits::stats(&s.db, u.id, q.year, &f).await?))
 }
 
-async fn invalidate_stats(s: &AppState, user_id: i64) {
+pub(crate) async fn invalidate_stats(s: &AppState, user_id: i64) {
     s.stats_cache.write().await.retain(|k, _| k.0 != user_id);
 }
 

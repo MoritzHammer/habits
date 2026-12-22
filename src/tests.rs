@@ -1654,3 +1654,139 @@ async fn timezone_and_stats_bundle() {
     assert!(sb["stats"]["year"] == 2025);
     assert!(sb["widget"].is_object());
 }
+
+fn imp(habits: Value) -> Value {
+    json!({ "format": "habits", "habits": habits })
+}
+
+#[tokio::test]
+async fn import_preview_counts_without_writing() {
+    let app = app().await;
+    let data = imp(json!([{ "title": "Lesen", "checks": [{"day": "2025-03-01"}, {"day": "2025-03-02", "note": "a"}] }]));
+    let mut dry = data.clone();
+    dry["dry_run"] = json!(true);
+    let (st, p) = call(&app, Method::POST, "/api/import", Some(dry.clone())).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((p["created"].as_i64(), p["new_checks"].as_i64()), (Some(1), Some(2)));
+    let (_, list) = call(&app, Method::GET, "/api/habits", None).await;
+    assert_eq!(list.as_array().map(|a| a.len()), Some(0), "die Vorschau legt nichts an");
+    call(&app, Method::POST, "/api/import", Some(data)).await;
+    // Zweiter Lauf: ein Eintrag gleich, einer geändert, einer neu.
+    let again = json!({ "format": "habits", "dry_run": true, "habits": [{ "title": "lesen", "checks": [{"day": "2025-03-01"}, {"day": "2025-03-02", "note": "b"}, {"day": "2025-03-03"}] }] });
+    let (_, p) = call(&app, Method::POST, "/api/import", Some(again)).await;
+    assert_eq!((p["matched"].as_i64(), p["same"].as_i64(), p["changed"].as_i64(), p["new_checks"].as_i64()), (Some(1), Some(1), Some(1), Some(1)));
+}
+
+async fn habit_id(app: &Router, title: &str) -> i64 {
+    let (_, list) = call(app, Method::GET, "/api/habits", None).await;
+    list.as_array().unwrap().iter().find(|h| h["title"] == title).unwrap()["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn merge_combines_entries_and_removes_the_source() {
+    let app = app().await;
+    call(&app, Method::POST, "/api/import", Some(imp(json!([
+        { "title": "Lesen", "checks": [{"day": "2025-03-01", "status": "skip"}, {"day": "2025-03-02"}] },
+        { "title": "Lesen!", "checks": [{"day": "2025-03-01", "note": "ja"}, {"day": "2025-03-05"}] },
+    ])))).await;
+    let (a, b) = (habit_id(&app, "Lesen").await, habit_id(&app, "Lesen!").await);
+    let (_, d) = call(&app, Method::GET, "/api/data/duplicates", None).await;
+    assert_eq!(d["groups"].as_array().unwrap().len(), 1);
+    let (st, _) = call(&app, Method::POST, "/api/data/merge", Some(json!({"from_id": a, "into_id": a}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, r) = call(&app, Method::POST, "/api/data/merge", Some(json!({"from_id": a, "into_id": b}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((r["moved"].as_i64(), r["merged"].as_i64()), (Some(1), Some(1)));
+    let (_, e) = call(&app, Method::GET, &format!("/api/data/entries?habit={b}"), None).await;
+    assert_eq!(e["total"], 3);
+    let first = e["items"].as_array().unwrap().iter().find(|i| i["day"] == "2025-03-01").unwrap();
+    assert_eq!((first["status"].as_str(), first["note"].as_str()), (Some("done"), Some("ja")), "der bessere Status gewinnt, Notizen bleiben");
+    let (st, _) = call(&app, Method::GET, &format!("/api/habits/{a}"), None).await;
+    assert_ne!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn bulk_entries_filter_shift_and_delete() {
+    let app = app().await;
+    call(&app, Method::POST, "/api/import", Some(imp(json!([{ "title": "Lesen", "checks": [{"day": "2025-03-01"}, {"day": "2025-03-02", "note": "x"}, {"day": "2025-03-03"}] }])))).await;
+    let id = habit_id(&app, "Lesen").await;
+    let (_, e) = call(&app, Method::GET, "/api/data/entries?note=1", None).await;
+    assert_eq!(e["total"], 1);
+    let (_, e) = call(&app, Method::GET, "/api/data/entries?from=2025-03-02&q=lesen", None).await;
+    assert_eq!(e["total"], 2);
+    let items = json!([{"habit_id": id, "day": "2025-03-02"}, {"habit_id": id, "day": "2025-03-03"}]);
+    let (st, r) = call(&app, Method::POST, "/api/data/entries/bulk", Some(json!({"items": items, "action": "shift", "days": 1}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r["changed"], 2);
+    let (_, e) = call(&app, Method::GET, "/api/data/entries", None).await;
+    let days: Vec<&str> = e["items"].as_array().unwrap().iter().map(|i| i["day"].as_str().unwrap()).collect();
+    assert_eq!(days, vec!["2025-03-04", "2025-03-03", "2025-03-01"]);
+    let (_, r) = call(&app, Method::POST, "/api/data/entries/bulk", Some(json!({"items": [{"habit_id": id, "day": "2025-03-04"}], "action": "delete"}))).await;
+    assert_eq!(r["changed"], 1);
+    let (st, _) = call(&app, Method::POST, "/api/data/entries/bulk", Some(json!({"items": [], "action": "delete"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn cleanup_lists_candidates_and_only_touches_listed_ids() {
+    let (app, db) = app_with_db().await;
+    call(&app, Method::POST, "/api/categories", Some(json!({"name": "Leer", "color": "blue"}))).await;
+    call(&app, Method::POST, "/api/import", Some(imp(json!([{ "title": "Alt", "archived": true, "checks": [{"day": "2020-01-01"}] }, { "title": "Neu", "checks": [{"day": "2025-01-01"}] }])))).await;
+    let (alt, neu) = (habit_id(&app, "Alt").await, habit_id(&app, "Neu").await);
+    let (_, c) = call(&app, Method::GET, "/api/data/cleanup", None).await;
+    assert_eq!(c["idle_archived"].as_array().unwrap().len(), 1);
+    assert_eq!(c["empty_categories"].as_array().unwrap().len(), 1);
+    // Ein aktives Habit lässt sich so nicht löschen, auch wenn die ID mitgeschickt wird.
+    let (_, r) = call(&app, Method::POST, "/api/data/cleanup", Some(json!({"kind": "idle_archived", "ids": [alt, neu]}))).await;
+    assert_eq!(r["affected"], 1);
+    assert!(habit_id(&app, "Neu").await == neu);
+    let (st, _) = call(&app, Method::POST, "/api/data/cleanup", Some(json!({"kind": "alles"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits").fetch_one(&db).await.unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn data_endpoints_never_touch_other_users_data() {
+    let (app, db) = app_with_db().await;
+    // Das Konto des Testers entsteht beim ersten Aufruf.
+    call(&app, Method::GET, "/api/today", None).await;
+    sqlx::query("INSERT INTO users (id, username) VALUES (99, 'mallory')").execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO habits (id, user_id, uid, title, start_date) VALUES (900, 99, 'u900', 'Fremd', '2025-01-01'), (901, 99, 'u901', 'Fremd', '2025-01-01')").execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO checks (habit_id, day) VALUES (900, '2025-01-02')").execute(&db).await.unwrap();
+    call(&app, Method::POST, "/api/import", Some(imp(json!([{ "title": "Meins", "checks": [{"day": "2025-03-01"}] }])))).await;
+    let mine = habit_id(&app, "Meins").await;
+    for (from, into) in [(900, mine), (mine, 900), (900, 901)] {
+        let (st, _) = call(&app, Method::POST, "/api/data/merge", Some(json!({"from_id": from, "into_id": into}))).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "Zusammenführen mit {from} und {into}");
+    }
+    let (_, r) = call(&app, Method::POST, "/api/data/entries/bulk", Some(json!({"items": [{"habit_id": 900, "day": "2025-01-02"}], "action": "delete"}))).await;
+    assert_eq!(r["changed"], 0);
+    let (_, e) = call(&app, Method::GET, "/api/data/entries?habit=900", None).await;
+    assert_eq!(e["total"], 0);
+    let (_, r) = call(&app, Method::POST, "/api/data/cleanup", Some(json!({"kind": "never_used", "ids": [900, 901]}))).await;
+    assert_eq!(r["affected"], 0);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM habits WHERE user_id = 99").fetch_one(&db).await.unwrap();
+    let c: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checks WHERE habit_id = 900").fetch_one(&db).await.unwrap();
+    assert_eq!((n, c), (2, 1));
+    for uri in ["/api/habits/900", "/api/habits/900/stats", "/api/habits/900/group"] {
+        let (st, _) = call(&app, Method::GET, uri, None).await;
+        assert!(st == StatusCode::NOT_FOUND || st == StatusCode::FORBIDDEN || st == StatusCode::METHOD_NOT_ALLOWED, "{uri}: {st}");
+    }
+}
+
+#[tokio::test]
+async fn overview_and_status_report_without_secrets() {
+    let app = app().await;
+    call(&app, Method::POST, "/api/import", Some(imp(json!([{ "title": "Lesen", "checks": [{"day": "2025-03-01", "note": "x"}] }])))).await;
+    let (_, o) = call(&app, Method::GET, "/api/data/overview", None).await;
+    assert_eq!((o["habits"].as_i64(), o["checks"].as_i64(), o["notes"].as_i64()), (Some(1), Some(1), Some(1)));
+    assert!(o["db_bytes"].as_i64().unwrap() > 0, "lokaler Modus ist Admin");
+    assert!(o["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("Sicherung")));
+    call(&app, Method::GET, "/api/export", None).await;
+    let (_, o) = call(&app, Method::GET, "/api/data/overview", None).await;
+    assert_eq!(o["last_export"], "heute");
+    let (st, s) = call(&app, Method::GET, "/api/data/status", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(s["radicale"]["errors"].as_array().unwrap().is_empty());
+}

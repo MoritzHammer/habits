@@ -6,6 +6,7 @@ const TARGETS = [
   ["#/groups", "Gruppen", "Serien teilen"],
   ["#/timer", "Timer", "Fokuszeit"],
   ["#/suche", "Suche", "Finden"],
+  ["#/daten", "Datenpflege", "Aufräumen"],
   ["#/mehr", "Einstellungen", "Alles andere"],
 ];
 

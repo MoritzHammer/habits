@@ -59,6 +59,11 @@ test.describe('Timer, Zusammenhänge, Import', () => {
   test('Importieren per Dateiwahl: Loop-CSV in den Einstellungen', async ({ page, request }) => {
     await page.goto('/#/mehr?s=daten&sec=Daten sichern');
     await page.locator('input[type=file]').first().setInputFiles({ name: 'Checkmarks.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Meditieren\n2024-05-01,2\n2024-05-02,2\n') });
+    // Erst die Vorschau, nichts ist geschrieben.
+    await expect(page.getByRole('dialog', { name: 'Import prüfen' })).toBeVisible();
+    await expect(page.getByText(/1 neue Habit, 0 schon vorhanden/)).toBeVisible();
+    expect((await (await request.get('/api/habits')).json()).map((h) => h.title)).not.toContain('Meditieren');
+    await page.getByRole('button', { name: 'Importieren', exact: true }).click();
     await expect(page.getByText(/1 neu, 0 vorhanden, 2 Einträge/)).toBeVisible();
     expect((await (await request.get('/api/habits')).json()).map((h) => h.title)).toContain('Meditieren');
   });

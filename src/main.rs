@@ -7,6 +7,7 @@ mod backfill;
 mod caldav;
 mod goals;
 mod calsub;
+mod datacare;
 mod daytypes;
 mod effort;
 mod config;
