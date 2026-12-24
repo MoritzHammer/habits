@@ -9,6 +9,29 @@ use rust_embed::RustEmbed;
 #[folder = "web/"]
 struct Web;
 
+/// Prüfsumme über Namen und Inhalt aller Dateien. Ändert sich eine, bekommt jeder Browser die neue Version.
+fn version() -> String {
+    use sha2::{Digest, Sha256};
+    let mut names: Vec<_> = Web::iter().collect();
+    names.sort();
+    let mut hash = Sha256::new();
+    for name in names {
+        if let Some(file) = Web::get(&name) {
+            hash.update(name.as_bytes());
+            hash.update(file.metadata.sha256_hash());
+        }
+    }
+    hash.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Dateiliste für den Offline-Speicher des Service Workers, aus dem eingebetteten Ordner.
+fn shell_list() -> String {
+    let mut urls: Vec<String> = Web::iter().filter(|n| !matches!(n.as_ref(), "sw.js" | "index.html" | "widget/widget.html")).map(|n| format!("/{n}")).collect();
+    urls.push("/".into());
+    urls.sort();
+    serde_json::to_string(&urls).unwrap_or_else(|_| "[]".into())
+}
+
 pub async fn serve(path: &str) -> Response {
     serve_with_headers(path, None).await
 }
@@ -17,7 +40,8 @@ async fn serve_with_headers(path: &str, req_headers: Option<&HeaderMap>) -> Resp
     let Some(file) = Web::get(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let etag = format!("\"{}\"", hex::encode(file.metadata.sha256_hash()));
+    let is_sw = path == "sw.js";
+    let etag = if is_sw { format!("\"{}\"", version()) } else { format!("\"{}\"", hex::encode(file.metadata.sha256_hash())) };
     if let Some(inm) = req_headers.and_then(|h| h.get(header::IF_NONE_MATCH)).and_then(|v| v.to_str().ok()) {
         if inm.split(',').map(str::trim).any(|tag| tag == etag || tag == "*") {
             return ([(header::ETAG, etag)], StatusCode::NOT_MODIFIED).into_response();
@@ -35,7 +59,12 @@ async fn serve_with_headers(path: &str, req_headers: Option<&HeaderMap>) -> Resp
             (header::CACHE_CONTROL, cache.to_string()),
             (header::ETAG, etag),
         ],
-        file.data.into_owned(),
+        if is_sw {
+            // Version und Dateiliste kommen aus dem Inhalt aller Web-Dateien, nichts wird von Hand gezählt.
+            String::from_utf8_lossy(&file.data).replace("__KIT_VERSION__", &version()).replace("'__KIT_SHELL__'", &shell_list()).into_bytes()
+        } else {
+            file.data.into_owned()
+        },
     )
         .into_response()
 }

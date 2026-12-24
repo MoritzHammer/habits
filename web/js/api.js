@@ -11,7 +11,7 @@ export async function clearDataCache() {
   try {
     if (!("caches" in window)) return;
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith("habits-data-")).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k === "kit-data").map((k) => caches.delete(k)));
   } catch { /* Cache nicht verfügbar */ }
 }
 

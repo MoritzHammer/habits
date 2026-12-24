@@ -440,3 +440,24 @@ async fn templates_only_for_shared_habits_and_copy_without_reminders() {
     assert!(c["reminder_time"].is_null());
     assert_ne!(c["id"], a["id"]);
 }
+
+#[tokio::test]
+async fn service_worker_gets_version_and_file_list_from_the_content() {
+    let app = app().await;
+    let (st, sw) = body_text(&app, "/sw.js", &[]).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!sw.contains("__KIT_VERSION__") && !sw.contains("__KIT_SHELL__"), "Platzhalter nicht ersetzt");
+    assert!(sw.contains("/kit/js/sw-core.js"), "Kern fehlt");
+    // Die Dateiliste enthält die App-Dateien, aber weder sw.js noch index.html.
+    assert!(sw.contains("\"/js/app.js\"") && sw.contains("\"/css/app.css\""));
+    assert!(!sw.contains("\"/sw.js\"") && !sw.contains("\"/index.html\""));
+}
+
+#[tokio::test]
+async fn api_answers_carry_the_user_for_the_service_worker() {
+    let app = app().await;
+    let req = Request::builder().uri("/api/me").body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers().get("x-kit-user").is_some());
+}
