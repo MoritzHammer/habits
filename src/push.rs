@@ -137,7 +137,9 @@ async fn send_webpush(s: &AppState, user_id: i64, payload: &Value) -> usize {
         match r.body(bytes).send().await {
             Ok(res) if res.status().is_success() => ok += 1,
             Ok(res) if matches!(res.status().as_u16(), 404 | 410) => {
-                let _ = sqlx::query("DELETE FROM push_subs WHERE id = ?").bind(id).execute(&s.db).await;
+                if let Err(e) = sqlx::query("DELETE FROM push_subs WHERE id = ?").bind(id).execute(&s.db).await {
+                    tracing::warn!("Push-Abo {id} nicht entfernt: {e}");
+                }
             }
             Ok(res) => tracing::warn!("Push abgelehnt: {}", res.status()),
             Err(e) => tracing::warn!("Push nicht gesendet: {e}"),

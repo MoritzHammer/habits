@@ -95,7 +95,7 @@ export function accessBoxes(st) {
     const base = location.origin;
     for (const [art, label] of [["heute", "Heute"], ["streak", "Serien"], ["woche", "Woche"], ["heatmap", "Aktivität"]]) {
       const src = `${base}/widget/${art}?key=${key}`;
-      const code = `<iframe src="${src}" width="320" height="${art === "heatmap" ? 220 : 180}" style="border:0"></iframe>`;
+      const code = `<iframe src="${src}" width="320" height="${art === "heatmap" ? 220 : 180}" style="border:0"></iframe>`; // kit-ok: Text zum Kopieren, kein Element
       keyBox.append(h("div", { class: "stack-sm" },
         h("div", { class: "row row--between" }, h("span", { class: "panel-title" }, label),
           h("button", { type: "button", class: "btn btn--sm", onclick: async () => { try { await navigator.clipboard.writeText(code); toast("Code kopiert"); } catch { toast("Kopieren nicht möglich"); } } }, "Code kopieren")),

@@ -353,7 +353,7 @@ pub async fn remove_member(State(s): State<AppState>, Extension(u): Extension<Cu
 pub async fn rotate_code(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Path(id): Path<i64>) -> AppResult<Json<serde_json::Value>> {
     let m = managed(&s, &u, id).await?;
     let new = crate::widget::new_key()?[..16].to_string();
-    let mut tx = s.db.begin().await?;
+    let mut tx = crate::state::begin_write(&s.db).await?;
     sqlx::query("UPDATE habits SET share_code = ? WHERE share_code = ?").bind(&new).bind(&m.code).execute(&mut *tx).await?;
     sqlx::query("UPDATE habit_groups SET code = ? WHERE code = ?").bind(&new).bind(&m.code).execute(&mut *tx).await?;
     sqlx::query("UPDATE cheers SET code = ? WHERE code = ?").bind(&new).bind(&m.code).execute(&mut *tx).await?;

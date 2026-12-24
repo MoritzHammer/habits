@@ -75,7 +75,9 @@ pub(crate) async fn user_for_token(s: &AppState, headers: &HeaderMap) -> AppResu
     let Some(token) = bearer else { return Err(AppError::Unauthorized("Authorization: Bearer <Schlüssel> fehlt.".into())) };
     let row: Option<(i64, i64)> = sqlx::query_as("SELECT id, user_id FROM api_tokens WHERE token_hash = ?").bind(hash(token)).fetch_optional(&s.db).await?;
     let Some((id, user_id)) = row else { return Err(AppError::Unauthorized("Der Schlüssel ist ungültig.".into())) };
-    let _ = sqlx::query("UPDATE api_tokens SET last_used = datetime('now') WHERE id = ?").bind(id).execute(&s.db).await;
+    if let Err(e) = sqlx::query("UPDATE api_tokens SET last_used = datetime('now') WHERE id = ?").bind(id).execute(&s.db).await {
+        tracing::warn!("last_used nicht gespeichert: {e}");
+    }
     Ok(user_id)
 }
 
