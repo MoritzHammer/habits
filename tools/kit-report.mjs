@@ -9,6 +9,7 @@ const detail = process.argv.includes('--detail');
 const perFile = {};
 for (const dir of ['web', 'src']) {
   for (const file of walk(`${app}${dir}`)) {
+    if (relative(app, file).startsWith('web/kit/')) continue;
     const ext = file.split('.').pop();
     if (!['css', 'js', 'html', 'rs'].includes(ext)) continue;
     const text = readFileSync(file, 'utf8');

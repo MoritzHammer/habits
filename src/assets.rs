@@ -24,7 +24,7 @@ async fn serve_with_headers(path: &str, req_headers: Option<&HeaderMap>) -> Resp
         }
     }
     let mime = mime_guess::from_path(path).first_or_octet_stream();
-    let cache = if path.starts_with("fonts/") || path.starts_with("icons/") {
+    let cache = if path.starts_with("kit/fonts/") || path.starts_with("icons/") {
         "public, max-age=2592000, immutable"
     } else {
         "no-cache"

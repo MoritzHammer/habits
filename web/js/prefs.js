@@ -35,6 +35,7 @@ export function applyTheme() {
   const t = prefs.theme;
   const dark = t === "night" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "night" : "day";
+  document.documentElement.classList.toggle("is-night", dark);
   const fav = document.getElementById("favicon-svg");
   if (fav) fav.setAttribute("href", `/icons/favicon-${dark ? "dark" : "light"}.svg?v=8`);
 }

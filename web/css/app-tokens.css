@@ -1,0 +1,25 @@
+/* Werte nur dieser App, die das Kit nicht kennt. Farben und Maße des Kits stehen in /kit/css/tokens.css. */
+:root {
+  --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
+  /* Kategoriefarben der Habits */
+  --orange: #D4570C; /* kit-ok: Kategoriefarbe */
+  --purple: #6B3FA0; /* kit-ok: Kategoriefarbe */
+  --teal: #0E7C86; /* kit-ok: Kategoriefarbe */
+  --pink: #C2337A; /* kit-ok: Kategoriefarbe */
+  --brown: #7A4B2A; /* kit-ok: Kategoriefarbe */
+  --gray: #6B6B6B; /* kit-ok: Kategoriefarbe */
+  --wrap-max: 100%; --pad: var(--wrap-pad); --sidebar-w: 272px; --nav-h: 5.25rem;
+  --heat-0: color-mix(in srgb, var(--ink) 7%, var(--paper));
+  --heat-1: color-mix(in srgb, var(--green) 28%, var(--paper));
+  --heat-2: color-mix(in srgb, var(--green) 52%, var(--paper));
+  --heat-3: color-mix(in srgb, var(--green) 76%, var(--paper));
+  --heat-4: var(--green);
+}
+:root.is-night {
+  --orange: #FF8A3D; /* kit-ok: Kategoriefarbe */
+  --purple: #B48CFF; /* kit-ok: Kategoriefarbe */
+  --teal: #3FCFD8; /* kit-ok: Kategoriefarbe */
+  --pink: #FF7DB8; /* kit-ok: Kategoriefarbe */
+  --brown: #C9996B; /* kit-ok: Kategoriefarbe */
+  --gray: #A8A8A8; /* kit-ok: Kategoriefarbe */
+}
