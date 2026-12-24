@@ -197,7 +197,7 @@ mod tests {
     async fn done_link_checks_one_habit_for_one_day_and_nothing_else() {
         let dir = std::env::temp_dir().join(format!("habits-ntfy-{}", ulid::Ulid::new()));
         std::fs::create_dir_all(&dir).unwrap();
-        let db = crate::open_db(&format!("sqlite://{}", dir.join("t.sqlite").display())).await.unwrap();
+        let db = crate::open_db(&dir).await.unwrap();
         let s = AppState::new(db.clone(), crate::config::Config::test());
         let uid: i64 = sqlx::query_scalar("INSERT INTO users (username) VALUES ('a') RETURNING id").fetch_one(&db).await.unwrap();
         let today = habits::fmt(habits::today());

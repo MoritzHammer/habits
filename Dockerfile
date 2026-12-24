@@ -4,6 +4,7 @@ WORKDIR /app
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 COPY Cargo.toml Cargo.lock* ./
+COPY kit ./kit
 RUN mkdir -p src && echo 'fn main() {}' > src/main.rs && mkdir -p web migrations \
     && cargo build --release --locked && rm -rf src
 COPY migrations ./migrations

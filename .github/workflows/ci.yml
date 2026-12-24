@@ -22,16 +22,15 @@ jobs:
       - name: JS-Syntax
         run: for f in $(find web -name '*.js'); do node --check --input-type=module < "$f" || exit 1; done
       - run: cargo test --locked
-  kit-bericht:
+  kit-regeln:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Kit-Regeln (nur Bericht)
-        run: node tools/kit-report.mjs
+      - name: Kit-Regeln und unveränderte Kit-Kopie
+        run: node kit/check.mjs
   e2e:
     runs-on: ubuntu-latest
     steps:

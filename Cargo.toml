@@ -10,6 +10,7 @@ publish = false
 anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 aes-gcm = "0.11"
+bauhaus-kit = { path = "kit/rust" }
 base64ct = { version = "1", features = ["alloc", "std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 hex = "0.4"

@@ -203,7 +203,7 @@ async fn home_is_the_app_for_signed_in_and_the_overview_for_everyone_else() {
     // Hinter Authelia ohne vertrauenswürdigen Proxy oder Benutzer-Header: die öffentliche Übersicht.
     let dir = std::env::temp_dir().join(format!("habits-test-{}", ulid::Ulid::new()));
     std::fs::create_dir_all(&dir).unwrap();
-    let db = open_db(&format!("sqlite://{}", dir.join("t.sqlite").display())).await.unwrap();
+    let db = open_db(&dir).await.unwrap();
     let mut cfg = Config::test();
     cfg.auth_mode = crate::config::AuthMode::Authelia;
     let anon = build_app(AppState::new(db, cfg));

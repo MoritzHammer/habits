@@ -13,7 +13,7 @@
 ## Struktur
 
 ```text
-src/main.rs        Start, Router, Sicherheits-Header
+src/main.rs        Start, Router, Sicherheits-Header, Datenbank über das Kit
 src/api.rs         HTTP-Handler (Habits, Checks, Kategorien, Ziele, Statistik, Einstellungen, Sync)
 src/habits.rs      Modelle, Abfragen, Heute-Ansicht, Statistik, Widget-Daten
 src/schedule.rs    reine Logik: Fälligkeit, Serien, Quoten (mit Tests)
@@ -29,9 +29,15 @@ web/sw.js          Service Worker (Version bei Änderungen erhöhen)
 
 ## Workflow
 
-Nach Änderungen unter `web/`: `touch src/assets.rs`, in `web/sw.js` `VERSION` erhöhen, neue JS-Dateien in `PRECACHE` eintragen.
-Vor jedem Commit: `grep -rn "—" web src` (leer), `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests).
+Nach Änderungen unter `web/`: `touch src/assets.rs`. Version und Dateiliste des Service Workers setzt der Server aus dem Inhalt ein, nichts von Hand zählen oder eintragen.
+Vor jedem Commit: `node kit/check.mjs`, `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests).
 
 ## Bauhaus-Kit
 
-Die Regeln des Kits stehen in `docs/KIT-RULES.md`. `node tools/kit-report.mjs [--detail]` zählt die Verstöße (nur Bericht, bricht nie ab). Neuer Code soll die Regeln einhalten; Altlasten werden schrittweise abgebaut (Umbau auf das Kit).
+Feste Werte und Regeln: `kit/RULES.md` (zuerst lesen). Prüfen vor jedem Commit: `node kit/check.mjs` (blockiert in der CI).
+
+- `kit/` und `web/kit/` sind Kopien des Kits (siehe `kit.lock.json`). **Nie hier ändern**, sondern in https://github.com/MoritzHammer/bauhaus-kit und dann mit `node <kit>/tools/sync.mjs <habits>` einspielen.
+- Aus dem Kit kommen: Tokens und Schriften (`web/kit/css/tokens.css`, `web/kit/fonts/`), `api.js`, `ui.js` (Toast), `dom.js`, `sw-core.js` und in Rust `bauhaus_kit::db::open` (Sicherung vor jeder Migration unter `/data/backups`) und `begin_write`.
+- Ausnahme in einer Zeile: Kommentar `kit-ok: Grund`.
+- Eigene Werte: `web/css/app-tokens.css`. Datenbank: `main.rs::open_db` (Kit-Konfiguration `own_users_table`, die Tabelle `users` legt Migration 0001 an).
+- Bewusst noch nicht aus dem Kit: Router, Shell, Theme (eigene Speicherschlüssel), Anmeldung (`auth.rs`: konfigurierbare Header, E-Mail, öffentliche Endpunkte), Fehlerformat (`{"error": "Text"}`, von Hooks und Widgets gelesen) und `assets.rs` (Rückfall auf die App, Widget-Seite).
