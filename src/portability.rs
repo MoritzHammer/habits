@@ -470,7 +470,7 @@ pub async fn import(State(s): State<AppState>, Extension(u): Extension<CurrentUs
             new_ids.push(id);
             id
         };
-        let mut tx = s.db.begin().await?;
+        let mut tx = crate::state::begin_write(&s.db).await?;
         for c in eh.checks {
             let day = validate_check(&c, limit)?;
             let note: String = c.note.trim().chars().take(NOTE_MAX).collect();

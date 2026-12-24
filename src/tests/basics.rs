@@ -1,0 +1,442 @@
+use super::*;
+
+#[tokio::test]
+async fn habit_lifecycle_check_and_stats() {
+    let app = app().await;
+    let (st, h1) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (_, h2) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "freq": "weekly", "per_week": 2, "color": "green"}))).await;
+
+    let (_, today) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(today["summary"]["total"], 2);
+    assert_eq!(today["summary"]["open"], 2);
+
+    let id1 = h1["id"].as_i64().unwrap();
+    let (st, today) = call(&app, Method::PUT, &format!("/api/habits/{id1}/check"), Some(json!({"done": true}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(today["summary"]["complete"], 1);
+    assert_eq!(today["items"][0]["streak"], 1);
+
+    // Alle erledigt: weekly habit needs 2 per week, one check does not complete it
+    let (_, today) = call(&app, Method::POST, "/api/check-all", Some(json!({}))).await;
+    assert_eq!(today["summary"]["open"], 0);
+    assert_eq!(today["items"][1]["week_done"], 1);
+    assert_eq!(today["items"][1]["done"], true);
+    let _ = h2;
+
+    let (_, stats) = call(&app, Method::GET, "/api/stats", None).await;
+    assert_eq!(stats["total"], 2);
+    assert_eq!(stats["active_days"], 1);
+    assert_eq!(stats["max"], 2);
+
+    // Undo
+    let (_, today) = call(&app, Method::PUT, &format!("/api/habits/{id1}/check"), Some(json!({"done": false}))).await;
+    assert_eq!(today["summary"]["complete"], 1);
+}
+
+#[tokio::test]
+async fn validation_and_future_dates() {
+    let app = app().await;
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "  "}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "freq": "weekdays", "weekdays": 0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_time": "25:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::GET, "/api/today?date=2099-01-01", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "category_id": 999}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn categories_goals_and_widget_key() {
+    let app = app().await;
+    let (_, cat) = call(&app, Method::POST, "/api/categories", Some(json!({"name": "Gesundheit", "color": "green"}))).await;
+    let (_, goal) = call(&app, Method::POST, "/api/goals", Some(json!({"title": "Halbmarathon", "color": "red", "target_date": "2027-04-01"}))).await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "category_id": cat["id"], "goal_id": goal["id"]}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (_, goals) = call(&app, Method::GET, "/api/goals", None).await;
+    assert_eq!(goals[0]["habit_ids"][0], h["id"]);
+
+    let (_, stats) = call(&app, Method::GET, &format!("/api/stats?goal={}", goal["id"]), None).await;
+    assert_eq!(stats["habits"].as_array().unwrap().len(), 1);
+    let (_, stats) = call(&app, Method::GET, "/api/stats?goal=9999", None).await;
+    assert_eq!(stats["habits"].as_array().unwrap().len(), 0);
+
+    let (st, _) = call(&app, Method::GET, "/api/widget?key=nope-nope-nope-nope-nope", None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (_, k) = call(&app, Method::POST, "/api/settings/widget-key", None).await;
+    let key = k["widget_key"].as_str().unwrap();
+    let (st, w) = call(&app, Method::GET, &format!("/api/widget?key={key}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(w["total"], 1);
+}
+
+#[tokio::test]
+async fn health_and_shell_are_served() {
+    let app = app().await;
+    let (st, v) = call(&app, Method::GET, "/api/health", None).await;
+    assert_eq!((st, v["ok"].clone()), (StatusCode::OK, json!(true)));
+    let res = app.clone().oneshot(Request::builder().uri("/").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers().get("content-security-policy").is_some());
+}
+
+#[tokio::test]
+async fn counting_skip_and_notes() {
+    let app = app().await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Wasser", "kind": "count", "target": 2.0, "unit": "l"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let id = h["id"].as_i64().unwrap();
+    let put = format!("/api/habits/{id}/check");
+
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"value": 0.5}))).await;
+    assert_eq!(t["items"][0]["done"], false);
+    assert_eq!(t["items"][0]["value"], 0.5);
+    assert_eq!(t["items"][0]["open"], true);
+
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"value": 2.0, "note": "Nach dem Sport"}))).await;
+    assert_eq!(t["items"][0]["done"], true);
+    assert_eq!(t["items"][0]["note"], "Nach dem Sport");
+
+    // Notiz bleibt beim Zurücksetzen erhalten
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"done": false}))).await;
+    assert_eq!(t["items"][0]["done"], false);
+    assert_eq!(t["items"][0]["note"], "Nach dem Sport");
+
+    let (_, t) = call(&app, Method::PUT, &put, Some(json!({"skip": true}))).await;
+    assert_eq!(t["items"][0]["skipped"], true);
+    assert_eq!(t["items"][0]["open"], false);
+    assert_eq!(t["summary"]["complete"], 1);
+
+    let (st, _) = call(&app, Method::PUT, &put, Some(json!({"value": -1.0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "kind": "count", "target": 0}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Ja/Nein-Habit: erledigt ohne Wert
+    let (_, h2) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let (_, t) = call(&app, Method::PUT, &format!("/api/habits/{}/check", h2["id"]), Some(json!({"done": true}))).await;
+    assert_eq!(t["items"][1]["done"], true);
+    assert!(t["items"][1]["strength"].as_f64().unwrap() > 0.0);
+}
+
+#[tokio::test]
+async fn reminder_options() {
+    let app = app().await;
+    let (st, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "reminder_time": "07:30", "reminder_extra": "20:00, 12:00,07:30,20:00", "reminder_lead": 10}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(h["reminder_extra"], "12:00,20:00");
+    assert_eq!(h["reminder_lead"], 10);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_time": "07:30", "reminder_extra": "1:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_time": "07:30", "reminder_extra": "08:00,09:00,10:00,11:00"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "reminder_lead": 500}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Ohne Hauptzeit keine Zusatzzeiten
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "y", "reminder_extra": "08:00"}))).await;
+    assert_eq!(h["reminder_extra"], "");
+
+    let (st, s) = call(&app, Method::PUT, "/api/settings", Some(json!({"caldav_url": "", "caldav_user": "", "default_reminder_time": "08:15", "default_reminder_lead": 5}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(s["default_reminder_time"], "08:15");
+    let (st, _) = call(&app, Method::PUT, "/api/settings", Some(json!({"caldav_url": "", "caldav_user": "", "default_reminder_time": "99:99"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn calendar_export_and_import() {
+    let app = app().await;
+    let (_, cat) = call(&app, Method::POST, "/api/categories", Some(json!({"name": "Gesundheit", "color": "green"}))).await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Wasser", "kind": "count", "target": 2.0, "unit": "l", "category_id": cat["id"]}))).await;
+    let id = h["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"value": 2.5, "note": "=SUMME(A1)"}))).await;
+
+    let month = crate::habits::fmt(crate::habits::today())[..7].to_string();
+    let (st, cal) = call(&app, Method::GET, &format!("/api/calendar?month={month}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(cal["habits"], 1);
+    let day = crate::habits::fmt(crate::habits::today());
+    assert_eq!(cal["days"][&day]["done"], 1);
+    assert_eq!(cal["days"][&day]["note"], true);
+    let (_, cal) = call(&app, Method::GET, &format!("/api/calendar?month={month}&habit={id}"), None).await;
+    assert_eq!(cal["days"][&day]["value"], 2.5);
+    let (st, _) = call(&app, Method::GET, "/api/calendar?month=abc", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::GET, &format!("/api/calendar?month={month}&habit=999"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // CSV schützt vor Formeln
+    let res = app.clone().oneshot(Request::builder().uri("/api/export?format=csv").body(Body::empty()).unwrap()).await.unwrap();
+    let csv = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(csv.contains("'=SUMME(A1)"));
+
+    let (st, export) = call(&app, Method::GET, "/api/export", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(export["habits"][0]["category"], "Gesundheit");
+
+    // In eine frische Instanz importieren, danach nochmal (Titel wird erkannt)
+    let other = self::app().await;
+    let (st, r) = call(&other, Method::POST, "/api/import", Some(export.clone())).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((r["created"].clone(), r["checks"].clone()), (json!(1), json!(1)));
+    let (_, r) = call(&other, Method::POST, "/api/import", Some(export)).await;
+    assert_eq!((r["created"].clone(), r["matched"].clone()), (json!(0), json!(1)));
+    let (_, today) = call(&other, Method::GET, "/api/today", None).await;
+    assert_eq!(today["items"][0]["value"], 2.5);
+    assert_eq!(today["summary"]["total"], 1);
+    let (_, cats) = call(&other, Method::GET, "/api/categories", None).await;
+    assert_eq!(cats.as_array().unwrap().len(), 1);
+
+    let bad = json!({"habits": [{"title": "x", "checks": [{"day": "2099-01-01"}]}]});
+    let (st, _) = call(&other, Method::POST, "/api/import", Some(bad)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&other, Method::POST, "/api/import", Some(json!({"format": "andere", "habits": []}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn pause_keeps_streak_alive() {
+    let app = app().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    // Vor vier Tagen und heute erledigt, dazwischen Pause
+    for d in [-4, 0] {
+        call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true, "date": day(d)}))).await;
+    }
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["items"][0]["streak"], 1);
+    let (st, _) = call(&app, Method::POST, "/api/pauses", Some(json!({"start_date": day(-3), "end_date": day(-1), "note": "Urlaub"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["items"][0]["streak"], 2);
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["items"][0]["paused"], false);
+    call(&app, Method::POST, "/api/pauses", Some(json!({"habit_id": id, "start_date": day(0), "end_date": day(2)}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["items"][0]["paused"], true);
+    let (st, _) = call(&app, Method::POST, "/api/pauses", Some(json!({"start_date": day(1), "end_date": day(0)}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, list) = call(&app, Method::GET, "/api/pauses", None).await;
+    let pid = list[0]["id"].as_i64().unwrap();
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/pauses/{pid}"), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn tokens_and_hook() {
+    let app = app().await;
+    call(&app, Method::POST, "/api/habits", Some(json!({"title": "Wasser trinken"}))).await;
+    let (st, t) = call(&app, Method::POST, "/api/tokens", Some(json!({"name": "Home Assistant"}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let token = t["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("hbt_"));
+    // Der Schlüssel taucht in der Liste nicht auf
+    let (_, list) = call(&app, Method::GET, "/api/tokens", None).await;
+    assert!(!list.to_string().contains(&token));
+
+    let (st, _) = hook(&app, Method::POST, "hbt_falsch", Some(json!({"habit": "Wasser trinken"}))).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, r) = hook(&app, Method::GET, &token, None).await;
+    assert_eq!((st, r["habits"][0]["title"].clone()), (StatusCode::OK, json!("Wasser trinken")));
+    let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": "wasser TRINKEN"}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r["done"], true);
+    let (st, _) = hook(&app, Method::POST, &token, Some(json!({"habit": "gibt es nicht"}))).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Siri hört ungenau: ein eindeutiger Teiltreffer genügt.
+    let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": "Wasser"}))).await;
+    assert_eq!((st, r["habit"].clone()), (StatusCode::OK, json!("Wasser trinken")));
+    // Liste für Kurzbefehle: Zustand und Beschriftung, Filter auf offene Habits, Alles erledigt.
+    let (_, r) = hook(&app, Method::GET, &token, None).await;
+    assert_eq!((r["habits"][0]["done"].clone(), r["habits"][0]["label"].clone(), r["open"].clone()), (json!(true), json!("Wasser trinken (erledigt)"), json!(0)));
+    let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
+    assert_eq!(r["habits"].as_array().unwrap().len(), 0);
+    let (_, today) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(today["summary"]["complete"], 1);
+    let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": 1, "done": false}))).await;
+    assert_eq!((st, r["done"].clone()), (StatusCode::OK, json!(false)));
+    let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
+    assert_eq!(r["habits"].as_array().unwrap().len(), 1);
+    let req = Request::builder().method(Method::POST).uri("/api/hook/all").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
+    assert_eq!(r["habits"].as_array().unwrap().len(), 0);
+
+    // increment: +1 auf Zahl-Habits, addiert zum Tageswert.
+    call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gläser", "kind": "count", "target": 8}))).await;
+    for _ in 0..2 {
+        hook(&app, Method::POST, &token, Some(json!({"habit": "Gläser", "increment": true}))).await;
+    }
+    let (st, r) = hook(&app, Method::POST, &token, Some(json!({"habit": "Gläser", "increment": 3}))).await;
+    assert_eq!((st, r["value"].clone()), (StatusCode::OK, json!(5.0)));
+
+    let tid = t["id"].as_i64().unwrap();
+    call(&app, Method::DELETE, &format!("/api/tokens/{tid}"), None).await;
+    let (st, _) = hook(&app, Method::GET, &token, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn chains_mood_and_achievements() {
+    let app = app().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Aufstehen"}))).await;
+    let a_id = a["id"].as_i64().unwrap();
+    let (st, b) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Dehnen", "after_id": a_id}))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(b["after_id"], a_id);
+    // Kreis und Selbstbezug werden abgelehnt
+    let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{a_id}"), Some(json!({"title": "Aufstehen", "after_id": b["id"]}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::PUT, &format!("/api/habits/{a_id}"), Some(json!({"title": "Aufstehen", "after_id": a_id}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "x", "after_id": 999}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Stimmung
+    let (st, m) = call(&app, Method::PUT, "/api/mood", Some(json!({"mood": 4}))).await;
+    assert_eq!((st, m["mood"].clone()), (StatusCode::OK, json!(4)));
+    call(&app, Method::PUT, "/api/mood", Some(json!({"energy": 2}))).await;
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!((t["mood"]["mood"].clone(), t["mood"]["energy"].clone()), (json!(4), json!(2)));
+    let (st, _) = call(&app, Method::PUT, "/api/mood", Some(json!({"mood": 9}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, ms) = call(&app, Method::GET, "/api/mood/stats", None).await;
+    assert_eq!(ms["tracked"], 1);
+
+    // Erfolge: erster Eintrag schaltet "first" frei, einmal als neu gemeldet
+    let (_, ach) = call(&app, Method::GET, "/api/achievements", None).await;
+    assert_eq!(ach["unlocked"], 0);
+    call(&app, Method::PUT, &format!("/api/habits/{a_id}/check"), Some(json!({"done": true}))).await;
+    let (_, ach) = call(&app, Method::GET, "/api/achievements", None).await;
+    let first = ach["badges"].as_array().unwrap().iter().find(|b| b["key"] == "first").unwrap().clone();
+    assert_eq!((first["unlocked"].clone(), first["new"].clone()), (json!(true), json!(true)));
+    assert_eq!(ach["level"], 1);
+    call(&app, Method::POST, "/api/achievements/seen", None).await;
+    let (_, ach) = call(&app, Method::GET, "/api/achievements", None).await;
+    let first = ach["badges"].as_array().unwrap().iter().find(|b| b["key"] == "first").unwrap();
+    assert_eq!(first["new"], false);
+}
+
+#[tokio::test]
+async fn sharing_and_review() {
+    let (app, db) = app_with_db().await;
+    let (_, h) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen"}))).await;
+    let id = h["id"].as_i64().unwrap();
+    let (_, s) = call(&app, Method::POST, &format!("/api/habits/{id}/share"), None).await;
+    let code = s["code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 16);
+    let (st, _) = call(&app, Method::POST, "/api/share/join", Some(json!({"code": code}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST); // schon dabei
+    let (st, _) = call(&app, Method::POST, "/api/share/join", Some(json!({"code": "0123456789abcdef"}))).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&app, Method::POST, "/api/share/join", Some(json!({"code": "zz"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Zweite Person mit eigener Kopie
+    let uid: i64 = sqlx::query_scalar("INSERT INTO users (username, display_name) VALUES ('anna', 'Anna') RETURNING id").fetch_one(&db).await.unwrap();
+    let hid: i64 = sqlx::query_scalar(
+        "INSERT INTO habits (user_id, uid, title, start_date, share_code) VALUES (?, 'u2', 'Laufen', ?, ?) RETURNING id",
+    )
+    .bind(uid)
+    .bind(day(-5))
+    .bind(&code)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO checks (habit_id, day) VALUES (?, ?)").bind(hid).bind(day(0)).execute(&db).await.unwrap();
+    let (_, members) = call(&app, Method::GET, &format!("/api/habits/{id}/members"), None).await;
+    assert_eq!(members.as_array().unwrap().len(), 2);
+    let anna = members.as_array().unwrap().iter().find(|m| m["name"] == "Anna").unwrap();
+    assert_eq!((anna["done_today"].clone(), anna["me"].clone()), (json!(true), json!(false)));
+    let (_, t) = call(&app, Method::GET, "/api/today", None).await;
+    assert_eq!(t["items"][0]["members"], 2);
+    let (st, _) = call(&app, Method::DELETE, &format!("/api/habits/{id}/share"), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, members) = call(&app, Method::GET, &format!("/api/habits/{id}/members"), None).await;
+    assert!(members.as_array().unwrap().is_empty());
+
+    // Rückblick der laufenden Woche
+    call(&app, Method::PUT, &format!("/api/habits/{id}/check"), Some(json!({"done": true}))).await;
+    let (st, r) = call(&app, Method::GET, &format!("/api/review?week={}", day(0)), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r["has_data"], true);
+    assert!(r["lines"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("Einträgen geschafft")));
+    let (st, _) = call(&app, Method::GET, "/api/review", None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn push_key_and_subscription_checks() {
+    let app = app().await;
+    let (st, k) = call(&app, Method::GET, "/api/push/key", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(k["subscriptions"], 0);
+    assert!(k["public_key"].as_str().unwrap().len() > 60);
+    let keys = json!({"p256dh": "x", "auth": "y"});
+    let (st, _) = call(&app, Method::POST, "/api/push/subscribe", Some(json!({"endpoint": "https://evil.example.com/x", "keys": keys}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/push/subscribe", Some(json!({"endpoint": "https://fcm.googleapis.com/x", "keys": keys}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, Method::POST, "/api/push/subscribe", Some(json!({"endpoint": "https://fcm.googleapis.com/x"}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn public_profile_is_opt_in_and_leaks_nothing_private() {
+    let app = app().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Lesen", "color": "blue"}))).await;
+    let (_, b) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Geheim", "color": "red"}))).await;
+    let ida = a["id"].as_i64().unwrap();
+    let idb = b["id"].as_i64().unwrap();
+    call(&app, Method::PUT, &format!("/api/habits/{idb}/check"), Some(json!({"done": true, "note": "privat"}))).await;
+    call(&app, Method::PUT, &format!("/api/habits/{ida}/check"), Some(json!({"done": true}))).await;
+    // Standard: nicht öffentlich.
+    let (st, _) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&app, Method::GET, "/api/public/u/gibtsnicht", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    call(&app, Method::PUT, &format!("/api/habits/{ida}/public"), Some(json!({"public": true}))).await;
+    let (st, s) = call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "Hallo", "badges": true}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(s["public_habits"], 1);
+    let (st, p) = call(&app, Method::GET, "/api/public/u/Tester", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let text = p.to_string();
+    assert_eq!(p["habits"].as_array().unwrap().len(), 1);
+    assert_eq!(p["habits"][0]["title"], "Lesen");
+    assert!(!text.contains("Geheim") && !text.contains("privat"));
+    assert_eq!(p["habits"][0]["strip"].as_str().unwrap().len(), 84);
+    let (st, _) = call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "x".repeat(200), "badges": true}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": false, "bio": "", "badges": true}))).await;
+    let (st, _) = call(&app, Method::GET, "/api/public/u/tester", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn templates_only_for_shared_habits_and_copy_without_reminders() {
+    let (app, db) = app_with_db().await;
+    let (_, a) = call(&app, Method::POST, "/api/habits", Some(json!({"title": "Laufen", "color": "red", "reminder_time": "07:00", "freq": "weekly", "per_week": 3}))).await;
+    let id = a["id"].as_i64().unwrap();
+    let uid: String = sqlx::query_scalar("SELECT uid FROM habits WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+    let (st, _) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    call(&app, Method::PUT, &format!("/api/habits/{id}/public"), Some(json!({"public": true}))).await;
+    let (st, _) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "Profil noch nicht freigegeben");
+    call(&app, Method::PUT, "/api/public-settings", Some(json!({"enabled": true, "bio": "", "badges": true}))).await;
+    let (st, t) = call(&app, Method::GET, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(t["title"], "Laufen");
+    assert!(t.get("reminder_time").is_none());
+    let (st, c) = call(&app, Method::POST, &format!("/api/templates/{uid}"), None).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(c["title"], "Laufen");
+    assert_eq!(c["per_week"], 3);
+    assert!(c["reminder_time"].is_null());
+    assert_ne!(c["id"], a["id"]);
+}

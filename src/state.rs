@@ -32,3 +32,9 @@ impl AppState {
         Self { db, config: Arc::new(config), http, user_cache: Default::default(), stats_cache: Default::default(), limiter: Default::default(), allow }
     }
 }
+
+/// Beginnt eine Schreibtransaktion und holt die Schreibsperre sofort. Eine normale Transaktion, die
+/// erst liest und dann schreibt, scheitert bei gleichzeitigen Zugriffen mit "database is locked".
+pub async fn begin_write(db: &SqlitePool) -> sqlx::Result<sqlx::Transaction<'static, sqlx::Sqlite>> {
+    db.begin_with("BEGIN IMMEDIATE").await
+}

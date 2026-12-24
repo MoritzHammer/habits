@@ -8,65 +8,20 @@ import { openEditor } from "./habit-editor.js";
 import { ring, updateRing } from "/widget/render.js";
 import { moodCard } from "./mood.js";
 import { hintsCard } from "./motivation.js";
-import { cheerRow } from "./cheer.js";
+import { membersSheet } from "./members-sheet.js";
 import { openReview, openYearReview } from "./review.js";
 import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
 import { timerMode } from "./timer.js";
+import { entrySheets } from "./entry-sheets.js";
+import { checkAchievements, checkCheers, insightsCard } from "./today-notices.js";
 import { queue, saveQueue, failedQueue, flushQueue, openQueueSheet } from "./offline-queue.js";
 
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 365, 500, 1000];
 const EFFORT_LABEL = { 1: "mühelos", 2: "leicht", 3: "mittel", 4: "schwer", 5: "sehr schwer" };
 
-export { flushQueue };
-
-let achievementsAt = 0;
-/** Zeigt neu freigeschaltete Erfolge genau einmal an. */
-export async function checkAchievements() {
-  if (Date.now() - achievementsAt < 2500) return;
-  achievementsAt = Date.now();
-  try {
-    const res = await api.get("/api/achievements");
-    const fresh = res.badges.filter((b) => b.new);
-    if (!fresh.length) return;
-    await api.post("/api/achievements/seen");
-    haptics.streak();
-    fresh.forEach((b, i) => setTimeout(() => toast(`Erfolg: ${b.title}`, { gold: true, ms: 4500 }), i * 900));
-  } catch { /* nicht kritisch */ }
-}
-
-const CHEER_TEXT = { fire: "feuert dich an", clap: "klatscht für dich", muscle: "sagt: weiter so", nudge: "erinnert dich" };
-const CHEER_SYM = { fire: "🔥", clap: "👏", muscle: "💪", nudge: "👋" };
-let cheersAt = 0;
-/** Zeigt neues Anfeuern aus der Gruppe genau einmal an. */
-export async function checkCheers() {
-  if (Date.now() - cheersAt < 2500) return;
-  cheersAt = Date.now();
-  try {
-    const list = await api.get("/api/cheers");
-    if (!list.length) return;
-    await api.post("/api/cheers/seen");
-    haptics.streak();
-    list.slice(0, 4).forEach((c, i) => setTimeout(() => toast(`${CHEER_SYM[c.kind] || "🔥"} ${c.from} ${CHEER_TEXT[c.kind] || "feuert dich an"}${c.habit ? `: ${c.habit}` : ""}`, { ms: 4500 }), i * 900));
-  } catch { /* nicht kritisch */ }
-}
-
+export { flushQueue, checkAchievements, checkCheers };
 const REVIEW_KEY = "habits.review";
-
-/** Zusammenhänge: Habits mit dem größten Unterschied bei Stimmung oder Energie (mindestens je drei Tage mit und ohne). */
-function insightsCard(m) {
-  const f = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
-  const top = (m?.habits || []).map((x) => ({ ...x, diff: x.with - x.without })).filter((x) => Math.abs(x.diff) >= 0.2)
-    .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 3);
-  if (!top.length) return null;
-  return h("div", { class: "panel today-insights stack-sm" },
-    h("h3", { class: "shelf-title" }, "Zusammenhänge"),
-    ...top.map((x) => h("div", { class: "stat-row" },
-      h("span", { class: "panel-title" }, `${x.icon ? `${x.icon} ` : ""}${x.title}`),
-      h("span", { class: "meta-label" }, `${x.metric === "mood" ? "Stimmung" : "Energie"} Ø ${f(x.with)} mit, ${f(x.without)} ohne (${x.diff >= 0 ? "+" : ""}${f(x.diff)})`))),
-    h("a", { class: "btn btn--outline btn--sm", href: "#/stats" }, "Mehr in der Statistik"));
-}
-
 export async function renderToday(root, params) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get("d") || "") ? params.get("d") : todayStr();
   const isToday = date === todayStr();
@@ -521,23 +476,6 @@ export async function renderToday(root, params) {
     }, open.length * 90 + 150);
   }
 
-  async function membersSheet(hb) {
-    const [list, group] = await Promise.all([guard(() => api.get(`/api/habits/${hb.id}/members`)), api.get(`/api/habits/${hb.id}/group`).catch(() => null)]);
-    if (!list) return;
-    openSheet(`Gemeinsam: ${hb.title}`, [
-      group && group.members > 1 ? h("div", { class: "group-streak" },
-        h("span", { class: "num" }, String(group.streak)),
-        h("span", { class: "meta-label" }, group.all_today ? "Tage in Folge, alle sind heute durch" : "Tage in Folge, alle zusammen")) : null,
-      h("div", {}, list.map((m) => h("div", { class: "stack-sm member" },
-        h("div", { class: "stat-row" },
-          h("span", { class: "panel-title" }, m.me ? `${m.name} (du)` : m.name),
-          h("span", { class: "meta-label" }, `${m.done_today ? "Heute erledigt" : "Heute offen"}, Serie ${m.streak}`),
-          h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${Math.round(m.strength * 100)}%` } }))),
-        m.me ? null : cheerRow(hb, m)))),
-      h("p", { class: "hint" }, "Geteilt werden nur Name, Serie, Stärke und ob das Habit heute erledigt ist. Anfeuern geht einmal pro Person und Tag. Die Gruppenserie zählt Tage, an denen alle erledigt haben."),
-    ]);
-  }
-
   /** Speichert Wert, Überspringen oder Notiz und übernimmt die Antwort des Servers. */
   async function setEntry(id, body) {
     let fresh;
@@ -578,50 +516,7 @@ export async function renderToday(root, params) {
     }
   }
 
-  function valueSheet(item) {
-    const hb = item.habit;
-    const input = h("input", { class: "input", type: "number", inputMode: "decimal", step: "any", min: 0, value: item.value ?? "", "aria-label": `Wert${hb.unit ? ` in ${hb.unit}` : ""}` });
-    const close = openSheet(hb.title, [
-      h("div", { class: "field" }, h("label", {}, `Wert${hb.unit ? ` (${hb.unit})` : ""}, Ziel ${fmtNum(hb.target)}`), input),
-      h("div", { class: "sheet-actions" },
-        hb.mode !== "quit" && h("button", { type: "button", class: "btn", onclick: () => { close(); setHalf(item); } }, `Hälfte (${fmtNum(hb.target / 2)})`),
-        h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
-          const v = Number(String(input.value).replace(",", "."));
-          if (input.value === "" || !Number.isFinite(v) || v < 0) {
-            input.setAttribute("aria-invalid", "true");
-            input.focus();
-            toast("Bitte eine Zahl eingeben", { kind: "error" });
-            return;
-          }
-          close();
-          const done = hb.mode === "quit" ? v <= hb.target : v >= hb.target || (hb.minimal_target != null && v >= hb.minimal_target);
-          const fresh = await setEntry(hb.id, { value: v, done });
-          if (fresh && done) { haptics.success(); burst(rows.get(hb.id).main.querySelector(".check"), hb.color); }
-          if (fresh) {
-            toast(`${fmtNum(v)}${hb.unit ? ` ${hb.unit}` : ""} gespeichert${done ? ", Ziel erreicht" : `, Ziel ${fmtNum(hb.target)}`}.`, { kind: "ok" });
-            flash(hb.id);
-          }
-        } }, "Speichern"),
-      ),
-    ]);
-  }
-
-  function noteSheet(item) {
-    const hb = item.habit;
-    const area = h("textarea", { class: "input", rows: 4, maxLength: 500, "aria-label": "Notiz", placeholder: "Wie war es heute?" });
-    area.value = item.note || "";
-    const close = openSheet(`Notiz: ${hb.title}`, [
-      h("div", { class: "field" }, h("label", {}, longDate(date)), area),
-      h("div", { class: "sheet-actions" },
-        h("button", { type: "button", class: "btn btn--primary", onclick: async () => {
-          close();
-          const fresh = await setEntry(hb.id, { done: item.done, skip: item.skipped, value: item.value ?? undefined, note: area.value });
-          if (fresh) { toast(area.value.trim() ? "Notiz gespeichert." : "Notiz entfernt.", { kind: "ok" }); flash(hb.id); }
-        } }, "Notiz speichern"),
-      ),
-    ]);
-  }
-
+  const { valueSheet, noteSheet } = entrySheets({ date, rows, setEntry, setHalf, flash });
   function openMenu(id) {
     const { item } = rows.get(id);
     const hb = item.habit;

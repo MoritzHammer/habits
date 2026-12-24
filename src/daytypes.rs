@@ -309,7 +309,7 @@ pub async fn put_order(State(s): State<AppState>, Extension(u): Extension<Curren
     if have != want {
         return Err(AppError::BadRequest("Die Reihenfolge muss alle Tagestypen genau einmal enthalten.".into()));
     }
-    let mut tx = s.db.begin().await?;
+    let mut tx = crate::state::begin_write(&s.db).await?;
     for (pos, id) in i.ids.iter().enumerate() {
         sqlx::query("UPDATE day_types SET sort = ? WHERE id = ? AND user_id = ?").bind(pos as i64).bind(id).bind(u.id).execute(&mut *tx).await?;
     }

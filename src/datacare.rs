@@ -25,10 +25,13 @@ const BACKUP_WARN_DAYS: f64 = 7.0;
 
 /// Merkt sich einen Zeitpunkt (UTC) unter einem Schlüssel.
 pub async fn touch_meta(db: &SqlitePool, key: &str) {
-    let _ = sqlx::query("INSERT INTO app_meta (key, value) VALUES (?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    if let Err(e) = sqlx::query("INSERT INTO app_meta (key, value) VALUES (?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(key)
         .execute(db)
-        .await;
+        .await
+    {
+        tracing::warn!("app_meta {key} nicht gespeichert: {e}");
+    }
 }
 
 /// Alter in Tagen seit dem gemerkten Zeitpunkt, `None` wenn nie.
@@ -239,7 +242,7 @@ pub async fn merge(State(s): State<AppState>, Extension(u): Extension<CurrentUse
     if shared > 0 {
         return Err(AppError::BadRequest("Gemeinsame Habits lassen sich nicht zusammenführen. Verlasse die Gruppe zuerst.".into()));
     }
-    let mut tx = s.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = crate::state::begin_write(&s.db).await?;
     let rows: Vec<FullCheck> = sqlx::query_as("SELECT day, status, value, note, level, effort, steps_done FROM checks WHERE habit_id = ?").bind(from.id).fetch_all(&mut *tx).await?;
     let (mut moved, mut merged) = (0u32, 0u32);
     for r in rows {
@@ -500,7 +503,7 @@ pub async fn entries_bulk(State(s): State<AppState>, Extension(u): Extension<Cur
     }
     let limit = habits::today() + Duration::days(1);
     let (mut done, mut skipped) = (0u64, 0u64);
-    let mut tx = s.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = crate::state::begin_write(&s.db).await?;
     for (habit_id, day) in items {
         let d = habits::fmt(day);
         // Nur eigene Habits: Fremde IDs treffen keine Zeile.
