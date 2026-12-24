@@ -37,25 +37,30 @@ mod widget;
 #[cfg(test)]
 mod tests;
 
-use std::{net::SocketAddr, str::FromStr};
+use std::net::SocketAddr;
 
 use anyhow::Context;
 use axum::{extract::Request, http::HeaderValue, middleware::Next, response::Response, Router};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use tower_http::{compression::CompressionLayer, trace::TraceLayer};
 
 use crate::state::AppState;
 
-pub async fn open_db(path: &str) -> anyhow::Result<sqlx::SqlitePool> {
-    let opts = SqliteConnectOptions::from_str(path)?
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
-        .foreign_keys(true)
-        .busy_timeout(std::time::Duration::from_secs(5));
-    let pool = SqlitePoolOptions::new().max_connections(8).connect_with(opts).await?;
-    sqlx::migrate!("./migrations").run(&pool).await.context("Migrationen fehlgeschlagen")?;
-    Ok(pool)
+static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
+/// Öffnet `<data_dir>/habits.sqlite` über das Kit: WAL, Fremdschlüssel und vor jeder ausstehenden
+/// Migration eine Sicherung unter `<data_dir>/backups`. Die Tabelle `users` legt Migration 0001 an.
+pub async fn open_db(data_dir: &std::path::Path) -> anyhow::Result<sqlx::SqlitePool> {
+    let kit = bauhaus_kit::KitConfig {
+        app: "habits",
+        bind_addr: String::new(),
+        data_dir: data_dir.to_path_buf(),
+        auth_mode: bauhaus_kit::AuthMode::None,
+        trusted_proxies: Vec::new(),
+        default_user: String::new(),
+        img_sources: Vec::new(),
+        own_users_table: true,
+    };
+    bauhaus_kit::db::open(&kit, &MIGRATIONS).await
 }
 
 pub fn build_app(state: AppState) -> Router {
@@ -101,8 +106,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let config = config::Config::from_env()?;
     std::fs::create_dir_all(&config.data_dir).context("DATA_DIR nicht anlegbar")?;
-    let db_path = format!("sqlite://{}", config.data_dir.join("habits.sqlite").display());
-    let db = open_db(&db_path).await?;
+    let db = open_db(&config.data_dir).await?;
     let addr = config.bind_addr.clone();
     if config.auth_mode == config::AuthMode::None {
         tracing::warn!("AUTH_MODE=none: keine Anmeldung, nur für lokale Tests");

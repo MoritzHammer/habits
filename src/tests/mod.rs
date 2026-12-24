@@ -16,7 +16,7 @@ pub(super) async fn app() -> Router {
 pub(super) async fn app_with_db() -> (Router, sqlx::SqlitePool) {
     let dir = std::env::temp_dir().join(format!("habits-test-{}", ulid::Ulid::new()));
     std::fs::create_dir_all(&dir).unwrap();
-    let db = open_db(&format!("sqlite://{}", dir.join("t.sqlite").display())).await.unwrap();
+    let db = open_db(&dir).await.unwrap();
     (build_app(AppState::new(db.clone(), Config::test())), db)
 }
 
