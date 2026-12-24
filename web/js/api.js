@@ -11,81 +11,39 @@ export async function clearDataCache() {
   try {
     if (!("caches" in window)) return;
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith("habits-data-")).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k === "kit-data").map((k) => caches.delete(k)));
   } catch { /* Cache nicht verfügbar */ }
 }
 
-export class ApiError extends Error {
-  constructor(message, status) {
-    super(message);
-    this.status = status;
-  }
-}
+import { api as kit, ApiError } from "/kit/js/api.js";
 
-async function request(method, url, body) {
-  let res;
-  try {
-    res = await fetch(url, {
-      method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: "same-origin",
-      redirect: "manual",
-    });
-  } catch (e) {
-    const err = new ApiError("Keine Verbindung.");
-    err.offline = true;
-    throw err;
+export { ApiError };
+
+// Abgelaufene Authelia-Sitzung: Weiterleitung auf die Anmeldung erzwingen.
+addEventListener("kit:unauthorized", async () => {
+  // Sitzung ist weg: zwischengespeicherte Daten nicht länger lesbar lassen.
+  await clearDataCache();
+  if (!sessionStorage.getItem("habits.reauth")) {
+    sessionStorage.setItem("habits.reauth", "1");
+    location.reload();
+  } else {
+    window.dispatchEvent(new Event("habits:unauthorized"));
   }
-  // Abgelaufene Authelia-Sitzung: Weiterleitung auf die Anmeldung erzwingen.
-  if (res.type === "opaqueredirect" || res.status === 401) {
-    // Sitzung ist weg: zwischengespeicherte Daten nicht länger lesbar lassen.
-    await clearDataCache();
-    if (!sessionStorage.getItem("habits.reauth")) {
-      sessionStorage.setItem("habits.reauth", "1");
-      location.reload();
-    } else {
-      window.dispatchEvent(new Event("habits:unauthorized"));
-    }
-    throw new ApiError("Bitte neu anmelden.", 401);
-  }
+});
+
+/** Nach jeder erfolgreichen Antwort gilt die Sitzung wieder. */
+async function live(p) {
+  const res = await p;
   sessionStorage.removeItem("habits.reauth");
-  if (method !== "GET" && res.ok) window.dispatchEvent(new Event("habits:changed"));
-  if (res.status === 204) return null;
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.error || `Fehler ${res.status}`, res.status);
-  return data;
-}
-
-// Vorgeladene GET-Antworten: Beim Berühren eines Tabs starten die Anfragen schon, der Wechsel findet sie fertig vor.
-const warm = new Map();
-const WARM_MS = 6000;
-window.addEventListener("habits:changed", () => warm.clear());
-
-function prefetch(urls) {
-  const now = Date.now();
-  for (const u of urls) {
-    const hit = warm.get(u);
-    if (hit && now - hit.at < WARM_MS) continue;
-    const p = request("GET", u);
-    p.catch(() => {});
-    warm.set(u, { at: now, p });
-  }
-}
-
-function take(u) {
-  const hit = warm.get(u);
-  if (!hit) return null;
-  warm.delete(u);
-  return Date.now() - hit.at < WARM_MS ? hit.p : null;
+  return res;
 }
 
 export const api = {
-  prefetch,
-  get: (u) => take(u) || request("GET", u),
-  post: (u, b = {}) => request("POST", u, b),
-  put: (u, b = {}) => request("PUT", u, b),
-  del: (u, b) => request("DELETE", u, b),
+  prefetch: kit.prefetch,
+  get: (u) => live(kit.get(u)),
+  post: (u, b = {}) => live(kit.post(u, b)),
+  put: (u, b = {}) => live(kit.put(u, b)),
+  del: (u, body) => live(kit.del(u, { body })),
 };
 
 /** Führt eine Aktion aus und zeigt Fehler als Toast. */

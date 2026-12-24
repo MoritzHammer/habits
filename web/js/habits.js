@@ -33,7 +33,7 @@ function editNamed(kind, item, reload) {
         const linked = all.filter((x) => x.category_id === item.id);
         if (!(await guard(async () => { await api.del(`${url}/${item.id}`); return true; }))) return;
         close(); reload();
-        toast("Kategorie gelöscht.", { action: "Rückgängig", onAction: async () => {
+        toast("Kategorie gelöscht.", { actionLabel: "Rückgängig", onAction: async () => {
           const made = await guard(() => api.post(url, { name: item.name, color: item.color }));
           if (made) for (const hb of linked) await guard(() => api.put(`/api/habits/${hb.id}`, { ...hb, category_id: made.id }));
           reload();

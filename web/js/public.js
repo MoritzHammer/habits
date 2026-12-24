@@ -1,6 +1,7 @@
 // Öffentliche Ansicht einer Person (/u/<name>). Läuft ohne Anmeldung, zeigt nur freigegebene Daten.
 import { h, clear, colorVar, parseYmd, ymd, plural } from "./util.js";
 import { heatGrid } from "/widget/render.js";
+import { api } from "/kit/js/api.js";
 
 const main = document.getElementById("main");
 const currentName = () => (location.pathname.startsWith("/u/") ? decodeURIComponent(location.pathname.split("/")[2] || "") : "");
@@ -21,16 +22,14 @@ const MARK_3X3 = `<svg class="pub-mark" viewBox="0 0 300 300" role="img" aria-la
 function markNode() {
   const d = document.createElement("div");
   d.className = "pub-mark-wrap";
-  d.innerHTML = MARK_3X3;
+  d.innerHTML = MARK_3X3; // kit-ok: feste SVG-Marke ohne Nutzerdaten
   return d;
 }
 
 let directory = null;
 async function loadDirectory() {
   if (directory) return directory;
-  const res = await fetch("/api/public/users", { credentials: "omit" });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Die Übersicht ist gerade nicht erreichbar.");
+  const data = await api.get("/api/public/users", { credentials: "omit" });
   directory = data.users || [];
   return directory;
 }
@@ -135,10 +134,7 @@ async function route() {
     }
     // Die Liste für den Wechsel-Knopf ist nur eine Zugabe, ihr Fehlen stört die Seite nicht.
     await loadDirectory().catch(() => null);
-    const res = await fetch(`/api/public/u/${encodeURIComponent(username)}`, { credentials: "omit" });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Nicht gefunden.");
-    render(data);
+    render(await api.get(`/api/public/u/${encodeURIComponent(username)}`, { credentials: "omit" }));
   } catch (e) {
     clear(main).append(h("div", { class: "panel stack-sm", role: "alert" }, h("p", { class: "panel-title" }, e.message), h("a", { class: "btn btn--primary", href: "/start" }, "Zur Übersicht")));
   }

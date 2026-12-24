@@ -381,11 +381,11 @@ export async function renderToday(root, params) {
     if (done && now.streak > prevStreak && MILESTONES.includes(now.streak)) {
       haptics.streak();
       pop(r.main.querySelector(".streak"), "bump");
-      toast(`${now.streak} in Folge: ${now.habit.title}`, { gold: true });
+      toast(`${now.streak} in Folge: ${now.habit.title}`, { kind: "ok" });
     }
     if (done) {
       const next = view.items.find((i) => i.habit.after_id === id && i.open);
-      if (next) toast(`Als Nächstes: ${next.habit.title}`, { action: "Abhaken", ms: 5000, onAction: () => toggle(next.habit.id) });
+      if (next) toast(`Als Nächstes: ${next.habit.title}`, { actionLabel: "Abhaken", duration: 5000, onAction: () => toggle(next.habit.id) });
       checkAchievements();
       checkCheers();
     }
@@ -435,7 +435,7 @@ export async function renderToday(root, params) {
   function celebrate() {
     haptics.celebrate();
     confetti();
-    toast("Alles erledigt. Stark.", { gold: true });
+    toast("Alles erledigt. Stark.", { kind: "ok" });
     const el = ringHost.querySelector(".ring");
     if (el) pop(el);
   }
@@ -568,7 +568,7 @@ export async function renderToday(root, params) {
         h("button", { type: "button", class: "btn", onclick: async () => {
           close();
           await guard(() => api.put(`/api/habits/${id}`, { ...hb, archived: true }));
-          toast("Archiviert", { action: "Rückgängig", onAction: async () => { await guard(() => api.put(`/api/habits/${id}`, { ...hb, archived: false })); reload(); } });
+          toast("Archiviert", { actionLabel: "Rückgängig", onAction: async () => { await guard(() => api.put(`/api/habits/${id}`, { ...hb, archived: false })); reload(); } });
           reload();
         } }, "Archivieren"),
       ),

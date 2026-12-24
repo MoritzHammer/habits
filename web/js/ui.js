@@ -1,19 +1,7 @@
 import { h, icon } from "./util.js";
+import { toast } from "/kit/js/ui.js";
 
-const host = () => document.getElementById("toasts");
-
-/** Kurze Rückmeldung, optional mit Aktion (z. B. Rückgängig). */
-export function toast(text, { action, onAction, gold = false, kind = "info", ms } = {}) {
-  const el = h("div", { class: `toast is-${gold ? "ok" : kind}`, role: "status" }, h("span", {}, text));
-  if (action) {
-    el.append(
-      h("button", { type: "button", onclick: () => { el.remove(); onAction?.(); } }, action),
-    );
-  }
-  host().append(el);
-  setTimeout(() => el.remove(), ms || (action ? 8000 : 4200));
-  return el;
-}
+export { toast };
 
 /** Unteres Sheet (am Desktop zentriert). Gibt `close` zurück. */
 export function openSheet(title, body, { onClose } = {}) {

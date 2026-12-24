@@ -1,7 +1,7 @@
 /* Toasts und Sheets */
 .toast-stack { position: fixed; left: 0; right: 0; bottom: calc(var(--nav-h) + .75rem + env(safe-area-inset-bottom)); z-index: var(--z-toast); display: grid; gap: var(--space-2); justify-items: center; pointer-events: none; padding-inline: max(var(--space-4), var(--sal)) max(var(--space-4), var(--sar)); }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: var(--space-4); max-width: 28rem; padding: var(--space-3) var(--space-4); background: var(--ink); color: var(--paper); border-left: 4px solid var(--yellow); border-radius: var(--radius-sm); font-weight: 600; font-size: var(--text-sm); animation: toast-in .3s var(--ease-out); }
-.toast.is-ok { border-left-color: var(--green); } .toast.is-error { border-left-color: var(--red); }
+.toast--ok { border-left-color: var(--green); } .toast--error { border-left-color: var(--red); }
 .toast button { background: none; border: 1.5px solid var(--paper); color: var(--paper); font-size: var(--text-sm); font-weight: 700; min-height: 2.75rem; padding: 0 var(--space-4); border-radius: var(--radius-sm); cursor: pointer; transition: background-color .15s, color .15s; }
 .toast button:hover { background: var(--paper); color: var(--ink); }
 @keyframes toast-in { from { transform: translateY(1rem); opacity: 0; } to { transform: none; opacity: 1; } }

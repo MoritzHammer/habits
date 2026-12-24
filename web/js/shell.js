@@ -70,7 +70,7 @@ export function mountSidebar(me) {
   const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 250); };
   const paintView = () => { const cur = localStorage.getItem("habits.view") === "plan" ? "plan" : "list"; side.querySelectorAll(".mode-switch--ink button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === cur))); };
   window.addEventListener("habits:view", paintView);
-  window.addEventListener("habits:changed", later);
+  window.addEventListener("kit:changed", later);
   window.addEventListener("hashchange", later);
   refresh();
 }

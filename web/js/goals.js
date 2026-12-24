@@ -63,7 +63,7 @@ export function goalSheet(item, reload) {
         const linked = all.filter((x) => x.goal_id === item.id);
         if (!(await guard(async () => { await api.del(`/api/goals/${item.id}`); return true; }))) return;
         close(); reload();
-        toast("Ziel gelöscht.", { action: "Rückgängig", onAction: async () => {
+        toast("Ziel gelöscht.", { actionLabel: "Rückgängig", onAction: async () => {
           const made = await guard(() => api.post("/api/goals", { title: item.title, color: item.color, target_date: item.target_date || null, archived: !!item.archived, unit: item.unit, start_value: item.start_value, target_value: item.target_value, start_date: item.start_date }));
           if (made) {
             for (const v of item.values || []) await guard(() => api.post(`/api/goals/${made.id}/values`, { day: v[0], value: v[1] }));
@@ -147,7 +147,7 @@ export function periodSheet(habits, reload) {
 export async function removePeriod(p, reload) {
   if (!(await guard(async () => { await api.del(`/api/period-goals/${p.id}`); return true; }))) return;
   reload();
-  toast("Ziel gelöscht.", { action: "Rückgängig", onAction: async () => {
+  toast("Ziel gelöscht.", { actionLabel: "Rückgängig", onAction: async () => {
     await guard(() => api.post("/api/period-goals", { period: p.period, target: p.target, habit_id: p.habit_id, period_key: p.period_key, title: p.title }));
     reload();
   } });

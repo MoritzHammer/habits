@@ -14,7 +14,7 @@ export async function checkAchievements() {
     if (!fresh.length) return;
     await api.post("/api/achievements/seen");
     haptics.streak();
-    fresh.forEach((b, i) => setTimeout(() => toast(`Erfolg: ${b.title}`, { gold: true, ms: 4500 }), i * 900));
+    fresh.forEach((b, i) => setTimeout(() => toast(`Erfolg: ${b.title}`, { kind: "ok", duration: 4500 }), i * 900));
   } catch { /* nicht kritisch */ }
 }
 
@@ -30,7 +30,7 @@ export async function checkCheers() {
     if (!list.length) return;
     await api.post("/api/cheers/seen");
     haptics.streak();
-    list.slice(0, 4).forEach((c, i) => setTimeout(() => toast(`${CHEER_SYM[c.kind] || "🔥"} ${c.from} ${CHEER_TEXT[c.kind] || "feuert dich an"}${c.habit ? `: ${c.habit}` : ""}`, { ms: 4500 }), i * 900));
+    list.slice(0, 4).forEach((c, i) => setTimeout(() => toast(`${CHEER_SYM[c.kind] || "🔥"} ${c.from} ${CHEER_TEXT[c.kind] || "feuert dich an"}${c.habit ? `: ${c.habit}` : ""}`, { duration: 4500 }), i * 900));
   } catch { /* nicht kritisch */ }
 }
 

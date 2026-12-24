@@ -29,7 +29,7 @@ export function subsBox() {
         h("button", { type: "button", class: "btn btn--sm", title: "Abo entfernen", onclick: async () => {
           if (!(await guard(async () => { await api.del(`/api/calendar-subs/${sub.id}`); return true; }))) return;
           paintSubs();
-          toast("Abo entfernt.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/calendar-subs", { url: sub.url, label: sub.label })); paintSubs(); } });
+          toast("Abo entfernt.", { actionLabel: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/calendar-subs", { url: sub.url, label: sub.label })); paintSubs(); } });
         } }, "Entfernen"),
         h("span", { class: "meta-label" }, sub.error ? `Fehler: ${sub.error}` : sub.synced_at ? `${sub.holidays} ${sub.holidays === 1 ? "Feiertag" : "Feiertage"}, ${sub.vacation} ${sub.vacation === 1 ? "Urlaubstag" : "Urlaubstage"} erkannt` : "Wird abgeglichen"))))
         : h("p", { class: "hint" }, "Noch kein Kalender abonniert."),

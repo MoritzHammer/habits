@@ -61,7 +61,10 @@ pub async fn require_user(State(state): State<AppState>, mut req: Request, next:
 
     let id = user_id(&state, &username, display_name.as_deref(), email.as_deref()).await?;
     req.extensions_mut().insert(CurrentUser { id, username, display_name });
-    Ok(next.run(req).await)
+    let mut resp = next.run(req).await;
+    // Der Service Worker erkennt daran einen Nutzerwechsel und leert seinen Datenspeicher.
+    resp.headers_mut().insert("x-kit-user", axum::http::HeaderValue::from(id));
+    Ok(resp)
 }
 
 async fn user_id(state: &AppState, username: &str, display_name: Option<&str>, email: Option<&str>) -> AppResult<i64> {

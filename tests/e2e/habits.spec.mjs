@@ -26,7 +26,7 @@ test.describe('Habits verwalten', () => {
     await page.goto('/#/habits?neu=1');
     await page.locator('#f-title').fill('');
     await page.getByRole('button', { name: 'Speichern' }).click();
-    await expect(page.locator('.toast.is-error, [role="status"].is-error').first()).toBeVisible();
+    await expect(page.locator('.toast--error').first()).toBeVisible();
     expect((await (await request.get('/api/habits')).json()).length).toBe(0);
   });
 
