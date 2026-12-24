@@ -36,7 +36,7 @@ export async function startTour({ state } = {}) {
   const steps = TOUR_STEPS.filter((s) => (!s.desktopOnly || !mobile) && (!s.mobileOnly || mobile));
   const root = document.createElement('div');
   root.className = 'tour';
-  root.innerHTML = `
+  root.innerHTML = ` // kit-ok: feste Vorlage ohne Nutzerdaten
     <div class="tour-spot" aria-hidden="true"></div>
     <section class="tour-bubble" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text">
       <header class="tour-head">

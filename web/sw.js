@@ -1,10 +1,10 @@
 // Service Worker: Shell offline, Daten zuerst vom Netz. Bei Änderungen unter web/ die Version erhöhen.
-const VERSION = "v66";
+const VERSION = "v67";
 const SHELL = `habits-shell-${VERSION}`;
 const DATA = `habits-data-${VERSION}`;
 const PRECACHE = [
   "/", "/kit/css/tokens.css", "/css/app-tokens.css", "/css/app.css", "/css/components.css", "/css/views.css", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-dark.svg", "/icons/icon-light.svg", "/icons/favicon.svg", "/icons/favicon-dark.svg", "/icons/favicon-light.svg", "/icons/apple-touch-icon.png", "/icons/icon-192.png",
-  "/js/ui-boot.js", "/js/app.js", "/js/util.js", "/js/api.js", "/js/prefs.js", "/js/haptics.js", "/js/fx.js", "/js/ui.js",
+  "/js/ui-boot.js", "/kit/js/api.js", "/kit/js/dom.js", "/kit/js/ui.js", "/js/app.js", "/js/util.js", "/js/api.js", "/js/prefs.js", "/js/haptics.js", "/js/fx.js", "/js/ui.js",
   "/js/longpress.js", "/js/today.js", "/js/today-notices.js", "/js/entry-sheets.js", "/js/members-sheet.js", "/js/offline-queue.js", "/js/habits.js", "/js/habit-editor.js", "/js/backfill.js", "/js/stats.js", "/js/timer.js", "/js/healthmap.js", "/js/importers.js", "/js/calendar.js", "/js/lock.js", "/js/mood.js", "/js/motivation.js", "/js/motivation-fields.js", "/js/review.js", "/js/settings.js", "/js/datacare.js", "/js/settings-ui.js", "/js/settings-notify.js", "/js/settings-access.js", "/js/settings-subs.js", "/js/daytypes.js", "/js/search.js", "/js/library-link.js", "/js/shortcuts.js", "/js/session.js", "/js/shell.js", "/js/more-menu.js", "/js/groups.js", "/js/cheer.js", "/js/goals.js", "/js/onboarding.js", "/js/tour.js", "/js/background.js", "/js/bg-patterns.js", "/js/public.js", "/widget/render.js",
   "/kit/fonts/big-shoulders-display-latin.woff2", "/kit/fonts/instrument-sans-latin.woff2", "/kit/fonts/instrument-serif-latin.woff2",
 ];

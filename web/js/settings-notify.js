@@ -87,7 +87,7 @@ export function notifyBoxes() {
         h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
           if (!(await guard(async () => { await api.del(`/api/pauses/${p.id}`); return true; }))) return;
           paintPauses();
-          toast("Pause beendet.", { action: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/pauses", { habit_id: p.habit_id ?? null, start_date: p.start_date, end_date: p.end_date, note: p.note || "" })); paintPauses(); } });
+          toast("Pause beendet.", { actionLabel: "Rückgängig", onAction: async () => { await guard(() => api.post("/api/pauses", { habit_id: p.habit_id ?? null, start_date: p.start_date, end_date: p.end_date, note: p.note || "" })); paintPauses(); } });
         } }, "Beenden")))) : h("p", { class: "hint" }, "Keine Pause eingetragen."),
       h("div", { class: "field" }, h("label", { for: "pause-from" }, "Von"), from),
       h("div", { class: "field" }, h("label", { for: "pause-to" }, "Bis"), to),

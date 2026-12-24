@@ -48,7 +48,7 @@ function habitCard(x, reload) {
         h("span", { class: "meta-label" }, x.reward_due ? "erreicht" : `${x.reward_progress} von ${x.reward_after} Tagen`)),
       h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: { width: `${x.reward_due ? 100 : progress}%` } })),
       x.reward_due ? h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
-        if (await guard(() => api.post(`/api/habits/${x.id}/reward/claim`))) { haptics.success(); toast(`Genieß es: ${x.reward}`, { gold: true }); reload(); }
+        if (await guard(() => api.post(`/api/habits/${x.id}/reward/claim`))) { haptics.success(); toast(`Genieß es: ${x.reward}`, { kind: "ok" }); reload(); }
       } }, "Abgeholt") : null) : null);
 }
 
@@ -100,7 +100,7 @@ export async function renderMotivation(root) {
     save.disabled = true;
     const r = await guard(() => api.post("/api/motivation/notes", { text: text.value, mood: mood || undefined, date: todayStr() }));
     save.disabled = false;
-    if (r) { haptics.success(); toast("Aufgeschrieben"); window.dispatchEvent(new CustomEvent("habits:changed")); reload(); }
+    if (r) { haptics.success(); toast("Aufgeschrieben"); window.dispatchEvent(new CustomEvent("kit:changed")); reload(); }
   } }, "Aufschreiben");
 
   const notes = data.notes.length
@@ -153,7 +153,7 @@ export function hintsCard(hints, reload) {
       h("span", { class: "panel-title" }, `${x.title}: ${x.after} Tage geschafft`),
       h("span", { class: "hint" }, `Du wolltest dir gönnen: ${x.reward}`),
       h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
-        if (await guard(() => api.post(`/api/habits/${x.id}/reward/claim`))) { haptics.success(); toast(`Genieß es: ${x.reward}`, { gold: true }); reload(); }
+        if (await guard(() => api.post(`/api/habits/${x.id}/reward/claim`))) { haptics.success(); toast(`Genieß es: ${x.reward}`, { kind: "ok" }); reload(); }
       } }, "Abgeholt")));
   }
   for (const x of hints.raise) {
@@ -163,7 +163,7 @@ export function hintsCard(hints, reload) {
       h("span", { class: "hint" }, `Anstrengung im Schnitt ${de(x.avg)} von 5 (${x.n} Mal). Ziel von ${de(x.from)} auf ${de(x.to)}${unit} anheben?`),
       h("div", { class: "row" },
         h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
-          if (await guard(() => api.post(`/api/habits/${x.id}/raise`))) { haptics.success(); toast("Ziel angehoben"); window.dispatchEvent(new CustomEvent("habits:changed")); reload(); }
+          if (await guard(() => api.post(`/api/habits/${x.id}/raise`))) { haptics.success(); toast("Ziel angehoben"); window.dispatchEvent(new CustomEvent("kit:changed")); reload(); }
         } }, "Anheben"),
         h("button", { type: "button", class: "btn btn--sm btn--outline", onclick: async () => { await guard(() => api.post(`/api/habits/${x.id}/raise/dismiss`)); reload(); } }, "Später"))));
   }
