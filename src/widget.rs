@@ -51,7 +51,7 @@ pub async fn widget_json(
 /// `/widget/<art>` is the page, `/widget/*.js|css` and `/widget/fonts/*` are its assets.
 pub async fn widget_route(State(s): State<AppState>, axum::extract::Path(rest): axum::extract::Path<String>) -> Response {
     let path = if let Some(font) = rest.strip_prefix("fonts/") {
-        format!("fonts/{font}")
+        format!("kit/fonts/{font}")
     } else if matches!(rest.as_str(), "widget.js" | "widget.css" | "render.js" | "boot.js" | "habits-widget.js") {
         format!("widget/{rest}")
     } else if matches!(rest.as_str(), "heute" | "streak" | "heatmap" | "woche") {
