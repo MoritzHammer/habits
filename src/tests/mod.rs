@@ -105,3 +105,4 @@ mod basics;
 mod sharing;
 mod calendar;
 mod data;
+mod demo;

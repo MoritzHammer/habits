@@ -37,6 +37,17 @@ pub async fn require_user(State(state): State<AppState>, mut req: Request, next:
     let cfg = &state.config;
     let (username, display_name, email) = match cfg.auth_mode {
         AuthMode::None => (cfg.default_user.clone(), None, None),
+        AuthMode::Demo => {
+            let (user, set_cookie) = crate::demo::session(&state, crate::demo::identify(&state, &req)).await?;
+            let id = user_id(&state, &user, Some("Demo"), None).await?;
+            req.extensions_mut().insert(CurrentUser { id, username: user, display_name: Some("Demo".into()) });
+            let mut resp = next.run(req).await;
+            resp.headers_mut().insert("x-kit-user", axum::http::HeaderValue::from(id));
+            if let Some(c) = set_cookie {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, c);
+            }
+            return Ok(resp);
+        }
         AuthMode::Authelia => {
             let peer = req
                 .extensions()
@@ -92,7 +103,7 @@ async fn user_id(state: &AppState, username: &str, display_name: Option<&str>, e
 pub fn is_signed_in(state: &AppState, peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
     let cfg = &state.config;
     match cfg.auth_mode {
-        AuthMode::None => true,
+        AuthMode::None | AuthMode::Demo => true,
         AuthMode::Authelia => {
             let Some(peer) = peer else { return false };
             let ip = peer.ip().to_canonical();

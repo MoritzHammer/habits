@@ -184,10 +184,12 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "account-row" },
         h("span", { class: "user-initial", "aria-hidden": "true" }, (me.display_name || "?").trim()[0].toUpperCase()),
         h("div", {}, h("p", { class: "panel-title" }, me.display_name), h("p", { class: "meta-label" }, `@${me.username}${me.timezone ? `, ${me.timezone}` : ""}`))),
-      me.auth_mode === "none"
-        ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
-        : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),
-      h("button", { type: "button", class: "btn btn--danger", onclick: () => deleteAccountSheet(me) }, "Konto und alle Daten löschen"),
+      me.auth_mode === "demo"
+        ? h("p", { class: "hint" }, "Das ist ein Demo-Konto. Mit „Neu starten“ oben bekommst du frische Beispieldaten.")
+        : me.auth_mode === "none"
+          ? h("p", { class: "hint" }, "Lokaler Modus ohne Anmeldung (AUTH_MODE=none).")
+          : h("button", { type: "button", class: "btn btn--danger", onclick: () => performLogout(me) }, "Abmelden"),
+      ...(me.auth_mode === "demo" ? [] : [h("button", { type: "button", class: "btn btn--danger", onclick: () => deleteAccountSheet(me) }, "Konto und alle Daten löschen")]),
       h("p", { class: "hint" }, "Löscht alle deine Habits, Einträge, Ziele, Schlüssel und Einstellungen auf diesem Server, endgültig. Gruppen bleiben für die anderen bestehen. Dein Login bei Authelia bleibt, er gehört dem Server-Admin. Sichere vorher den Export unter „Daten sichern“."),
       h("p", { class: "hint" }, "Tipp: Im Browser „Zum Home-Bildschirm“ wählen. Ein langer Druck auf das App-Symbol bietet Schnellaktionen wie „Alle erledigt“.")),
   ];

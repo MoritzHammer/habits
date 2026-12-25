@@ -9,6 +9,7 @@ mod goals;
 mod calsub;
 mod datacare;
 mod daytypes;
+mod demo;
 mod effort;
 mod config;
 mod error;
@@ -63,9 +64,14 @@ pub async fn open_db(data_dir: &std::path::Path) -> anyhow::Result<sqlx::SqliteP
     bauhaus_kit::db::open(&kit, &MIGRATIONS).await
 }
 
+fn config_is_demo(state: &AppState) -> bool {
+    state.config.auth_mode == config::AuthMode::Demo
+}
+
 pub fn build_app(state: AppState) -> Router {
     api::router(state.clone())
         .fallback(assets::handler)
+        .layer(axum::middleware::from_fn_with_state(state.clone(), demo::guard))
         .layer(axum::middleware::from_fn(security_headers))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
@@ -113,10 +119,15 @@ async fn main() -> anyhow::Result<()> {
     }
     let state = AppState::new(db, config);
     secrets::migrate(&state.db).await.context("Geheimnisse konnten nicht verschlüsselt werden")?;
-    push::spawn_scheduler(state.clone());
-    calsub::spawn_scheduler(state.clone());
-    library::spawn_scheduler(state.clone());
-    caldav::spawn_pull_scheduler(state.clone());
+    if config_is_demo(&state) {
+        tracing::warn!("AUTH_MODE=demo: öffentliche Demo mit Beispieldaten, Hintergrunddienste und Zugänge nach außen sind aus");
+        demo::spawn_cleanup(state.clone());
+    } else {
+        push::spawn_scheduler(state.clone());
+        calsub::spawn_scheduler(state.clone());
+        library::spawn_scheduler(state.clone());
+        caldav::spawn_pull_scheduler(state.clone());
+    }
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| format!("Bind auf {addr} fehlgeschlagen"))?;
     tracing::info!("habits läuft auf {addr}");

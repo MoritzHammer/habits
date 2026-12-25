@@ -10,6 +10,8 @@ pub enum AuthMode {
     Authelia,
     /// Single user without authentication (local testing only).
     None,
+    /// Öffentliche Demo: jede Besucherin bekommt per Cookie ein eigenes, kurzlebiges Konto mit Beispieldaten.
+    Demo,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +42,11 @@ pub struct Config {
     pub admin_users: Vec<String>,
     /// Nur lesend eingebundener Ordner der Backup-Skripte (BACKUP_DIR), für die Anzeige „letzte Sicherung“.
     pub backup_dir: Option<PathBuf>,
+    /// Nur im Demo-Modus: höchstens so viele gleichzeitige Demo-Konten, und so viele Stunden leben sie.
+    pub demo_max_users: i64,
+    pub demo_ttl_hours: i64,
+    /// Nur im Demo-Modus: Adresse der Projektseite für den Hinweis in der App.
+    pub demo_home_url: Option<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -70,7 +77,8 @@ impl Config {
         let auth_mode = match var("AUTH_MODE").as_deref().unwrap_or("authelia") {
             "none" => AuthMode::None,
             "authelia" => AuthMode::Authelia,
-            other => anyhow::bail!("AUTH_MODE '{other}' unbekannt (authelia oder none)"),
+            "demo" => AuthMode::Demo,
+            other => anyhow::bail!("AUTH_MODE '{other}' unbekannt (authelia, none oder demo)"),
         };
         for (name, value) in [("NTFY_URL", var("NTFY_URL")), ("PUBLIC_URL", var("PUBLIC_URL"))] {
             if let Some(v) = value {
@@ -78,6 +86,9 @@ impl Config {
                 anyhow::ensure!(ok, "{name} muss eine http(s)-Adresse sein");
             }
         }
+        let demo = auth_mode == AuthMode::Demo;
+        // Die Demo ist öffentlich: nichts darf nach außen sprechen oder Zugänge des Betreibers erben.
+        let own = |v: Option<String>| if demo { None } else { v };
         Ok(Self {
             bind_addr: var("BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8080".into()),
             data_dir: PathBuf::from(var("DATA_DIR").unwrap_or_else(|| "./data".into())),
@@ -89,16 +100,19 @@ impl Config {
             trusted_proxies: parse_trusted_proxies(var("TRUSTED_PROXIES").as_deref().or(Some("127.0.0.1/32")))?,
             // Beispieladressen aus .env.example zählen als nicht gesetzt, dann leitet die App die Adresse selbst ab.
             logout_url: var("LOGOUT_URL").or_else(|| var("AUTHELIA_LOGOUT_URL")).filter(|u| !u.contains("example.com")),
-            caldav_url: var("CALDAV_URL"),
-            caldav_user: var("CALDAV_USER"),
-            caldav_password: var("CALDAV_PASSWORD"),
+            caldav_url: own(var("CALDAV_URL")),
+            caldav_user: own(var("CALDAV_USER")),
+            caldav_password: own(var("CALDAV_PASSWORD")),
             widget_frame_ancestors: var("WIDGET_FRAME_ANCESTORS").unwrap_or_else(|| "'self'".into()),
-            ntfy_url: var("NTFY_URL").map(|u| u.trim_end_matches('/').to_string()),
-            ntfy_token: var("NTFY_TOKEN"),
+            ntfy_url: own(var("NTFY_URL")).map(|u| u.trim_end_matches('/').to_string()),
+            ntfy_token: own(var("NTFY_TOKEN")),
             public_url: var("PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
             outbound_allow: var("OUTBOUND_ALLOW").map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
-            admin_users: var("ADMIN_USERS").map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
-            backup_dir: var("BACKUP_DIR").map(PathBuf::from),
+            admin_users: own(var("ADMIN_USERS")).map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
+            backup_dir: own(var("BACKUP_DIR")).map(PathBuf::from),
+            demo_max_users: var("DEMO_MAX_USERS").and_then(|v| v.parse().ok()).unwrap_or(300),
+            demo_ttl_hours: var("DEMO_TTL_HOURS").and_then(|v| v.parse().ok()).filter(|h| (1..=168).contains(h)).unwrap_or(6),
+            demo_home_url: var("DEMO_HOME_URL"),
         })
     }
 
@@ -123,6 +137,9 @@ impl Config {
             outbound_allow: vec![],
             admin_users: vec![],
             backup_dir: None,
+            demo_max_users: 300,
+            demo_ttl_hours: 6,
+            demo_home_url: None,
         }
     }
 }

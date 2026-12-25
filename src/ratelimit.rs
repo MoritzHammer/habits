@@ -22,6 +22,7 @@ const MAX_ENTRIES: usize = 10_000;
 pub enum Class {
     Profile,
     NtfyDone,
+    DemoNew,
 }
 
 type Key = (Class, Option<IpAddr>);

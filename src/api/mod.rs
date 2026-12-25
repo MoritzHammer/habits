@@ -192,6 +192,9 @@ struct DateQuery {
 }
 
 pub fn is_admin(cfg: &crate::config::Config, u: &CurrentUser) -> bool {
+    if cfg.auth_mode == crate::config::AuthMode::Demo {
+        return false;
+    }
     cfg.auth_mode == crate::config::AuthMode::None
         || (!cfg.admin_users.is_empty() && cfg.admin_users.iter().any(|a| a == &u.username))
         || (cfg.admin_users.is_empty() && u.id == 1)
@@ -224,12 +227,16 @@ async fn me(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> 
         "auth_mode": match s.config.auth_mode {
             crate::config::AuthMode::Authelia => "authelia",
             crate::config::AuthMode::None => "none",
+            crate::config::AuthMode::Demo => "demo",
         },
         "is_admin": is_admin(&s.config, &u),
         "timezone": tz,
         "tz_offset_min": tz_off,
         "today": habits::fmt(now),
         "weekday": now.weekday().num_days_from_monday(),
+        "demo": s.config.auth_mode == crate::config::AuthMode::Demo,
+        "demo_home_url": s.config.demo_home_url,
+        "demo_ttl_hours": s.config.demo_ttl_hours,
     });
     if let (Some(o), Value::Object(extra)) = (out.as_object_mut(), onboarding::json_for(&onboarding::progress(&s.db, u.id).await)) {
         o.extend(extra);

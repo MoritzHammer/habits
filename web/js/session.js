@@ -5,6 +5,10 @@ import { clearDataCache } from "./api.js";
 
 /** Meldet ab: Logout-Adresse von Authelia mit Rücksprung auf die App. */
 export async function performLogout(me) {
+  if (me?.auth_mode === "demo") {
+    toast("In der Demo gibt es keine Anmeldung.");
+    return;
+  }
   if (me?.auth_mode === "none") {
     toast("Im lokalen Modus (AUTH_MODE=none) gibt es keine Anmeldung.");
     return;
@@ -71,4 +75,22 @@ export function showAccessProblem(root, err) {
       h("li", {}, "Der Proxy muss die Header Remote-User und Remote-Name setzen.")) : null,
     h("div", { class: "sheet-actions" },
       h("button", { type: "button", class: "btn btn--primary", onclick: relogin }, denied ? "Erneut versuchen" : "Neu anmelden"))));
+}
+
+/** Demo-Hinweis oben: Beispieldaten, Lebensdauer, Neustart und Weg zur Projektseite. */
+export function mountDemoBanner(me) {
+  if (!me?.demo) return;
+  const hours = me.demo_ttl_hours || 6;
+  const reset = h("button", { type: "button", class: "btn btn--sm", onclick: async () => {
+    await fetch("/api/demo/reset", { method: "POST" }).catch(() => {}); // kit-ok: Antwort ist 204 ohne Inhalt
+    await clearDataCache();
+    location.assign("/");
+  } }, "Neu starten");
+  const home = me.demo_home_url ? h("a", { class: "btn btn--sm", href: me.demo_home_url }, "Zum Projekt") : null;
+  const bar = h("div", { class: "session-banner demo-banner", role: "note" },
+    h("div", { class: "wrap session-banner-inner" },
+      h("span", {}, `Demo mit Beispieldaten. Nichts davon ist echt, alles wird nach ${hours} Stunden gelöscht.`),
+      h("span", { class: "demo-actions" }, reset, home)));
+  const anchor = document.getElementById("offline-banner");
+  anchor?.before(bar);
 }
