@@ -16,7 +16,7 @@ import { renderDataCare } from "./datacare.js";
 import { initLock } from "./lock.js";
 import { api } from "./api.js";
 import { todayStr } from "./util.js";
-import { mountUserPill, initSessionBanner, showAccessProblem } from "./session.js";
+import { mountUserPill, mountDemoBanner, initSessionBanner, showAccessProblem } from "./session.js";
 
 const ROUTES = {
   "/": ["today", renderToday],
@@ -125,6 +125,7 @@ async function boot() {
   try {
     const me = await api.get("/api/me");
     mountUserPill(me);
+    mountDemoBanner(me);
     mountSidebar(me);
     guide.me = me;
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null;

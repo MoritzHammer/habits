@@ -43,6 +43,10 @@ Die Bilder entstehen mit Demo-Daten per `node tests/e2e/screenshots.mjs` (vorher
 - **Suche und Tastenkürzel:** Suche über Habits und Seiten (`/` oder Strg+K), Kürzel wie `g t`, `n`, `d`, `m`, Pfeile für den Tag, `?` für die Übersicht.
 - **Mehr:** Gruppen mit Anfeuern, öffentliche Profilseite (opt-in), Webhook und API-Token für Kurzbefehle und Home Assistant, ntfy und Web-Push, Rückblick, Ziele mit Messwerten, Verknüpfung mit der Bibliothek, Einrichtungsassistent und Tour.
 
+## Demo
+
+`AUTH_MODE=demo` startet eine öffentliche Demo: jeder Besucher bekommt ein eigenes, kurzlebiges Konto mit Beispieldaten, alles mit Außenwirkung ist gesperrt. Betrieb: `docker-compose.demo.yml`, SETUP.md Abschnitt 22.
+
 ## Schnellstart
 
 ```bash

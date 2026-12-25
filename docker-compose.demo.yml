@@ -1,0 +1,28 @@
+# Öffentliche Demo, getrennt von der echten App (SETUP.md, Abschnitt 22).
+# Eigener Container, eigene Daten im Arbeitsspeicher (nach jedem Neustart leer), keine Zugänge zu Radicale, ntfy oder Authelia.
+services:
+  habits-demo:
+    image: ghcr.io/moritzhammer/habits:${HABITS_DEMO_TAG:-latest}
+    container_name: habits-demo
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /data:rw,noexec,nosuid,nodev,size=128m
+    mem_limit: 256m
+    pids_limit: 128
+    ports:
+      - "${HABITS_DEMO_BIND_ADDR:-0.0.0.0}:${HABITS_DEMO_PORT:-8087}:8080"
+    environment:
+      - TZ=Europe/Berlin
+      - DATA_DIR=/data
+      - AUTH_MODE=demo
+      # Die Demo vertraut dem Proxy nur für die Client-Adresse (Begrenzung neuer Sitzungen).
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1/32}
+      - DEMO_MAX_USERS=${DEMO_MAX_USERS:-300}
+      - DEMO_TTL_HOURS=${DEMO_TTL_HOURS:-6}
+      - DEMO_HOME_URL=${DEMO_HOME_URL:-https://moritzhammer.org}
+    labels:
+      - "wud.watch=false"

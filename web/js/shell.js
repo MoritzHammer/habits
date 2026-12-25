@@ -31,7 +31,7 @@ export function mountSidebar(me) {
   const list = h("nav", { class: "sb-list", id: "sb-cats", "aria-label": "Kategorie auswählen" });
   const typesBtn = h("button", { type: "button", class: "btn btn--outline btn--sm sb-wide", "aria-pressed": String(prefs.pinTypes), title: "Tagestypen in der Habit-Übersicht ein- oder ausblenden",
     onclick: () => { prefs.pinTypes = !prefs.pinTypes; typesBtn.setAttribute("aria-pressed", String(prefs.pinTypes)); if (/^#\/habits/.test(location.hash)) window.dispatchEvent(new HashChangeEvent("hashchange")); } }, "Tagestypen einblenden");
-  const showLogout = me?.auth_mode !== "none";
+  const showLogout = me?.auth_mode !== "none" && me?.auth_mode !== "demo";
   clear(side).append(
     h("section", { class: "sb-section", "aria-label": "Darstellung" }, h("span", { class: "meta-label" }, "Darstellung"),
       segment("", "Modus", THEMES, prefs.theme, (v) => { prefs.theme = v; applyTheme(); })),

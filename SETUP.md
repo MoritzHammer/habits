@@ -411,3 +411,15 @@ Unter Mehr, Datenpflege (`#/daten`) gibt es fünf Reiter:
 - **Status:** Zustand von Radicale (Fehler je Habit), Kalender-Abos, Bibliothek, ntfy und Web-Push. Adressen der Abos werden nie angezeigt.
 
 Der Import zeigt vor dem Schreiben eine Vorschau (neue Habits, neue, überschriebene und gleiche Einträge).
+
+## 22. Öffentliche Demo
+
+Mit `AUTH_MODE=demo` läuft eine Demo, die jeder ohne Konto ausprobieren kann. Sie gehört in einen **eigenen Container** (`docker-compose.demo.yml`), nie in die echte Instanz.
+
+- Jeder Besucher bekommt per Cookie ein eigenes Konto mit sechs Beispiel-Habits und gut vier Monaten Verlauf. Besucher sehen einander nicht.
+- Die Konten werden nach `DEMO_TTL_HOURS` (Standard 6) automatisch gelöscht, `DEMO_MAX_USERS` (Standard 300) begrenzt die Zahl, und pro Adresse gibt es nur eine begrenzte Zahl neuer Sitzungen.
+- Der Knopf "Neu starten" im gelben Hinweis löscht das Konto und beginnt mit frischen Daten.
+- Gesperrt (403): Kalender-Zugang (Radicale), ntfy, Push, Bibliothek, Kalender-Abos, Tokens und Hooks, Import, Sicherung, Konto löschen, öffentliche Profile, Gruppen. `CALDAV_*`, `NTFY_*`, `ADMIN_USERS` und `BACKUP_DIR` werden im Demo-Modus gar nicht gelesen, die Hintergrunddienste (Erinnerungen, Abos, Bibliothek, CalDAV-Abgleich) laufen nicht.
+- Die Daten liegen im Arbeitsspeicher (`tmpfs`). Ein Neustart des Containers leert die Demo.
+
+Proxy: ein eigener Host (z. B. `demo.habits.example.com`) auf `habits-demo:8080`, **ohne Authelia**, mit "Websockets" aus und HTTPS. Der Proxy muss `X-Forwarded-For` und `X-Forwarded-Proto` setzen (Nginx Proxy Manager tut das) und seine Adresse steht in `TRUSTED_PROXIES`.
