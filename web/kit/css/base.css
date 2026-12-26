@@ -50,6 +50,8 @@ main:focus { outline: none; }
 .only-mobile { display: none !important; }
 @media (max-width: 960px) {
   .only-mobile { display: revert !important; }
+  /* revert würde bei Knöpfen die Zentrierung verlieren (Standard der Engine ist inline-block) */
+  .btn.only-mobile, .icon-btn.only-mobile { display: inline-flex !important; }
   .only-desktop { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) {

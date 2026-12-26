@@ -54,7 +54,8 @@ function kitServiceWorker({ version, shell, apiCache = [] }) {
       return await fetch(req);
     } catch (err) {
       const cache = await caches.open(SHELL);
-      const hit = files.has(url.pathname) && await cache.match(url.pathname);
+      const path = url.pathname + url.search;
+      const hit = files.has(path) && await cache.match(path);
       if (hit) return hit;
       if (req.mode === 'navigate') return cache.match('/');
       throw err;
