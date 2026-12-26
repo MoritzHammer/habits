@@ -32,18 +32,29 @@ fn shell_list<E: RustEmbed>() -> String {
     serde_json::to_string(&urls).unwrap_or_else(|_| "[]".into())
 }
 
+/// Hängt die Version an jede Adresse eines Skripts oder Styles. So bekommt auch ein Browser hinter einem Proxy,
+/// der sich `.js` und `.css` ungefragt merkt, nach einem Update nie alte Dateien zur neuen Seite.
+fn with_version(text: &str, version: &str) -> String {
+    let mut text = text.to_owned();
+    for end in [".js'", ".js\"", ".css'", ".css\""] {
+        let (name, quote) = end.split_at(end.len() - 1);
+        text = text.replace(end, &format!("{name}?v={version}{quote}"));
+    }
+    text
+}
+
 pub async fn serve<E: RustEmbed>(uri: Uri, headers: HeaderMap) -> Response {
     let raw = uri.path().trim_start_matches('/');
     let path = if raw.is_empty() { "index.html" } else { raw };
     let Some(file) = E::get(path) else {
         return (StatusCode::NOT_FOUND, "Nicht gefunden.").into_response();
     };
-    let (body, etag) = if path == "sw.js" {
+    let (body, etag) = if path.ends_with(".js") || path == "index.html" {
         let version = version::<E>();
         let text = String::from_utf8_lossy(&file.data)
             .replace("__KIT_VERSION__", &version)
             .replace("'__KIT_SHELL__'", &shell_list::<E>());
-        (text.into_bytes(), format!("\"{version}\""))
+        (with_version(&text, &version).into_bytes(), format!("\"{version}\""))
     } else {
         let hex: String = file.metadata.sha256_hash()[..16].iter().map(|b| format!("{b:02x}")).collect();
         (file.data.into_owned(), format!("\"{hex}\""))

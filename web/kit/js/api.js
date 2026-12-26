@@ -37,7 +37,7 @@ async function request(method, url, body, { signal, credentials = 'same-origin',
   if (res.ok && method !== 'GET') dispatchEvent(new CustomEvent('kit:changed'));
   if (res.status === 204) return null;
   const isJson = (res.headers.get('content-type') || '').includes('application/json');
-  const data = isJson ? await res.json().catch(() => null) : null;
+  const data = isJson ? await res.json().catch((err) => { if (err.name === 'AbortError') throw err; return null; }) : null;
   if (res.ok && isJson) return data;
   if (res.status === 401) dispatchEvent(new CustomEvent('kit:unauthorized'));
   const fallback = {

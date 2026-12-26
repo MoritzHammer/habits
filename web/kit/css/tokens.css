@@ -70,9 +70,11 @@
   --dialog-wide: 1120px;
   --header-h: 68px;
   --poster-min: 172px;
+  --sidebar-w: 272px;
 
   /* Ebenen */
   --z-sticky: 20;
+  --z-sidebar: 60;
   --z-header: 90;
   --z-nav: 100;
   --z-sheet: 125;
