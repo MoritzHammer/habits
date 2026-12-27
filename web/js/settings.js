@@ -33,6 +33,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
   const defLead = h("select", { class: "input", id: "def-lead", "aria-label": "Standard-Vorlaufzeit" },
     ...[[0, "Zur Uhrzeit"], [5, "5 Minuten vorher"], [10, "10 Minuten vorher"], [15, "15 Minuten vorher"], [30, "30 Minuten vorher"], [60, "1 Stunde vorher"]]
       .map(([v, l]) => h("option", { value: String(v), selected: v === st.default_reminder_lead }, l)));
+  const diag = h("div", { class: "stack-sm", role: "status" });
   const status = h("p", { class: "hint", role: "status" }, st.caldav_configured ? "Kalender ist eingerichtet." : "Noch kein Kalender eingetragen.");
   const cal = { mode: st.caldav_mode || "event", color: st.caldav_color || "#144DB3" };
   const COLLECTION_COLORS = ["#144DB3", "#C42222", "#F2B705", "#196A3B", "#111111", "#D4570C", "#6B3FA0", "#0E7C86", "#C2337A", "#7A4B2A"];
@@ -145,6 +146,7 @@ export async function renderSettings(root, params = new URLSearchParams()) {
       h("div", { class: "field" }, h("label", { for: "cal-user" }, "Benutzer"), user),
       h("div", { class: "field" }, h("label", { for: "cal-pass" }, "Passwort"), pass),
       status,
+      diag,
       h("div", { class: "settings-actions" },
         h("button", { type: "button", class: "btn btn--primary", onclick: saveCal }, "Speichern"),
         h("button", { type: "button", class: "btn", onclick: async () => {
@@ -157,6 +159,19 @@ export async function renderSettings(root, params = new URLSearchParams()) {
           const r = await guard(() => api.post("/api/settings/caldav-collection", { mode: cal.mode, color: cal.color }));
           if (r) { url.value = r.caldav_url; status.textContent = "Sammlung „Habits“ angelegt, Erinnerungen geschrieben."; toast("Sammlung angelegt", { kind: "ok" }); haptics.success(); }
         }) }, "Eigene Sammlung anlegen"),
+        h("button", { type: "button", class: "btn", onclick: async () => {
+          const r = await guard(() => api.get("/api/settings/caldav-diagnose"));
+          if (!r) return;
+          const c = r.collection;
+          const lines = [
+            c.reachable ? "Radicale ist erreichbar." : `Radicale nicht erreichbar: ${c.error || "unbekannt"}`,
+            c.reachable ? `Darstellung: ${r.mode === "todo" ? "Erinnerungen" : "Termine"}. In der Sammlung liegen ${c.resources} Einträge.` : "",
+            c.reachable && r.mode === "todo" && c.accepts_todo === false ? "Achtung: Diese Sammlung nimmt keine Erinnerungen an. „Eigene Sammlung anlegen“ mit Darstellung Erinnerungen erzeugt eine passende." : "",
+            c.reachable && r.mode !== "todo" && c.accepts_event === false ? "Achtung: Diese Sammlung nimmt keine Termine an." : "",
+            ...r.habits.map((x) => `${x.state === "ok" ? "✓" : x.state === "skip" ? "–" : "!"} ${x.title}: ${x.text}`),
+          ].filter(Boolean);
+          diag.replaceChildren(...lines.map((l) => h("p", { class: "hint" }, l)));
+        } }, "Prüfen, was ankommt"),
         h("button", { type: "button", class: "btn", onclick: async () => {
           const list = await guard(() => api.post("/api/sync"));
           if (!list) return;

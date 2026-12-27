@@ -37,7 +37,7 @@ pub async fn delete(State(s): State<AppState>, Extension(u): Extension<CurrentUs
         let state = s.clone();
         tokio::spawn(async move {
             for (uid,) in habits {
-                let gone = ReminderHabit { uid, title: String::new(), reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
+                let gone = ReminderHabit { uid, title: String::new(), reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false, wanted: vec![] };
                 if let Err(e) = caldav::sync_habit(&state, &t, &gone, habits::today()).await {
                     tracing::warn!("Kalenderereignis konnte nicht gelöscht werden: {e:#}");
                     break;

@@ -245,6 +245,7 @@ pub async fn tick(s: &AppState) -> AppResult<()> {
         let list = habits::list_habits(&s.db, user_id, false).await?;
         let due: Vec<(&habits::Habit, String)> = list
             .iter()
+            .filter(|h| h.remind_via != "calendar")
             .filter(|h| h.reminder_days & (1 << today.weekday().num_days_from_monday()) != 0)
             .flat_map(|h| fire_minutes(h).into_iter().filter(|(m, _)| *m == minute).map(move |(_, slot)| (h, slot)))
             .collect();
@@ -275,7 +276,7 @@ pub async fn tick(s: &AppState) -> AppResult<()> {
             let day_type = crate::daytypes::day_info(&s.db, user_id, today).await?;
             let late: Vec<(&habits::Habit, crate::routine::Slot)> = list
                 .iter()
-                .filter(|h| h.nudge)
+                .filter(|h| h.nudge && h.remind_via != "calendar")
                 .filter_map(|h| h.slot_for(&day_type).map(|slot| (h, slot)))
                 .filter(|(_, slot)| minutes_of(&slot.from).is_some_and(|m| m + nudge_min == minute))
                 .collect();
@@ -367,7 +368,7 @@ mod tests {
             id: 1, uid: String::new(), title: "x".into(), icon: String::new(), color: "blue".into(), category_id: None, goal_id: None,
             freq: "daily".into(), per_week: 1, weekdays: 127, reminder_time: Some("07:30".into()), reminder_days: 127,
             start_date: "2026-01-01".into(), archived: false, sort: 0, sync_status: "off".into(), sync_error: None,
-            kind: "check".into(), target: 1.0, unit: String::new(), reminder_extra: "20:00".into(), reminder_lead: 10, after_id: None, share_code: None,
+            kind: "check".into(), target: 1.0, unit: String::new(), reminder_extra: "20:00".into(), reminder_lead: 10, remind_via: "all".into(), after_id: None, share_code: None,
             is_public: false, public_fields: 15, mode: "build".into(), minimal: String::new(), minimal_target: None, priority: "must".into(),
             interval_days: 0, end_date: None, steps_raw: "[]".into(), steps: vec![],
             windows: vec![], blocked_days: 0, nudge: true,

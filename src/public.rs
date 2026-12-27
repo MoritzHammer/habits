@@ -279,7 +279,7 @@ pub async fn adopt(State(s): State<AppState>, Extension(u): Extension<CurrentUse
     let input = habits::HabitInput {
         title: src.title, icon: src.icon, color: src.color, category_id: None, goal_id: None, freq: src.freq,
         per_week: src.per_week, weekdays: src.weekdays, reminder_time: None, reminder_days: 127, archived: false,
-        kind: src.kind, target: src.target, unit: src.unit, reminder_extra: String::new(), reminder_lead: 0, after_id: None,
+        kind: src.kind, target: src.target, unit: src.unit, reminder_extra: String::new(), reminder_lead: 0, remind_via: "all".into(), after_id: None,
         windows: vec![], nudge: src.nudge, mode: src.mode, minimal: src.minimal, minimal_target: src.minimal_target, priority: src.priority,
         interval_days: src.interval_days, end_date: src.end_date, steps: src.steps,
     };

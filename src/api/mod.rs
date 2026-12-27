@@ -117,6 +117,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/widget-data", get(widget_data))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/settings/caldav-test", post(caldav_test))
+        .route("/api/settings/caldav-diagnose", get(caldav_diagnose))
         .route("/api/settings/caldav-collection", post(caldav_collection))
         .route("/api/settings/widget-key", post(rotate_widget_key))
         .route("/api/sync", post(sync_all))
