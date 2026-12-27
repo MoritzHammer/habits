@@ -97,6 +97,7 @@ pub async fn join(State(s): State<AppState>, Extension(u): Extension<CurrentUser
         unit: src.unit,
         reminder_extra: String::new(),
         reminder_lead: 0,
+        remind_via: "all".into(),
         after_id: None,
         windows: vec![],
         nudge: src.nudge,

@@ -38,6 +38,8 @@ pub struct Habit {
     pub unit: String,
     pub reminder_extra: String,
     pub reminder_lead: i64,
+    /// Zustellweg: all, app (Push, ntfy) oder calendar (Radicale).
+    pub remind_via: String,
     pub after_id: Option<i64>,
     pub share_code: Option<String>,
     pub is_public: bool,
@@ -119,7 +121,7 @@ impl Habit {
 pub const PRIORITIES: [&str; 3] = ["must", "should", "nice"];
 
 pub const HABIT_COLS: &str = "id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays, reminder_time, \
-    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target, priority, interval_days, end_date, steps";
+    reminder_days, start_date, archived, sort, sync_status, sync_error, kind, target, unit, reminder_extra, reminder_lead, remind_via, after_id, share_code, is_public, public_fields, nudge, mode, minimal, minimal_target, priority, interval_days, end_date, steps";
 
 pub async fn list_habits(db: &SqlitePool, user_id: i64, with_archived: bool) -> AppResult<Vec<Habit>> {
     let sql = format!(
@@ -137,9 +139,9 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     let steps_json = serde_json::to_string(&input.steps).unwrap_or_else(|_| "[]".into());
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO habits (user_id, uid, title, icon, color, category_id, goal_id, freq, per_week, weekdays,
-            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, after_id,
+            reminder_time, reminder_days, start_date, archived, sort, sync_status, kind, target, unit, reminder_extra, reminder_lead, remind_via, after_id,
             nudge, mode, minimal, minimal_target, priority, interval_days, end_date, steps)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(ulid::Ulid::new().to_string().to_lowercase())
@@ -161,6 +163,7 @@ pub async fn insert_habit(db: &SqlitePool, user_id: i64, input: &HabitInput, sta
     .bind(&input.unit)
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
+    .bind(&input.remind_via)
     .bind(input.after_id)
     .bind(input.nudge)
     .bind(&input.mode)

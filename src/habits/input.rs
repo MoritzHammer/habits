@@ -49,6 +49,8 @@ pub struct HabitInput {
     pub reminder_extra: String,
     #[serde(default)]
     pub reminder_lead: i64,
+    #[serde(default = "via_all")]
+    pub remind_via: String,
     /// Habit that this one follows in a chain.
     pub after_id: Option<i64>,
     /// Routine: Zeitfenster pro Tagestyp. Ohne Fenster gilt das Habit an jedem Tag.
@@ -96,6 +98,10 @@ pub fn valid_time(t: &str) -> bool {
 fn default_kind() -> String {
     "check".into()
 }
+fn via_all() -> String {
+    "all".into()
+}
+
 fn one_f() -> f64 {
     1.0
 }
@@ -243,6 +249,9 @@ impl HabitInput {
                 return Err(AppError::BadRequest("Pro Tagestyp gibt es nur ein Zeitfenster.".into()));
             }
             seen.push(w.day_type_id);
+        }
+        if !matches!(self.remind_via.as_str(), "all" | "app" | "calendar") {
+            return Err(AppError::BadRequest("Zustellweg: all, app oder calendar erwartet.".into()));
         }
         if !(0..=180).contains(&self.reminder_lead) {
             return Err(AppError::BadRequest("Die Vorlaufzeit liegt zwischen 0 und 180 Minuten.".into()));

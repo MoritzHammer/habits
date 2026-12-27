@@ -50,7 +50,7 @@ export async function openEditor(habit, { onSaved } = {}) {
   }
   const f = habit
     ? { ...habit, windows: (habit.windows || []).map((w) => ({ ...w })), steps: [...(habit.steps || [])] }
-    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null, priority: "must", interval_days: 0, end_date: null, steps: [] };
+    : { title: "", icon: "", color: "blue", category_id: null, goal_id: null, freq: "daily", per_week: 2, weekdays: 31, reminder_time: st.default_reminder_time || null, reminder_days: 127, archived: false, kind: "check", target: 1, unit: "", reminder_extra: "", reminder_lead: st.default_reminder_lead || 0, remind_via: "all", after_id: null, windows: [], nudge: true, mode: "build", minimal: "", minimal_target: null, priority: "must", interval_days: 0, end_date: null, steps: [] };
   if (f.interval_days >= 2 && f.freq === "daily") f.freq = "interval";
   const mot = await motivationFields(habit);
   const draft = { newCategory: "", newGoal: "" };
@@ -179,8 +179,14 @@ export async function openEditor(habit, { onSaved } = {}) {
   const lead = h("select", { class: "input", "aria-label": "Vorlaufzeit", onchange: () => { f.reminder_lead = Number(lead.value); } },
     ...[[0, "Zur Uhrzeit"], [5, "5 Minuten vorher"], [10, "10 Minuten vorher"], [15, "15 Minuten vorher"], [30, "30 Minuten vorher"], [60, "1 Stunde vorher"]]
       .map(([v, l]) => h("option", { value: String(v), selected: v === f.reminder_lead }, l)));
+  if (!f.remind_via) f.remind_via = "all";
+  const via = h("select", { class: "input", "aria-label": "Zustellweg", onchange: () => { f.remind_via = via.value; } },
+    ...[["all", "Alle eingerichteten Wege"], ["calendar", "Nur Erinnerungen (Radicale)"], ["app", "Nur Push und ntfy"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === f.remind_via }, l)));
   const remMore = h("div", { class: "stack-sm", hidden: !f.reminder_time },
     h("div", { class: "field" }, h("label", {}, "Wann genau erinnern?"), lead),
+    h("div", { class: "field" }, h("label", {}, "Wie erinnern?"), via,
+      h("p", { class: "hint" }, "Mit „Alle“ klingelt ein Habit auf jedem Weg, den du eingerichtet hast. Wähle einen Weg, damit nichts doppelt kommt.")),
     h("div", { class: "field" }, h("span", { class: "label" }, "Weitere Zeiten am Tag"), extraBox));
   const remDays = h("div", { class: "field", hidden: !f.reminder_time }, h("span", { class: "label" }, "Erinnern an"), dayPicker(f.reminder_days, (m) => { f.reminder_days = m; }));
   time.addEventListener("input", () => { remDays.hidden = !time.value; remMore.hidden = !time.value; });

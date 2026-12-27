@@ -366,6 +366,7 @@ fn to_input(f: HabitFields, type_ids: &HashMap<String, i64>) -> HabitInput {
         unit: f.unit,
         reminder_extra: f.reminder_extra,
         reminder_lead: f.reminder_lead,
+        remind_via: "all".into(),
         after_id: None,
         windows: f
             .windows

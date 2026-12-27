@@ -9,6 +9,9 @@ use reqwest::{Method, StatusCode};
 
 use crate::{config::Config, state::AppState};
 
+mod pull;
+pub use pull::*;
+
 #[derive(Debug, Clone)]
 pub struct Target {
     pub url: String,
@@ -31,6 +34,8 @@ pub struct ReminderHabit {
     pub icon: String,
     /// Write a reminder (VTODO) instead of an event (VEVENT).
     pub todo: bool,
+    /// Reminder mode only: the days (today and the next few) on which a task should exist.
+    pub wanted: Vec<NaiveDate>,
 }
 
 fn display_title(h: &ReminderHabit) -> String {
@@ -74,7 +79,7 @@ pub fn resolve_target(
     Some(Target { url: url.trim_end_matches('/').to_string(), user, password })
 }
 
-fn check_url(url: &str) -> anyhow::Result<()> {
+pub(super) fn check_url(url: &str) -> anyhow::Result<()> {
     let parsed = url::Url::parse(url).context("Kalender-URL ist ungültig")?;
     if !matches!(parsed.scheme(), "http" | "https") {
         bail!("Kalender-URL muss mit http oder https beginnen");
@@ -121,6 +126,15 @@ fn first_day(from: NaiveDate, mask: u8) -> NaiveDate {
 }
 
 pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Result<String> {
+    build(h, today, false, stamp)
+}
+
+/// One reminder (VTODO) for exactly one day, without recurrence.
+pub fn build_day_ics(h: &ReminderHabit, day: NaiveDate, stamp: &str) -> anyhow::Result<String> {
+    build(h, day, true, stamp)
+}
+
+fn build(h: &ReminderHabit, today: NaiveDate, single_day: bool, stamp: &str) -> anyhow::Result<String> {
     let time = h.reminder_time.as_deref().context("Keine Erinnerungszeit")?;
     let (hh, mm) = time.split_once(':').context("Zeit im Format HH:MM erwartet")?;
     let (hh, mm): (u32, u32) = (hh.parse()?, mm.parse()?);
@@ -128,7 +142,7 @@ pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Re
         bail!("Ungültige Uhrzeit");
     }
     let mask = if h.reminder_days & 127 == 0 { 127 } else { h.reminder_days & 127 };
-    let start = first_day(today, mask);
+    let start = if single_day { today } else { first_day(today, mask) };
     // Kurzer Termin (5 Minuten), damit er im Kalender kaum Platz braucht.
     let end_minutes = hh * 60 + mm + 5;
     let (eh, em) = ((end_minutes / 60).min(23), if end_minutes / 60 > 23 { 59 } else { end_minutes % 60 });
@@ -145,13 +159,15 @@ pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Re
         "VERSION:2.0".to_string(),
         "PRODID:-//habits//Habit Tracker//DE".to_string(),
         (if h.todo { "BEGIN:VTODO" } else { "BEGIN:VEVENT" }).to_string(),
-        format!("UID:habit-{}@habits", h.uid),
+        if single_day { format!("UID:habit-{}-{}@habits", h.uid, today.format("%Y%m%d")) } else { format!("UID:habit-{}@habits", h.uid) },
         format!("DTSTAMP:{stamp}"),
         format!("DTSTART:{ymd}T{hh:02}{mm:02}00"),
     ];
     if h.todo {
         lines.push(format!("DUE:{ymd}T{hh:02}{mm:02}00"));
-        lines.push(rrule);
+        if !single_day {
+            lines.push(rrule);
+        }
         lines.push(format!("SUMMARY:{}", escape(&title)));
         lines.push("STATUS:NEEDS-ACTION".to_string());
     } else {
@@ -180,28 +196,41 @@ pub fn build_ics(h: &ReminderHabit, today: NaiveDate, stamp: &str) -> anyhow::Re
     Ok(lines.iter().map(|l| fold(l)).collect::<Vec<_>>().join("\r\n") + "\r\n")
 }
 
-fn auth(req: reqwest::RequestBuilder, t: &Target) -> reqwest::RequestBuilder {
+pub(super) fn auth(req: reqwest::RequestBuilder, t: &Target) -> reqwest::RequestBuilder {
     match &t.user {
         Some(u) => req.basic_auth(u, t.password.as_deref()),
         None => req,
     }
 }
 
-/// Writes or removes the event of one habit.
-pub async fn sync_habit(state: &AppState, t: &Target, h: &ReminderHabit, today: NaiveDate) -> anyhow::Result<()> {
-    check_url(&t.url)?;
-    crate::netguard::check_str(&state.allow, &t.url).await?;
-    let url = event_url(t, &h.uid);
-    if h.archived || h.reminder_time.is_none() {
-        let res = auth(state.http.delete(&url), t).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
-        return match res.status() {
-            s if s.is_success() || s == StatusCode::NOT_FOUND => Ok(()),
-            s => bail!("Radicale antwortete beim Löschen mit {s}"),
-        };
+/// Reminders (VTODO) are written for the next few days, one resource per habit and day.
+const DAYS_AHEAD: i64 = 3;
+
+pub(crate) fn day_url(t: &Target, uid: &str, day: NaiveDate) -> String {
+    format!("{}/habit-{}-{}.ics", t.url, uid, day.format("%Y%m%d"))
+}
+
+async fn delete_url(state: &AppState, t: &Target, url: &str) -> anyhow::Result<()> {
+    let res = auth(state.http.delete(url), t).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
+    match res.status() {
+        s if s.is_success() || s == StatusCode::NOT_FOUND => Ok(()),
+        s => bail!("Radicale antwortete beim Löschen mit {s}"),
     }
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-    let body = build_ics(h, today, &stamp)?;
-    let res = auth(state.http.put(&url), t)
+}
+
+pub(crate) async fn get_text(state: &AppState, t: &Target, url: &str) -> anyhow::Result<Option<String>> {
+    let res = auth(state.http.get(url), t).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
+    if res.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !res.status().is_success() {
+        bail!("Radicale antwortete mit {}", res.status());
+    }
+    Ok(Some(res.text().await.context("Antwort nicht lesbar")?))
+}
+
+async fn put_ics(state: &AppState, t: &Target, url: &str, body: String) -> anyhow::Result<()> {
+    let res = auth(state.http.put(url), t)
         .header("Content-Type", "text/calendar; charset=utf-8")
         .body(body)
         .send()
@@ -213,6 +242,150 @@ pub async fn sync_habit(state: &AppState, t: &Target, h: &ReminderHabit, today: 
         StatusCode::NOT_FOUND => bail!("Kalender nicht gefunden, Pfad prüfen"),
         s => bail!("Radicale antwortete mit {s}"),
     }
+}
+
+fn unfold(ics: &str) -> String {
+    ics.replace("\r\n ", "").replace("\n ", "")
+}
+
+/// Hat jemand (zum Beispiel in Apple Erinnerungen) diese Aufgabe abgehakt?
+pub fn is_completed(ics: &str) -> bool {
+    let mut in_todo = false;
+    for line in unfold(ics).lines() {
+        let line = line.trim_end();
+        match line {
+            "BEGIN:VTODO" => in_todo = true,
+            "END:VTODO" => in_todo = false,
+            "STATUS:COMPLETED" if in_todo => return true,
+            l if in_todo && (l.starts_with("COMPLETED:") || l.starts_with("COMPLETED;")) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Same task as we would write? Compares only what we control (title, due time, alarms), so that
+/// fields added by the phone do not cause a rewrite on every pass.
+fn same_task(existing: &str, new: &str) -> bool {
+    /// Radicale rewrites "-PT0M" as "PT0S", so alarms are compared by their offset in seconds.
+    fn trigger_secs(value: &str) -> Option<i64> {
+        let (neg, rest) = match value.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, value.strip_prefix('+').unwrap_or(value)),
+        };
+        let rest = rest.strip_prefix('P')?;
+        let (days, time) = match rest.split_once('T') {
+            Some((d, t)) => (d, t),
+            None => (rest, ""),
+        };
+        let mut secs = 0i64;
+        let mut num = String::new();
+        for (part, units) in [(days, [('D', 86400i64), ('W', 604800), ('H', 0), ('M', 0), ('S', 0)]), (time, [('D', 0), ('W', 0), ('H', 3600), ('M', 60), ('S', 1)])] {
+            for c in part.chars() {
+                if c.is_ascii_digit() {
+                    num.push(c);
+                } else if let Some((_, mult)) = units.iter().find(|(u, _)| *u == c) {
+                    secs += num.parse::<i64>().ok()? * mult;
+                    num.clear();
+                } else {
+                    return None;
+                }
+            }
+        }
+        Some(if neg { -secs } else { secs })
+    }
+    fn key(ics: &str) -> Vec<String> {
+        let mut v: Vec<String> = unfold(ics)
+            .lines()
+            .map(str::trim_end)
+            .filter_map(|l| {
+                if l.starts_with("SUMMARY:") || l.starts_with("DUE:") || l.starts_with("DUE;") {
+                    Some(l.to_string())
+                } else if let Some((name, value)) = l.split_once(':').filter(|(n, _)| *n == "TRIGGER" || n.starts_with("TRIGGER;")) {
+                    Some(format!("{name}:{}", trigger_secs(value).map_or(value.to_string(), |s| s.to_string())))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        v.sort();
+        v
+    }
+    key(existing) == key(new)
+}
+
+/// Writes or removes the reminder(s) of one habit. In reminder mode there is one task per wanted day.
+pub async fn sync_habit(state: &AppState, t: &Target, h: &ReminderHabit, today: NaiveDate) -> anyhow::Result<()> {
+    check_url(&t.url)?;
+    crate::netguard::check_str(&state.allow, &t.url).await?;
+    let removed = h.archived || h.reminder_time.is_none();
+    if removed || h.todo {
+        // The old recurring resource, from before there were single-day tasks, always goes.
+        delete_url(state, t, &event_url(t, &h.uid)).await?;
+    }
+    if h.todo && !removed {
+        let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        for off in -1..=DAYS_AHEAD {
+            let day = today + Duration::days(off);
+            let url = day_url(t, &h.uid, day);
+            if off < 0 || !h.wanted.contains(&day) {
+                delete_url(state, t, &url).await?;
+                continue;
+            }
+            let body = build_day_ics(h, day, &stamp)?;
+            if let Some(existing) = get_text(state, t, &url).await? {
+                // A task ticked on the phone stays until the read-back has seen it.
+                if is_completed(&existing) || same_task(&existing, &body) {
+                    continue;
+                }
+            }
+            put_ics(state, t, &url, body).await?;
+        }
+        return Ok(());
+    }
+    if removed {
+        for off in -1..=DAYS_AHEAD {
+            delete_url(state, t, &day_url(t, &h.uid, today + Duration::days(off))).await?;
+        }
+        return Ok(());
+    }
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    put_ics(state, t, &event_url(t, &h.uid), build_ics(h, today, &stamp)?).await
+}
+
+/// Builds the reminder of a habit from its settings. `wanted` is only used in reminder mode.
+pub fn reminder_for(h: &crate::habits::Habit, todo: bool, wanted: Vec<NaiveDate>) -> ReminderHabit {
+    // Zeitfenster nur für bestimmte Tagestypen: die Erinnerung kommt nur an den passenden Wochentagen.
+    let days = (h.reminder_days & 127) as u8 & !h.blocked_days;
+    let off = days == 0 || h.remind_via == "app";
+    ReminderHabit {
+        uid: h.uid.clone(),
+        title: h.title.clone(),
+        reminder_time: if off { None } else { h.reminder_time.clone() },
+        reminder_days: days,
+        extra_times: h.reminder_extra.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
+        lead_minutes: h.reminder_lead,
+        archived: h.archived,
+        icon: h.icon.clone(),
+        todo,
+        wanted,
+    }
+}
+
+/// For the next days: the habits that still need a reminder (scheduled, not done, not paused, not skipped).
+pub async fn wanted_map(db: &sqlx::SqlitePool, user_id: i64, today: NaiveDate) -> crate::error::AppResult<std::collections::HashMap<i64, Vec<NaiveDate>>> {
+    let mut map: std::collections::HashMap<i64, Vec<NaiveDate>> = std::collections::HashMap::new();
+    for off in 0..=DAYS_AHEAD {
+        let day = today + Duration::days(off);
+        let view = crate::habits::today_view(db, user_id, day).await?;
+        let bit = 1i64 << day.weekday().num_days_from_monday();
+        for item in view.items.iter().filter(|i| i.open && !i.paused) {
+            if (item.habit.reminder_days & bit) != 0 && (item.habit.blocked_days & bit as u8) == 0 {
+                map.entry(item.habit.id).or_default().push(day);
+            }
+        }
+    }
+    Ok(map)
 }
 
 /// Checks that the collection exists and the credentials work.
@@ -256,89 +429,12 @@ pub async fn create_collection(state: &AppState, t: &Target, slug: &str, name: &
     }
 }
 
-/// Wurde in dieser Ressource (auch als einzelnes Vorkommen einer Wiederholung) etwas an `day` erledigt?
-pub fn completed_on(ics: &str, day: NaiveDate) -> bool {
-    let unfolded = ics.replace("\r\n ", "").replace("\n ", "");
-    let mut in_todo = false;
-    for line in unfolded.lines() {
-        let line = line.trim_end();
-        if line == "BEGIN:VTODO" {
-            in_todo = true;
-        } else if line == "END:VTODO" {
-            in_todo = false;
-        } else if in_todo && (line.starts_with("COMPLETED:") || line.starts_with("COMPLETED;")) {
-            let Some((_, value)) = line.split_once(':') else { continue };
-            let value = value.trim();
-            let date = if let Some(utc) = value.strip_suffix('Z') {
-                chrono::NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok().map(|n| chrono::TimeZone::from_utc_datetime(&chrono::Utc, &n).with_timezone(&chrono::Local).date_naive())
-            } else {
-                chrono::NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").ok().map(|n| n.date())
-            };
-            if date == Some(day) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Liest die Erinnerung eines Habits und meldet, ob sie heute erledigt wurde.
-pub async fn completed_today(state: &AppState, t: &Target, uid: &str, today: NaiveDate) -> anyhow::Result<bool> {
-    check_url(&t.url)?;
-    crate::netguard::check_str(&state.allow, &t.url).await?;
-    let res = auth(state.http.get(event_url(t, uid)), t).send().await.map_err(|e| crate::netguard::net_err("Radicale nicht erreichbar", e))?;
-    if !res.status().is_success() {
-        return Ok(false);
-    }
-    let text = res.text().await.context("Antwort nicht lesbar")?;
-    Ok(completed_on(&text, today))
-}
-
-/// Alle fünf Minuten: in Radicale erledigte Erinnerungen haken das Habit für heute ab. Nur in der Richtung, nie zurück.
-pub fn spawn_pull_scheduler(state: AppState) {
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-        loop {
-            if let Err(e) = pull_all(&state).await {
-                tracing::warn!("Erinnerungen aus Radicale lesen: {e:#}");
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
-        }
-    });
-}
-
-async fn pull_all(state: &AppState) -> anyhow::Result<()> {
-    let users: Vec<(i64, String)> = sqlx::query_as("SELECT id, username FROM users WHERE caldav_mode = 'todo'").fetch_all(&state.db).await?;
-    let today = crate::habits::today();
-    for (uid, username) in users {
-        let row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as("SELECT caldav_url, caldav_user, caldav_password FROM users WHERE id = ?").bind(uid).fetch_one(&state.db).await?;
-        let pass = row.2.as_deref().map(crate::secrets::open_lossy);
-        let Some(t) = resolve_target(&state.config, &username, row.0.as_deref(), row.1.as_deref(), pass.as_deref()) else { continue };
-        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM habits WHERE user_id = ? AND archived = 0 AND reminder_time IS NOT NULL").bind(uid).fetch_all(&state.db).await?;
-        for id in ids {
-            let Ok(h) = crate::habits::get_habit(&state.db, uid, id).await else { continue };
-            let done: Option<(String,)> = sqlx::query_as("SELECT status FROM checks WHERE habit_id = ? AND day = ?").bind(id).bind(crate::habits::fmt(today)).fetch_optional(&state.db).await?;
-            if done.is_some() {
-                continue;
-            }
-            match completed_today(state, &t, &h.uid, today).await {
-                Ok(true) => {
-                    crate::habits::apply_check(&state.db, &h, today, crate::habits::CheckChange { done: true, ..Default::default() }).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-                }
-                Ok(false) => {}
-                Err(e) => tracing::debug!("Erinnerung lesen: {e:#}"),
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn habit(time: Option<&str>, days: u8) -> ReminderHabit {
-        ReminderHabit { uid: "abc".into(), title: "Lesen, 10 Seiten".into(), reminder_time: time.map(String::from), reminder_days: days, extra_times: vec![], lead_minutes: 0, archived: false, icon: String::new(), todo: false }
+        ReminderHabit { uid: "abc".into(), title: "Lesen, 10 Seiten".into(), reminder_time: time.map(String::from), reminder_days: days, extra_times: vec![], lead_minutes: 0, archived: false, icon: String::new(), todo: false, wanted: vec![] }
     }
 
     #[test]
@@ -366,17 +462,40 @@ mod tests {
     }
 
     #[test]
-    fn completed_reminders_are_detected_for_the_day() {
-        let day = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+    fn completed_tasks_are_detected() {
         let open = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
-        assert!(!completed_on(open, day));
-        let floating = "BEGIN:VTODO\r\nCOMPLETED:20261218T080000\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n";
-        assert!(completed_on(floating, day));
-        let yesterday = "BEGIN:VTODO\r\nCOMPLETED:20261217T080000\r\nEND:VTODO\r\n";
-        assert!(!completed_on(yesterday, day));
-        // Einzelnes erledigtes Vorkommen einer Wiederholung neben dem offenen Hauptteil.
-        let both = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nRRULE:FREQ=DAILY\r\nEND:VTODO\r\nBEGIN:VTODO\r\nRECURRENCE-ID:20261218T073000\r\nCOMPLETED:20261218T060000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
-        assert!(completed_on(both, day));
+        assert!(!is_completed(open));
+        assert!(is_completed("BEGIN:VTODO\r\nCOMPLETED:20261218T080000Z\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n"));
+        assert!(is_completed("BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n"));
+        assert!(is_completed("BEGIN:VTODO\r\nCOMPLETED;TZID=Europe/Berlin:20261218T080000\r\nEND:VTODO\r\n"));
+        // Only inside the task: a COMPLETED line elsewhere does not count.
+        assert!(!is_completed("BEGIN:VCALENDAR\r\nCOMPLETED:20261218T080000Z\r\nBEGIN:VTODO\r\nEND:VTODO\r\n"));
+    }
+
+    #[test]
+    fn day_task_has_own_uid_no_recurrence_and_the_day_as_due() {
+        let mut h = habit(Some("07:30"), 127);
+        h.todo = true;
+        let day = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let ics = build_day_ics(&h, day, "20261227T000000Z").unwrap();
+        assert!(ics.contains("UID:habit-abc-20261230@habits\r\n"));
+        assert!(ics.contains("DUE:20261230T073000\r\n"));
+        assert!(!ics.contains("RRULE"));
+        assert!(ics.contains("BEGIN:VTODO\r\n") && ics.contains("STATUS:NEEDS-ACTION"));
+    }
+
+    #[test]
+    fn same_task_ignores_what_the_phone_adds() {
+        let mut h = habit(Some("07:30"), 127);
+        h.todo = true;
+        let day = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let ours = build_day_ics(&h, day, "20261227T000000Z").unwrap();
+        let later = ours.replace("STATUS:NEEDS-ACTION", "STATUS:NEEDS-ACTION\r\nX-APPLE-SORT-ORDER:5").replace("20261227T000000Z", "20261227T120000Z");
+        assert!(same_task(&later, &ours));
+        // Radicale stores a zero offset as PT0S.
+        assert!(same_task(&ours.replace("TRIGGER:-PT0M", "TRIGGER:PT0S"), &ours));
+        let moved = build_day_ics(&ReminderHabit { reminder_time: Some("08:00".into()), ..h }, day, "20261227T000000Z").unwrap();
+        assert!(!same_task(&moved, &ours));
     }
 
     #[test]

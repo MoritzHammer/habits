@@ -39,7 +39,7 @@ pub(super) async fn update_habit(State(s): State<AppState>, Extension(u): Extens
     let steps_json = serde_json::to_string(&input.steps).unwrap_or_else(|_| "[]".into());
     sqlx::query(
         "UPDATE habits SET title = ?, icon = ?, color = ?, category_id = ?, goal_id = ?, freq = ?, per_week = ?,
-            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, priority = ?, interval_days = ?, end_date = ?, steps = ?, sync_status = 'pending', sync_error = NULL
+            weekdays = ?, reminder_time = ?, reminder_days = ?, archived = ?, kind = ?, target = ?, unit = ?, reminder_extra = ?, reminder_lead = ?, remind_via = ?, after_id = ?, nudge = ?, mode = ?, minimal = ?, minimal_target = ?, priority = ?, interval_days = ?, end_date = ?, steps = ?, sync_status = 'pending', sync_error = NULL
          WHERE id = ? AND user_id = ?",
     )
     .bind(&input.title)
@@ -58,6 +58,7 @@ pub(super) async fn update_habit(State(s): State<AppState>, Extension(u): Extens
     .bind(&input.unit)
     .bind(&input.reminder_extra)
     .bind(input.reminder_lead)
+    .bind(&input.remind_via)
     .bind(input.after_id)
     .bind(input.nudge)
     .bind(&input.mode)
@@ -78,7 +79,7 @@ pub(super) async fn update_habit(State(s): State<AppState>, Extension(u): Extens
 
 /// Entfernt das Kalenderereignis eines gelöschten Habits im Hintergrund.
 pub(crate) fn remove_calendar_event(s: &AppState, u: &CurrentUser, uid: String, title: String) {
-    let reminder = ReminderHabit { uid, title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
+    let reminder = ReminderHabit { uid, title, reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false, wanted: vec![] };
     let (state, user) = (s.clone(), u.clone());
     tokio::spawn(async move {
         if let Ok(Some(t)) = target_for(&state, &user).await {

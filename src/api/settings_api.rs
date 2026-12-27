@@ -204,6 +204,46 @@ pub(super) async fn caldav_test(State(s): State<AppState>, Extension(u): Extensi
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Shows what arrives in Radicale and says per habit why a reminder is missing.
+pub(super) async fn caldav_diagnose(State(s): State<AppState>, Extension(u): Extension<CurrentUser>) -> AppResult<Json<Value>> {
+    let Some(t) = target_for(&s, &u).await? else {
+        return Err(AppError::BadRequest("Noch kein Kalender eingetragen.".into()));
+    };
+    let mode: String = sqlx::query_scalar("SELECT caldav_mode FROM users WHERE id = ?").bind(u.id).fetch_one(&s.db).await?;
+    let todo = mode == "todo";
+    let diag = caldav::diagnose(&s, &t).await;
+    let today = habits::today();
+    let wanted = caldav::wanted_map(&s.db, u.id, today).await?;
+    let view = habits::today_view(&s.db, u.id, today).await?;
+    let mut rows = Vec::new();
+    for h in habits::list_habits(&s.db, u.id, false).await? {
+        let (state, text) = if h.reminder_time.is_none() {
+            ("skip", "Keine Erinnerungszeit eingetragen.".to_string())
+        } else if h.remind_via == "app" {
+            ("skip", "Zustellweg ist „App“ (Push und ntfy), nicht Radicale.".to_string())
+        } else if h.sync_status == "error" {
+            ("error", format!("Fehler beim Schreiben: {}", h.sync_error.clone().unwrap_or_default()))
+        } else if !todo {
+            ("warn", "Darstellung steht auf „Termine“: in Apple Erinnerungen erscheint nichts, nur im Kalender.".to_string())
+        } else if wanted.get(&h.id).is_some_and(|d| d.contains(&today)) {
+            match caldav::get_text(&s, &t, &caldav::day_url(&t, &h.uid, today)).await {
+                Ok(Some(_)) => ("ok", "Aufgabe für heute liegt in Radicale.".to_string()),
+                Ok(None) => ("warn", "Aufgabe für heute fehlt in Radicale. „Erinnerungen neu schreiben“ hilft, sonst die Sammlung prüfen.".to_string()),
+                Err(e) => ("error", format!("Radicale nicht lesbar: {e:#}")),
+            }
+        } else {
+            match view.items.iter().find(|i| i.habit.id == h.id) {
+                None => ("ok", "Heute nicht fällig (Rhythmus, Tagestyp oder Wochentag der Erinnerung). Die Aufgabe kommt am nächsten fälligen Tag.".to_string()),
+                Some(i) if i.paused => ("ok", "Pausiert, es wird keine Aufgabe geschrieben.".to_string()),
+                Some(i) if !i.open => ("ok", "Heute schon erledigt, die Aufgabe ist weg.".to_string()),
+                Some(_) => ("ok", "Für heute nicht vorgesehen (Wochentage der Erinnerung).".to_string()),
+            }
+        };
+        rows.push(json!({ "id": h.id, "title": h.title, "state": state, "text": text }));
+    }
+    Ok(Json(json!({ "mode": mode, "collection": diag, "habits": rows })))
+}
+
 #[derive(Deserialize)]
 pub(super) struct CollectionInput {
     /// "event" oder "todo": bestimmt Name der Adresse und Art der Sammlung.
@@ -230,7 +270,7 @@ pub(super) async fn caldav_collection(State(s): State<AppState>, Extension(u): E
     if old.url != url {
         let uids: Vec<(String,)> = sqlx::query_as("SELECT uid FROM habits WHERE user_id = ? AND reminder_time IS NOT NULL").bind(u.id).fetch_all(&s.db).await?;
         for (uid,) in uids {
-            let gone = ReminderHabit { uid, title: String::new(), reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false };
+            let gone = ReminderHabit { uid, title: String::new(), reminder_time: None, reminder_days: 127, extra_times: vec![], lead_minutes: 0, archived: true, icon: String::new(), todo: false, wanted: vec![] };
             let _ = caldav::sync_habit(&s, &old, &gone, habits::today()).await;
         }
     }
@@ -267,6 +307,7 @@ pub(super) async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
         }
     };
     let todo = sqlx::query_scalar::<_, String>("SELECT caldav_mode FROM users WHERE id = ?").bind(u.id).fetch_one(&s.db).await.map(|m| m == "todo").unwrap_or(false);
+    let wanted = if todo { caldav::wanted_map(&s.db, u.id, habits::today()).await.unwrap_or_default() } else { Default::default() };
     for id in ids {
         let Ok(h) = habits::get_habit(&s.db, u.id, *id).await else { continue };
         let (status, error) = match (&target, h.reminder_time.is_some() || h.archived) {
@@ -274,21 +315,9 @@ pub(super) async fn sync_habits(s: &AppState, u: &CurrentUser, ids: &[i64]) {
             (None, false) => ("off", None),
             (None, true) => ("nocal", None),
             (Some(t), _) => {
-                // Zeitfenster nur für bestimmte Tagestypen: die Erinnerung kommt nur an den passenden Wochentagen.
-                let days = (h.reminder_days & 127) as u8 & !h.blocked_days;
-                let rh = ReminderHabit {
-                    uid: h.uid.clone(),
-                    title: h.title.clone(),
-                    reminder_time: if days == 0 { None } else { h.reminder_time.clone() },
-                    reminder_days: days,
-                    extra_times: h.reminder_extra.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
-                    lead_minutes: h.reminder_lead,
-                    archived: h.archived,
-                    icon: h.icon.clone(),
-                    todo,
-                };
+                let rh = caldav::reminder_for(&h, todo, wanted.get(&h.id).cloned().unwrap_or_default());
                 match caldav::sync_habit(s, t, &rh, habits::today()).await {
-                    Ok(()) if h.reminder_time.is_none() || h.archived => ("off", None),
+                    Ok(()) if rh.reminder_time.is_none() => ("off", None),
                     Ok(()) => ("ok", None),
                     Err(e) => ("error", Some(format!("{e:#}"))),
                 }
