@@ -4,6 +4,7 @@ import { openSheet } from "./ui.js";
 
 const TARGETS = [
   ["#/groups", "Gruppen", "Serien teilen"],
+  ["#/crew", "Freundesgruppe", "Fotos und Wertung"],
   ["#/timer", "Timer", "Fokuszeit"],
   ["#/suche", "Suche", "Finden"],
   ["#/daten", "Datenpflege", "Aufräumen"],

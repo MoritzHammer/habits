@@ -506,6 +506,11 @@ pub async fn apply_check(db: &SqlitePool, habit: &Habit, day: NaiveDate, c: Chec
     if status == "skip" {
         check_joker(db, habit, day).await?;
     }
+    if status == "done" || status == "part" {
+        crate::proof::require_for_done(db, habit, &fmt(day)).await?;
+    } else if status == "none" {
+        crate::proof::drop_for_day(db, habit.id, &fmt(day)).await?;
+    }
     let has_steps = steps_done != "[]" && steps_done.contains("true");
     if status == "none" && note.is_empty() && effort.is_none() && !has_steps {
         sqlx::query("DELETE FROM checks WHERE habit_id = ? AND day = ?").bind(habit.id).bind(fmt(day)).execute(db).await?;

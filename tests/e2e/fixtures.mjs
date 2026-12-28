@@ -13,6 +13,7 @@ export async function resetData(request) {
   for (const g of await (await request.get('/api/goals')).json()) await ok(request.delete(`/api/goals/${g.id}`));
   for (const p of await (await request.get('/api/pauses')).json()) await ok(request.delete(`/api/pauses/${p.id}`));
   for (const s of (await (await request.get('/api/calendar-subs')).json()).subs) await ok(request.delete(`/api/calendar-subs/${s.id}`));
+  for (const c of await (await request.get('/api/crews')).json()) await ok(request.delete(`/api/crews/${c.id}`));
   await ok(request.delete('/api/library'));
   await ok(request.put('/api/public-settings', { data: { enabled: false, bio: '', badges: false, show: { list: false } } }));
   await ok(request.put('/api/settings', { data: { caldav_url: '', caldav_user: '', password: '', caldav_mode: 'event', caldav_color: '#144DB3' } }));

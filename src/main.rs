@@ -12,6 +12,7 @@ mod daytypes;
 mod demo;
 mod effort;
 mod config;
+mod crew;
 mod error;
 mod habits;
 mod healthsync;
@@ -23,6 +24,7 @@ mod netguard;
 mod ntfy;
 mod onboarding;
 mod pauses;
+mod proof;
 mod public;
 mod ratelimit;
 mod portability;
@@ -124,6 +126,7 @@ async fn main() -> anyhow::Result<()> {
         demo::spawn_cleanup(state.clone());
     } else {
         push::spawn_scheduler(state.clone());
+        proof::spawn_sweeper(state.clone());
         calsub::spawn_scheduler(state.clone());
         library::spawn_scheduler(state.clone());
         caldav::spawn_pull_scheduler(state.clone());
