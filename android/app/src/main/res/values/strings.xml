@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Habits</string>
+    <string name="settings_title">Strafen und Verbindung</string>
+    <string name="service_label">Habits Sperre</string>
+    <string name="service_description">Erkennt, welche App vorne läuft, und sperrt die von dir gewählten Apps, solange das zugehörige Habit offen ist. Es werden keine Inhalte gelesen.</string>
+</resources>
