@@ -86,6 +86,8 @@ pub struct ListQuery {
     /// Nur offene Habits (heute noch zu erledigen).
     open: Option<bool>,
     date: Option<String>,
+    /// Nur dieses Habit (Name oder Id), z. B. für "Apps erst nach dem Gym": `open` im Ergebnis ist dann 0 oder 1.
+    habit: Option<String>,
 }
 
 /// Habits des Tages für Kurzbefehle: Id, Titel, Zustand und ein fertiges `label` für "Aus Liste wählen".
@@ -95,9 +97,18 @@ pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap, Query(q): 
     let date = habits::checked_day(q.date.as_deref())?;
     let view = habits::today_view(&s.db, user_id, date).await?;
     let only_open = q.open.unwrap_or(false);
+    let only_id = match q.habit.as_deref().filter(|h| !h.trim().is_empty()) {
+        Some(h) => Some(find(&s, user_id, &Value::String(h.to_string())).await?.id),
+        None => None,
+    };
+    let (open, total) = match only_id {
+        Some(id) => (view.items.iter().filter(|it| it.habit.id == id && it.open).count() as u32, 1),
+        None => (view.summary.open, view.summary.total),
+    };
     let list: Vec<Value> = view
         .items
         .iter()
+        .filter(|it| only_id.is_none_or(|id| it.habit.id == id))
         .filter(|it| !only_open || it.open)
         .map(|it| {
             let h = &it.habit;
@@ -110,7 +121,8 @@ pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap, Query(q): 
         })
         .collect();
     Ok(Json(json!({
-        "date": habits::fmt(date), "day_type": view.day_type.name, "open": view.summary.open, "total": view.summary.total, "habits": list,
+        "date": habits::fmt(date), "day_type": view.day_type.name,
+        "open": open, "total": total, "habits": list,
     })))
 }
 
