@@ -265,6 +265,15 @@ async fn tokens_and_hook() {
     assert_eq!(res.status(), StatusCode::OK);
     let (_, r) = hook_at(&app, "/api/hook?open=true", &token).await;
     assert_eq!(r["habits"].as_array().unwrap().len(), 0);
+    // Ein einzelnes Habit abfragen (Kurzbefehl "App erst nach dem Habit"): open ist 0 oder 1.
+    let (_, r) = hook_at(&app, "/api/hook?habit=Wasser", &token).await;
+    assert_eq!((r["open"].clone(), r["total"].clone()), (json!(0), json!(1)));
+    hook(&app, Method::POST, &token, Some(json!({"habit": 1, "done": false}))).await;
+    let (_, r) = hook_at(&app, "/api/hook?habit=wasser&open=true", &token).await;
+    assert_eq!((r["open"].clone(), r["habits"].as_array().unwrap().len()), (json!(1), 1));
+    let (st, _) = hook_at(&app, "/api/hook?habit=gibt-es-nicht", &token).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    hook(&app, Method::POST, &token, Some(json!({"habit": 1}))).await;
 
     // increment: +1 auf Zahl-Habits, addiert zum Tageswert.
     call(&app, Method::POST, "/api/habits", Some(json!({"title": "Gläser", "kind": "count", "target": 8}))).await;

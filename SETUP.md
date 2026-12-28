@@ -203,6 +203,18 @@ Ein Kurzbefehl bleibt angemeldet, weil er einen persönlichen Schlüssel statt d
 
 Für Zahl-Habits mit festem Schritt (ein Glas Wasser) reicht ein Kurzbefehl mit einer Aktion: **Inhalte von URL abrufen**, POST auf `https://habits.example.com/api/hook`, Anfragetext JSON mit `habit` (Text, Name des Habits) und `increment` (Boolean, an). Jeder Tipp erhöht den Tageswert um 1, auch aus einem Kurzbefehle-Widget auf dem Homescreen. Soll der Wert frei eingegeben werden (Seiten) vor Schritt 6 **Nach Eingabe fragen** (Zahl) einfügen und im JSON zusätzlich `value` mit der Zahl senden. `"done": false` macht einen Eintrag rückgängig, `"skip": true` überspringt.
 
+**Apps bremsen, bis ein Habit erledigt ist (Versuch).** iOS erlaubt keiner App, andere Apps nach eigener Bedingung zu sperren (das kann nur eine native App mit Apples Screen-Time-Recht). Als Bremse geht eine Kurzbefehle-Automation, die beim Öffnen einer App kurz bei Habits nachfragt. Sie ist mit Selbstdisziplin verbunden: Du kannst sie jederzeit ausschalten oder per "Trotzdem öffnen" überspringen. Pro App einmal anlegen, zum Beispiel für Instagram und das Habit "Gym":
+1. **Kurzbefehle, Automation, Neue Automation, App.** Bei "Öffnet" die App wählen, dann **Sofort ausführen** einstellen (ab iOS 15.4; empfohlen iOS 17 oder neuer) und **Neuer leerer Automation**.
+2. **Text** mit deinem Schlüssel `hbt_...`, dann **Zu Variable hinzufügen** `Schluessel`.
+3. **Inhalte von URL abrufen**: `https://habits.example.com/api/hook?habit=Gym&open=true`, GET, Header `Authorization` mit `Bearer ` und der Variable `Schluessel`. `habit` nimmt Name oder Id. Fehlt das Habit, antwortet der Server mit 404, der Kurzbefehl bricht dann ab.
+4. **Wert für Schlüssel abrufen** `open`. Das ist 1, solange das Habit heute noch offen ist (auch an Tagen, an denen es nicht fällig ist, ist es 0).
+5. **Wenn** (Zahl) ist größer als 0:
+   - **Mitteilung anzeigen** "Erst Gym, dann Instagram."
+   - **URL öffnen** `https://habits.example.com/` bringt dich zu Habits.
+   - Wer einen Notausgang will, setzt vor "URL öffnen" **Warten** 10 Sekunden und **Aus Menü auswählen** mit "Zu Habits" (öffnet die URL) und "Trotzdem öffnen" (tut nichts, die App bleibt offen).
+   - **Andernfalls**: nichts tun, die App öffnet normal.
+Das Habit wird nicht verändert. Der Schlüssel liegt im Kurzbefehl auf dem Gerät. Die Automation läuft nur auf diesem iPhone. Ungetestet auf dem Gerät: Ob iOS beim Start einer App kurz ein Banner oder die App selbst zeigt, bevor die Abfrage greift, hängt von der iOS-Version ab.
+
 **Siri:** Der Kurzbefehl heißt wie der Sprachbefehl. "Hey Siri, Habit eintragen" öffnet die Auswahl. Für einen Befehl mit Namen ersetze die Schritte 2 bis 5 durch **Text diktieren** und sende das Diktat als `habit`: "Hey Siri, Meditieren eintragen" funktioniert, wenn der Befehl "Habit sprechen" heißt und den Namen abfragt. Der Server findet das Habit auch bei ungenauem Namen, solange der Treffer eindeutig ist ("Wasser" findet "Wasser trinken").
 
 **Kurzbefehl "Alles erledigt":** nur Schritt 1 und dann **Inhalte von URL abrufen** mit POST auf `https://habits.example.com/api/hook/all`. Das hakt alle heute offenen Habits ohne Zahl ab.
