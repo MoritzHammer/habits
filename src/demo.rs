@@ -147,7 +147,7 @@ pub fn spawn_cleanup(state: AppState) {
 
 /// Pfade, die in der Demo gar nicht gehen (jede Methode).
 const BLOCKED: &[&str] = &[
-    "/api/library", "/api/calendar-subs", "/api/ntfy", "/api/push", "/api/tokens", "/api/account", "/api/import", "/api/backup", "/api/share",
+    "/api/library", "/api/calendar-subs", "/api/ntfy", "/api/push", "/api/tokens", "/api/account", "/api/import", "/api/backup", "/api/share", "/api/crews", "/api/proofs",
 ];
 
 fn blocked(method: &Method, path: &str) -> bool {
@@ -159,7 +159,7 @@ fn blocked(method: &Method, path: &str) -> bool {
     }
     // Schreibend gesperrt: Einstellungen mit Kalenderzugang, öffentliche Profile, Gruppen und Anfeuern.
     let write = method != Method::GET && method != Method::HEAD;
-    write && (path.starts_with("/api/settings") || path == "/api/public-settings" || path.ends_with("/public") || path.contains("/share") || path.contains("/members") || path.ends_with("/cheer"))
+    write && (path.starts_with("/api/settings") || path == "/api/public-settings" || path.ends_with("/public") || path.contains("/share") || path.contains("/members") || path.ends_with("/proof") || path.ends_with("/proof-mode") || path.ends_with("/cheer"))
 }
 
 /// Sperrt in der Demo alles, was nach außen wirkt, und bietet `POST /api/demo/reset` zum Neustart mit frischen Daten.

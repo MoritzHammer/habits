@@ -172,7 +172,7 @@ pub(super) async fn check_habit(State(s): State<AppState>, Extension(u): Extensi
 pub(super) async fn check_all(State(s): State<AppState>, Extension(u): Extension<CurrentUser>, Json(b): Json<DateQuery>) -> AppResult<Json<habits::Today>> {
     let date = habits::checked_day(b.date.as_deref())?;
     let view = habits::today_view(&s.db, u.id, date).await?;
-    for item in view.items.iter().filter(|i| i.open) {
+    for item in view.items.iter().filter(|i| i.open && i.proof.is_none()) {
         habits::set_check(&s.db, &item.habit, date, true).await?;
     }
     invalidate_stats(&s, u.id).await;

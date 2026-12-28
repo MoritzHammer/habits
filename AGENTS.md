@@ -19,6 +19,8 @@ src/habits.rs      Modelle, Abfragen, Heute-Ansicht, Statistik, Widget-Daten
 src/schedule.rs    reine Logik: Fälligkeit, Serien, Quoten (mit Tests)
 src/caldav.rs      Radicale: ICS bauen, PUT/DELETE/PROPFIND
 src/datacare.rs    Datenpflege: Überblick, Status, Dubletten, Aufräumen, Einträge gesammelt ändern
+src/proof.rs       Beweisfotos: Upload, Pflicht beim Erledigen, Auslieferung, Aufbewahrung, optionale KI-Prüfung
+src/crew.rs        Freundesgruppen: Feed, Monatswertung, Strafe
 src/widget.rs      Widget-JSON per Schlüssel und /widget/*-Seiten
 src/auth.rs        Authelia-Header-Auth
 migrations/        nur ergänzen, nie ändern

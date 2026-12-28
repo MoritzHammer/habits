@@ -13,7 +13,7 @@ use crate::{
     auth::{require_user, CurrentUser},
     error::{AppError, AppResult},
     habits::{self},
-    account, achievements, calsub, daytypes, effort, goals, healthsync, hooks, library, mood, motivation, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
+    account, achievements, calsub, crew, proof, daytypes, effort, goals, healthsync, hooks, library, mood, motivation, ntfy, onboarding, pauses, portability, public, push, review, routine, sharing,
     state::AppState,
     widget,
 };
@@ -32,6 +32,17 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/habits/correlations", get(mood::correlations))
         .route("/api/habits/{id}", put(update_habit).delete(delete_habit))
         .route("/api/habits/{id}/check", put(check_habit))
+        .route("/api/habits/{id}/proof", put(proof::upload).layer(axum::extract::DefaultBodyLimit::max(proof::MAX_BYTES + 1024)))
+        .route("/api/habits/{id}/proof-mode", put(proof::put_mode))
+        .route("/api/proofs/settings", get(proof::settings))
+        .route("/api/proofs/{id}/image", get(proof::image))
+        .route("/api/proofs/{id}/flag", put(proof::flag))
+        .route("/api/crews", get(crew::list).post(crew::create))
+        .route("/api/crews/join", post(crew::join))
+        .route("/api/crews/{id}", put(crew::update).delete(crew::leave))
+        .route("/api/crews/{id}/feed", get(crew::feed))
+        .route("/api/crews/{id}/ranking", get(crew::ranking))
+        .route("/api/crews/{id}/paid/{month}", put(crew::mark_paid))
         .route("/api/habits/{id}/backfills", get(backfill::list).post(backfill::create))
         .route("/api/backfills/{id}", delete(backfill::delete))
         .route("/api/categories", get(list_categories).post(create_category))

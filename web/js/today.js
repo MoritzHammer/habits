@@ -14,6 +14,8 @@ import { openDayTypeSheet } from "./daytypes.js";
 import { periodRow, goalRow, goalSheet } from "./goals.js";
 import { timerMode } from "./timer.js";
 import { entrySheets } from "./entry-sheets.js";
+import { urgency, chained } from "./order.js";
+import { openProofSheet } from "./proof.js";
 import { checkAchievements, checkCheers, insightsCard } from "./today-notices.js";
 import { queue, saveQueue, failedQueue, flushQueue, openQueueSheet } from "./offline-queue.js";
 
@@ -54,22 +56,6 @@ export async function renderToday(root, params) {
   // Filter: alle, nur offene, offene nach Dringlichkeit sortiert.
   let filter = ["open", "urgent"].includes(localStorage.getItem("habits.filter")) ? localStorage.getItem("habits.filter") : "all";
   const isOpen = (i) => i.open && !i.done && !i.skipped;
-  /** Kleiner Wert = dringender: Wochenziel nur noch knapp erreichbar, überfällig, mit Uhrzeit, Wochenziel, Rest. */
-  function urgency(i) {
-    const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-    const mins = (t) => { const [a, b] = t.split(":"); return Number(a) * 60 + Number(b); };
-    let daysLeft = 7;
-    if (i.week) { const idx = i.week.findIndex((c) => c.d === date); if (idx >= 0) daysLeft = 7 - idx; }
-    const remaining = i.week_target ? Math.max(0, i.week_target - (i.week_done || 0)) : 0;
-    if (i.week_target && remaining >= daysLeft) return (daysLeft - remaining) / 100;
-    if (i.slot) {
-      const end = i.slot.to ? mins(i.slot.to) : mins(i.slot.from);
-      if (isToday && nowMin > end) return 1 + (nowMin - end) / 10000;
-      return 2 + mins(i.slot.from) / 10000;
-    }
-    if (i.week_target) return 3 + (daysLeft - remaining) / 100;
-    return 4;
-  }
   const PRIO_RANK = { must: 0, should: 1, nice: 2 };
   const prio = (i) => PRIO_RANK[i.habit.priority] ?? 0;
   const shown = () => {
@@ -77,21 +63,8 @@ export async function renderToday(root, params) {
     if (filter === "all") return chained(base);
     const open = base.filter(isOpen);
     if (filter === "open") return chained(open);
-    return open.map((i, n) => ({ i, n, u: urgency(i) })).sort((a, b) => prio(a.i) - prio(b.i) || a.u - b.u || a.n - b.n).map((x) => x.i);
+    return open.map((i, n) => ({ i, n, u: urgency(i, date, isToday) })).sort((a, b) => prio(a.i) - prio(b.i) || a.u - b.u || a.n - b.n).map((x) => x.i);
   };
-  /** Habits, die auf ein anderes folgen, stehen direkt hinter diesem. */
-  function chained(items) {
-    const ids = new Set(items.map((i) => i.habit.id));
-    const out = [];
-    const place = (it, depth = 0) => {
-      out.push(it);
-      if (depth > 10) return;
-      for (const f of items.filter((x) => x.habit.after_id === it.habit.id && !out.includes(x))) place(f, depth + 1);
-    };
-    for (const it of items) if (!it.habit.after_id || !ids.has(it.habit.after_id)) place(it);
-    for (const it of items) if (!out.includes(it)) out.push(it);
-    return out;
-  }
   function paintChips() {
     clear(chips);
     const used = cats.filter((c) => view.items.some((i) => i.habit.category_id === c.id));
@@ -228,6 +201,7 @@ export async function renderToday(root, params) {
   }
 
   function baseMetaText(item) {
+    if (item.proof && !item.done) return `Foto nötig, ${rhythmLabel(item.habit)}`;
     if (item.week_target) return `${item.week_done} von ${item.week_target} diese Woche`;
     if (item.streak >= 2) return `${item.streak} ${item.streak === 1 ? "Tag" : "Tage"} ${item.habit.mode === "quit" ? "durchgehalten" : "in Folge"}`;
     return rhythmLabel(item.habit);
@@ -349,6 +323,17 @@ export async function renderToday(root, params) {
     const item = r.item;
     const done = opts.done ?? !item.done;
     if (done === item.done) return;
+    if (done && item.proof && !item.skipped) {
+      const fresh = await openProofSheet(item.habit, date, item.proof);
+      if (fresh) {
+        haptics.success();
+        absorb(fresh);
+        checkAchievements();
+        checkCheers();
+        if (isToday && fresh.summary.open === 0) celebrate();
+      }
+      return;
+    }
     const before = view.summary.open;
     const prevStreak = item.streak;
     applyLocal(item, done);
@@ -441,7 +426,7 @@ export async function renderToday(root, params) {
   }
 
   async function doAll() {
-    const open = shown().filter((i) => i.open);
+    const open = shown().filter((i) => i.open && !i.proof);
     if (!open.length) return;
     const ids = open.map((i) => i.habit.id);
     open.forEach((item, i) => setTimeout(() => {

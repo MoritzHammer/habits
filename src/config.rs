@@ -34,6 +34,9 @@ pub struct Config {
     /// ntfy-Server (Basis-URL) und Zugriffstoken zum Senden. Ohne NTFY_URL ist der Weg aus.
     pub ntfy_url: Option<String>,
     pub ntfy_token: Option<String>,
+    /// Optional: Schlüssel der Anthropic API für die KI-Prüfung von Beweisfotos (nur Habits mit Modus photo_ai).
+    pub ai_key: Option<String>,
+    pub ai_model: String,
     /// Öffentliche Adresse der App, für den Link und den Knopf Erledigt in ntfy-Nachrichten.
     pub public_url: Option<String>,
     /// Zusätzlich erlaubte Ziele für serverseitige Abrufe (Hostnamen, IP, CIDR), siehe netguard.
@@ -106,6 +109,8 @@ impl Config {
             widget_frame_ancestors: var("WIDGET_FRAME_ANCESTORS").unwrap_or_else(|| "'self'".into()),
             ntfy_url: own(var("NTFY_URL")).map(|u| u.trim_end_matches('/').to_string()),
             ntfy_token: own(var("NTFY_TOKEN")),
+            ai_key: own(var("PROOF_AI_KEY")),
+            ai_model: var("PROOF_AI_MODEL").unwrap_or_else(|| "claude-haiku-5-5".into()),
             public_url: var("PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
             outbound_allow: var("OUTBOUND_ALLOW").map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
             admin_users: own(var("ADMIN_USERS")).map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(),
@@ -133,6 +138,8 @@ impl Config {
             widget_frame_ancestors: "'self'".into(),
             ntfy_url: None,
             ntfy_token: None,
+            ai_key: None,
+            ai_model: "claude-haiku-5-5".into(),
             public_url: None,
             outbound_allow: vec![],
             admin_users: vec![],

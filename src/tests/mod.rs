@@ -102,6 +102,7 @@ pub(super) async fn habit_id(app: &Router, title: &str) -> i64 {
 }
 
 mod basics;
+mod proof;
 mod sharing;
 mod calendar;
 mod data;

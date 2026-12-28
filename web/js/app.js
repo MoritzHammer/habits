@@ -5,6 +5,7 @@ import { renderStats } from "./stats.js";
 import { renderMotivation } from "./motivation.js";
 import { renderTimer } from "./timer.js";
 import { renderGroups } from "./groups.js";
+import { renderCrew } from "./crew.js";
 import { applyBackground } from "./background.js";
 import { mountSidebar } from "./shell.js";
 import { initMoreMenu } from "./more-menu.js";
@@ -21,6 +22,7 @@ import { mountUserPill, mountDemoBanner, initSessionBanner, showAccessProblem } 
 const ROUTES = {
   "/": ["today", renderToday],
   "/groups": ["groups", renderGroups],
+  "/crew": ["crew", renderCrew],
   "/stats": ["stats", renderStats],
   "/habits": ["habits", renderHabits],
   "/mehr": ["mehr", renderSettings],
@@ -58,7 +60,7 @@ async function route() {
   const { path, params } = parseHash();
   const [name, render] = ROUTES[path];
   const mine = ++token;
-  const moreNames = ["groups", "timer", "mehr", "suche", "daten"];
+  const moreNames = ["groups", "crew", "timer", "mehr", "suche", "daten"];
   document.querySelectorAll(".nav a, .nav button").forEach((a) => {
     const on = a.dataset.tab === name || (a.dataset.tab === "mehr" && moreNames.includes(name) && window.matchMedia("(max-width: 960px)").matches);
     if (on) a.setAttribute("aria-current", "page");

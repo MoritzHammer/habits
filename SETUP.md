@@ -426,3 +426,13 @@ Mit `AUTH_MODE=demo` läuft eine Demo, die jeder ohne Konto ausprobieren kann. S
 - Die Daten liegen im Arbeitsspeicher (`tmpfs`). Ein Neustart des Containers leert die Demo.
 
 Proxy: ein eigener Host (z. B. `demo.habits.example.com`) auf `habits-demo:8080`, **ohne Authelia**, mit "Websockets" aus und HTTPS. Der Proxy muss `X-Forwarded-For` und `X-Forwarded-Proto` setzen (Nginx Proxy Manager tut das) und seine Adresse steht in `TRUSTED_PROXIES`.
+
+## 23. Beweisfotos und Freundesgruppe
+
+Unter Mehr, Freundesgruppe gründest du eine Gruppe (oder trittst mit einem Code bei). Bei den Beweis-Habits (Schalter ebenda: Aus, Foto, Foto + KI) gehört ein Foto zum Abhaken. Alle in der Gruppe sehen es im Foto-Feed und können zweifeln. Zweifelt mehr als die Hälfte der anderen, zählt der Tag nicht.
+
+- **Wertung:** pro Monat die Quote (erledigt gegen fällig) über alle Beweis-Habits einer Person. Die niedrigste Quote schuldet die Strafe, die der Gründer in der Gruppe festlegt. Der Gründer hakt ab, wer bezahlt hat.
+- **Löschen:** Nach der eingestellten Aufbewahrung (Standard 30 Tage, pro Gruppe, bei mehreren Gruppen gilt die kürzeste) wird das Bild stündlich gelöscht. Die Wertung bleibt.
+- **Speicher:** Fotos liegen verkleinert (höchstens 1280 px, meist unter 300 KB) in der SQLite-Datenbank. Der Server nimmt höchstens 4 MB und nur JPEG, PNG und WebP.
+- **KI-Prüfung (optional):** `PROOF_AI_KEY` (Schlüssel der Anthropic API) einschalten, dann gibt es pro Habit „Foto + KI“. Das Foto geht dafür an die API, die Antwort (passt, unsicher, passt nicht) ist nur eine Einschätzung und blockiert nichts. `PROOF_AI_MODEL` ändert das Modell (Standard `claude-haiku-5-5`). Ohne Schlüssel bleibt alles auf deinem Server.
+- Die Demo (AUTH_MODE=demo) hat das nicht.

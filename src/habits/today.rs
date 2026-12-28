@@ -18,6 +18,10 @@ use super::*;
 #[derive(Debug, Serialize)]
 pub struct Item {
     pub habit: Habit,
+    /// Beweis-Modus (photo, photo_ai) oder None.
+    pub proof: Option<String>,
+    /// Foto dieses Tages, falls vorhanden.
+    pub proof_id: Option<i64>,
     pub done: bool,
     /// Needs a check on this day (open and scheduled).
     pub open: bool,
@@ -85,6 +89,7 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         skips.entry(*id).or_default().extend(d);
     }
     let counts = crate::sharing::member_counts(db, &habits).await?;
+    let (proof_modes, proof_ids) = crate::proof::day_info(db, user_id, date).await?;
     let entries = load_entries(db, user_id, date).await?;
     let week_start = schedule::week_start(date);
     let week_rows = load_week(db, user_id, week_start).await?;
@@ -130,6 +135,8 @@ pub async fn today_view(db: &SqlitePool, user_id: i64, date: NaiveDate) -> AppRe
         let mut steps_done: Vec<bool> = serde_json::from_str(&entry.steps_done).unwrap_or_default();
         steps_done.resize(h.steps.len(), done);
         items.push(Item {
+            proof: proof_modes.get(&h.id).cloned(),
+            proof_id: proof_ids.get(&h.id).copied(),
             open: !done && !weekly_met && !skipped,
             complete: done || weekly_met || skipped,
             skipped,
