@@ -2,6 +2,7 @@ package org.moritzhammer.habits
 
 import android.content.Context
 import android.os.SystemClock
+import java.time.LocalDate
 import java.time.LocalTime
 
 /** Was mit einer App gerade passieren soll. */
@@ -18,6 +19,8 @@ sealed class Verdict {
 object Guard {
     private const val FRESH_MS = 60_000L
     private val open = HashMap<Long, Boolean>()
+    @Volatile var habits: List<HabitState> = emptyList()
+        private set
     private var loadedAt = 0L
     private var loading = false
     private val passes = HashMap<String, Long>()
@@ -46,9 +49,11 @@ object Guard {
                 synchronized(this) {
                     open.clear()
                     list.forEach { open[it.id] = it.open }
+                    habits = list
                     loadedAt = SystemClock.elapsedRealtime()
                 }
                 lastError = null
+                settle(app)
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
             } finally {
@@ -56,6 +61,40 @@ object Guard {
                 done?.invoke()
             }
         }.start()
+    }
+
+    /** Rechnet verpasste Tage seit der letzten Abrechnung in die Döner-Kasse ein (höchstens 7 Tage zurück). */
+    private fun settle(c: Context) {
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
+        val last = Store.settledDay(c)
+        if (last == null) {
+            Store.setSettled(c, yesterday)
+            return
+        }
+        val fees = Store.rules(c).filter { it.mode == Mode.FEE }
+        var day = maxOf(last.plusDays(1), today.minusDays(7))
+        while (!day.isAfter(yesterday)) {
+            val rules = fees.filter { it.since <= day.toEpochDay() }
+            if (rules.isNotEmpty()) {
+                val list = try {
+                    Api.habitsToday(Store.url(c), Store.token(c), day.toString())
+                } catch (e: Exception) {
+                    return
+                }
+                rules.forEach { r ->
+                    if (list.firstOrNull { it.id == r.habitId }?.open == true) Store.addFine(c, day, r.habitTitle, r.param)
+                }
+            }
+            Store.setSettled(c, day)
+            day = day.plusDays(1)
+        }
+    }
+
+    /** Regeln einer Art, die jetzt gelten (Habit offen, Uhrzeit erreicht). */
+    fun active(c: Context, mode: Mode): List<Rule> {
+        val now = LocalTime.now().let { it.hour * 60 + it.minute }
+        return Store.rules(c).filter { it.mode == mode && it.fromMinutes <= now && isOpen(it.habitId) == true }
     }
 
     /** Kurzzeitig freigeben (nach der Wartezeit). */

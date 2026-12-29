@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 
@@ -20,6 +21,8 @@ class GuardService : AccessibilityService() {
     private var current: String? = null
     private var since = 0L
     private var ignored: Set<String> = emptySet()
+    private var grayByUs = false
+    private var grayError = false
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -32,9 +35,11 @@ class GuardService : AccessibilityService() {
         override fun run() {
             current?.let { pkg ->
                 flush()
-                Guard.refresh(this@GuardService) { handler.post { current?.let { evaluate(it) } } }
                 enforce(pkg)
             }
+            Guard.refresh(this@GuardService) { handler.post { current?.let { evaluate(it) } } }
+            Notifier.tick(this@GuardService)
+            applyGray(Guard.active(this@GuardService, Mode.GRAY).isNotEmpty())
             handler.postDelayed(this, 15_000)
         }
     }
@@ -44,6 +49,8 @@ class GuardService : AccessibilityService() {
         val imes = (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).enabledInputMethodList.map { it.packageName }
         ignored = (imes + listOf("com.android.systemui", packageName)).toSet() - packageName
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        // Falls der Dienst mitten in einer grauen Phase beendet wurde: Zustand wieder aufnehmen.
+        grayByUs = Store.gray(this)
         Guard.refresh(this, force = true)
         handler.postDelayed(tick, 15_000)
     }
@@ -66,6 +73,26 @@ class GuardService : AccessibilityService() {
     }
 
     private fun evaluate(pkg: String) = enforce(pkg)
+
+    /** Graues Display über die Farbkorrektur. Braucht einmalig WRITE_SECURE_SETTINGS per adb. */
+    private fun applyGray(want: Boolean) {
+        if (want == grayByUs) return
+        try {
+            val r = contentResolver
+            if (want) {
+                // Hat der Nutzer schon eine eigene Farbkorrektur an, lassen wir sie in Ruhe.
+                if (Settings.Secure.getInt(r, "accessibility_display_daltonizer_enabled", 0) == 1) return
+                Settings.Secure.putInt(r, "accessibility_display_daltonizer", 0)
+                Settings.Secure.putInt(r, "accessibility_display_daltonizer_enabled", 1)
+            } else {
+                Settings.Secure.putInt(r, "accessibility_display_daltonizer_enabled", 0)
+            }
+            grayByUs = want
+            Store.setGray(this, want)
+        } catch (e: SecurityException) {
+            grayError = true
+        }
+    }
 
     /** Rechnet die Zeit in der aktuellen App auf das Tageslimit an. */
     private fun flush() {
@@ -96,6 +123,7 @@ class GuardService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        applyGray(false)
         runCatching { unregisterReceiver(screenOff) }
         super.onDestroy()
     }

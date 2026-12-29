@@ -116,6 +116,7 @@ pub async fn hook_list(State(s): State<AppState>, headers: HeaderMap, Query(q): 
             json!({
                 "id": h.id, "title": h.title, "icon": h.icon, "kind": h.kind, "target": h.target, "unit": h.unit,
                 "done": it.done, "open": it.open, "value": it.value, "streak": it.streak,
+                "reminder_time": h.reminder_time, "reminder_extra": h.reminder_extra, "reminder_days": h.reminder_days, "remind_via": h.remind_via,
                 "label": format!("{}{} ({state})", if h.icon.is_empty() { String::new() } else { format!("{} ", h.icon) }, h.title),
             })
         })

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Nur für "Graues Display", einmalig per adb freigeben (siehe README). -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <!-- Nötig, um die installierten Apps für die Sperren aufzulisten. -->
     <queries>
@@ -44,6 +48,8 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity="org.moritzhammer.habits.block" />
+
+        <receiver android:name=".DoneReceiver" android:exported="false" />
 
         <service
             android:name=".GuardService"

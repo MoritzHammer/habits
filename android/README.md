@@ -22,6 +22,12 @@ In der App oben "Strafen":
 | Bremse | Erst N Sekunden warten, dann 5 Minuten frei. Mehr Reibung statt Verbot. |
 | Zeitlimit | Pro Tag und App nur N Minuten, danach gesperrt. |
 
+| Hartnäckige Erinnerung | Alle N Minuten eine Benachrichtigung (bis 22 Uhr) mit Knopf "Erledigt". |
+| Graues Display | Der Bildschirm wird grau. Braucht einmalig am Computer: `adb shell pm grant org.moritzhammer.habits android.permission.WRITE_SECURE_SETTINGS`. |
+| Geldstrafe (Döner-Kasse) | Für jeden verpassten Tag kommt der Betrag in die Kasse (Einstellungen, Döner-Kasse). Abgerechnet wird tagsweise über `GET /api/hook?date=`, "Bezahlt" leert die Kasse. Vor dem Anlegen der Regel verpasste Tage zählen nicht. |
+
+Normale Habit-Erinnerungen (Zeit, Wochentage und "Erinnern über" aus dem Habit) zeigt die App zusätzlich als Benachrichtigung mit Knopf "Erledigt" (nicht bei Zahl-Habits). Dafür Benachrichtigungen erlauben. Der Sperrdienst muss laufen, er tickt alle 15 Sekunden.
+
 Regeln liegen nur auf dem Handy. Der Zustand (offen oder erledigt) kommt von `GET /api/hook` des Servers, alle Minute und beim Wechsel in eine App.
 Ist der Zustand unbekannt (kein Netz, Schlüssel falsch), wird **nichts** gesperrt. Telefon, Einstellungen und Notruf sind nie betroffen, weil nur die von dir gewählten Apps gesperrt werden.
 Hinweis: Wer den Dienst ausschaltet oder die App deinstalliert, umgeht die Sperre. Es ist eine Selbstverpflichtung, kein Kindersicherungs-Schutz.

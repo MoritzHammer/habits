@@ -82,6 +82,24 @@ class SettingsActivity : Activity() {
             },
         )
 
+        heading("Döner-Kasse")
+        text("Für jeden verpassten Tag einer Geldstrafen-Regel kommt der Betrag in die Kasse. Abgerechnet wird beim nächsten Öffnen oder durch den Sperrdienst.")
+        body.addView(TextView(this).apply { text = euros(Store.kasseCents(this@SettingsActivity)); textSize = 28f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#111111")) })
+        Store.kasseLog(this).take(8).forEach { text(it) }
+        if (Store.kasseCents(this) > 0) body.addView(button("Bezahlt, Kasse leeren") {
+            AlertDialog.Builder(this).setMessage("Kasse auf 0 setzen?").setPositiveButton("Ja") { _, _ -> Store.clearKasse(this); render() }.setNegativeButton("Abbrechen", null).show()
+        })
+
+        heading("Benachrichtigungen")
+        text(if (Notifier.allowed(this)) "Erlaubt. Habit-Erinnerungen kommen zur eingestellten Zeit mit Knopf Erledigt." else "Nicht erlaubt. Ohne Erlaubnis gibt es weder Erinnerungen noch die hartnäckige Strafe.")
+        if (!Notifier.allowed(this)) body.addView(button("Erlauben") { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1) })
+        if (Store.rules(this).any { it.mode == Mode.GRAY }) {
+            text(
+                if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED) "Graues Display: Freigabe vorhanden."
+                else "Graues Display braucht einmalig diese Freigabe am Computer: adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS",
+            )
+        }
+
         heading("Strafen")
         text("Solange ein Habit heute offen ist, gilt die Regel für die gewählten Apps. Ist der Zustand unbekannt (kein Netz), wird nichts gesperrt.")
         val rules = Store.rules(this)
@@ -131,6 +149,9 @@ class SettingsActivity : Activity() {
                     Mode.BLOCK -> pickTime(h, Mode.BLOCK, 0)
                     Mode.WAIT -> askNumber("Wartezeit in Sekunden", 30) { pickTime(h, Mode.WAIT, it) }
                     Mode.BUDGET -> askNumber("Limit in Minuten pro Tag und App", 15) { pickTime(h, Mode.BUDGET, it) }
+                    Mode.NAG -> askNumber("Alle wie viele Minuten?", 30) { pickTime(h, Mode.NAG, it) }
+                    Mode.GRAY -> pickTime(h, Mode.GRAY, 0)
+                    Mode.FEE -> askNumber("Euro pro verpasstem Tag", 5) { save(Rule(UUID.randomUUID().toString(), h.id, h.title, Mode.FEE, it * 100, 0, emptyList())) }
                 }
             }.setNegativeButton("Abbrechen", null).show()
     }
@@ -146,7 +167,10 @@ class SettingsActivity : Activity() {
 
     private fun pickTime(h: HabitState, mode: Mode, param: Int) {
         toast("Ab wann gilt die Regel? 00:00 heißt den ganzen Tag.")
-        TimePickerDialog(this, { _, hh, mm -> pickApps(h, mode, param, hh * 60 + mm) }, 0, 0, true).show()
+        TimePickerDialog(this, { _, hh, mm ->
+            if (mode.needsApps) pickApps(h, mode, param, hh * 60 + mm)
+            else save(Rule(UUID.randomUUID().toString(), h.id, h.title, mode, param, hh * 60 + mm, emptyList()))
+        }, 0, 0, true).show()
     }
 
     private fun pickApps(h: HabitState, mode: Mode, param: Int, from: Int) {
@@ -163,11 +187,15 @@ class SettingsActivity : Activity() {
             .setPositiveButton("Speichern") { _, _ ->
                 val pk = apps.filterIndexed { i, _ -> checked[i] }.map { it.first }
                 if (pk.isEmpty()) return@setPositiveButton toast("Keine App gewählt.")
-                val rule = Rule(UUID.randomUUID().toString(), h.id, h.title, mode, param, from, pk)
-                Store.saveRules(this, Store.rules(this) + rule)
-                Guard.refresh(this, force = true)
-                render()
+                save(Rule(UUID.randomUUID().toString(), h.id, h.title, mode, param, from, pk))
             }.setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun save(rule: Rule) {
+        Store.saveRules(this, Store.rules(this) + rule)
+        if (rule.mode == Mode.NAG && !Notifier.allowed(this)) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        Guard.refresh(this, force = true)
+        render()
     }
 
     // ---- Kleinkram ----
