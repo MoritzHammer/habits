@@ -38,14 +38,14 @@ web/sw.js          Service Worker (Version bei Änderungen erhöhen)
 ## Workflow
 
 Nach Änderungen unter `web/`: `touch src/assets.rs`. Version und Dateiliste des Service Workers setzt der Server aus dem Inhalt ein, nichts von Hand zählen oder eintragen.
-Vor jedem Commit: `node kit/check.mjs`, `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests). `start.spec.mjs` misst die Startzeit. In der CI prüfen cargo-deny (`deny.toml`) die Abhängigkeiten und zizmor die GitHub-Abläufe.
+Vor jedem Commit: `node kit/check.mjs`, `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests). `start.spec.mjs` misst die Startzeit. In der CI prüfen cargo-deny (`kit/deny.toml`) die Abhängigkeiten und zizmor die GitHub-Abläufe.
 
 ## Bauhaus-Kit
 
 Feste Werte und Regeln: `kit/RULES.md` (zuerst lesen). Prüfen vor jedem Commit: `node kit/check.mjs` (blockiert in der CI).
 
 - `kit/` und `web/kit/` sind Kopien des Kits (siehe `kit.lock.json`). **Nie hier ändern**, sondern in https://github.com/MoritzHammer/bauhaus-kit und dann mit `node <kit>/tools/sync.mjs <habits>` einspielen.
-- Aus dem Kit kommen: Tokens und Schriften (`web/kit/css/tokens.css`, `web/kit/fonts/`), `api.js`, `ui.js` (Toast), `dom.js`, `sw-core.js` und in Rust `bauhaus_kit::db::open` (Sicherung vor jeder Migration unter `/data/backups`) und `begin_write`.
+- Aus dem Kit kommen: Tokens und Schriften (`web/kit/css/tokens.css`, `web/kit/fonts/`), `api.js`, `ui.js` (Toast), `dom.js`, `login.js`, `sw-core.js` und in Rust `bauhaus_kit::assets::serve`, `bauhaus_kit::db::open` (Sicherung vor jeder Migration unter `/data/backups`) und `begin_write`.
 - Ausnahme in einer Zeile: Kommentar `kit-ok: Grund`.
 - Eigene Werte: `web/css/app-tokens.css`. Datenbank: `main.rs::open_db` (Kit-Konfiguration `own_users_table`, die Tabelle `users` legt Migration 0001 an).
 - Bewusst noch nicht aus dem Kit: Router, Shell, Theme (eigene Speicherschlüssel), Anmeldung (`auth.rs`: konfigurierbare Header, E-Mail, öffentliche Endpunkte), Fehlerformat (`{"error": "Text"}`, von Hooks und Widgets gelesen) und `assets.rs` (Rückfall auf die App, Widget-Seite).

@@ -458,8 +458,18 @@ async fn service_worker_gets_version_and_file_list_from_the_content() {
     assert!(!sw.contains("__KIT_VERSION__") && !sw.contains("__KIT_SHELL__"), "Platzhalter nicht ersetzt");
     assert!(sw.contains("/kit/js/sw-core.js"), "Kern fehlt");
     // Die Dateiliste enthält die App-Dateien, aber weder sw.js noch index.html.
-    assert!(sw.contains("\"/js/app.js\"") && sw.contains("\"/css/app.css\""));
-    assert!(!sw.contains("\"/sw.js\"") && !sw.contains("\"/index.html\""));
+    assert!(sw.contains("\"/js/app.js?v=") && sw.contains("\"/css/app.css?v="));
+    assert!(!sw.contains("\"/sw.js") && !sw.contains("\"/index.html\""));
+    // Fehlt eine Datei der Liste, speichert der Service Worker gar nichts.
+    let list = &sw[sw.find("[\"").unwrap()..=sw.find("\"]").unwrap() + 1];
+    for path in serde_json::from_str::<Vec<String>>(list).unwrap() {
+        let req = Request::builder().uri(&path).body(Body::empty()).unwrap();
+        assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK, "{path}");
+    }
+    // Die öffentliche Übersicht liegt für Abgemeldete auch unter /. Ohne Version darin wird sie nie als App gespeichert.
+    let (_, public) = body_text(&app, "/start", &[]).await;
+    let version = sw.split("app.js?v=").nth(1).unwrap().split('"').next().unwrap();
+    assert!(version.len() == 16 && !public.contains(version));
 }
 
 #[tokio::test]

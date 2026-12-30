@@ -48,13 +48,14 @@ pub async fn widget_json(
     }
 }
 
+/// `widget.html` steht in der Dateiliste des Service Workers und muss deshalb erreichbar sein.
 /// `/widget/<art>` is the page, `/widget/*.js|css` and `/widget/fonts/*` are its assets.
 pub async fn widget_route(State(s): State<AppState>, axum::extract::Path(rest): axum::extract::Path<String>) -> Response {
     let path = if let Some(font) = rest.strip_prefix("fonts/") {
         format!("kit/fonts/{font}")
     } else if matches!(rest.as_str(), "widget.js" | "widget.css" | "render.js" | "boot.js" | "habits-widget.js") {
         format!("widget/{rest}")
-    } else if matches!(rest.as_str(), "heute" | "streak" | "heatmap" | "woche") {
+    } else if matches!(rest.as_str(), "heute" | "streak" | "heatmap" | "woche" | "widget.html") {
         "widget/widget.html".to_string()
     } else {
         return StatusCode::NOT_FOUND.into_response();

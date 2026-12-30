@@ -19,31 +19,15 @@ import { api as kit, ApiError } from "/kit/js/api.js";
 
 export { ApiError };
 
-// Abgelaufene Authelia-Sitzung: Weiterleitung auf die Anmeldung erzwingen.
-addEventListener("kit:unauthorized", async () => {
-  // Sitzung ist weg: zwischengespeicherte Daten nicht länger lesbar lassen.
-  await clearDataCache();
-  if (!sessionStorage.getItem("habits.reauth")) {
-    sessionStorage.setItem("habits.reauth", "1");
-    location.reload();
-  } else {
-    window.dispatchEvent(new Event("habits:unauthorized"));
-  }
-});
-
-/** Nach jeder erfolgreichen Antwort gilt die Sitzung wieder. */
-async function live(p) {
-  const res = await p;
-  sessionStorage.removeItem("habits.reauth");
-  return res;
-}
+// Sitzung ist weg: zwischengespeicherte Daten nicht länger lesbar lassen.
+addEventListener("kit:unauthorized", clearDataCache);
 
 export const api = {
   prefetch: kit.prefetch,
-  get: (u) => live(kit.get(u)),
-  post: (u, b = {}) => live(kit.post(u, b)),
-  put: (u, b = {}) => live(kit.put(u, b)),
-  del: (u, body) => live(kit.del(u, { body })),
+  get: (u) => kit.get(u),
+  post: (u, b = {}) => kit.post(u, b),
+  put: (u, b = {}) => kit.put(u, b),
+  del: (u, body) => kit.del(u, { body }),
 };
 
 /** Führt eine Aktion aus und zeigt Fehler als Toast. */

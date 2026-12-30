@@ -60,6 +60,12 @@ pub async fn open_db(data_dir: &std::path::Path) -> anyhow::Result<sqlx::SqliteP
         auth_mode: bauhaus_kit::AuthMode::None,
         trusted_proxies: Vec::new(),
         default_user: String::new(),
+        admin_user: String::new(),
+        logout_url: None,
+        nightly_time: None,
+        public_url: None,
+        ntfy_url: None,
+        lan_services: Vec::new(),
         img_sources: Vec::new(),
         own_users_table: true,
     };

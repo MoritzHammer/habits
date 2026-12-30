@@ -2,6 +2,7 @@
 import { h, clear } from "./util.js";
 import { toast } from "./ui.js";
 import { clearDataCache } from "./api.js";
+import { initLogin, login } from "/kit/js/login.js";
 
 /** Meldet ab: Logout-Adresse von Authelia mit Rücksprung auf die App. */
 export async function performLogout(me) {
@@ -26,16 +27,14 @@ export async function performLogout(me) {
       ? `${location.protocol}//auth.${parts.slice(1).join(".")}/logout?rd=${rd}`
       : `/authelia/logout?rd=${rd}`;
   }
-  sessionStorage.removeItem("habits.reauth");
   await clearDataCache();
   location.assign(target);
 }
 
-/** Neu anmelden: Seite neu laden, der Proxy leitet dann zu Authelia. */
+/** Neu anmelden: am Speicher vorbei, der Proxy leitet dann zu Authelia. */
 export async function relogin() {
-  sessionStorage.removeItem("habits.reauth");
   await clearDataCache();
-  location.assign("/");
+  login();
 }
 
 /** Name oben rechts, führt zu Mehr (Konto). */
@@ -50,11 +49,11 @@ export function mountUserPill(me) {
   pill.hidden = false;
 }
 
-/** Banner, wenn die Sitzung während der Nutzung abläuft. */
+/** Beim Start gleich zur Anmeldung, Banner, wenn die Sitzung während der Nutzung abläuft. */
 export function initSessionBanner() {
   const banner = document.getElementById("session-banner");
   document.getElementById("session-relogin")?.addEventListener("click", relogin);
-  window.addEventListener("habits:unauthorized", () => {
+  initLogin(() => {
     if (banner) banner.hidden = false;
     else toast("Sitzung abgelaufen. Bitte neu anmelden.");
   });
