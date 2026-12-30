@@ -1,5 +1,5 @@
-# Kopie aus dem Bauhaus-Kit 0.10.1 (rust/deny.toml). Kommt mit dem nächsten Einspielen des Kits als kit/deny.toml, dann hier löschen.
-# Prüfung der Abhängigkeiten mit cargo-deny.
+# Prüfung der Abhängigkeiten mit cargo-deny. Kommt als kit/deny.toml in jede App.
+# Braucht eine App eine eigene Ausnahme, kopiert sie die Datei in ihren Hauptordner und ändert dort den Pfad in der ci.yml.
 
 [graph]
 all-features = true
