@@ -32,7 +32,7 @@ web/sw.js          Service Worker (Version bei Änderungen erhöhen)
 ## Workflow
 
 Nach Änderungen unter `web/`: `touch src/assets.rs`. Version und Dateiliste des Service Workers setzt der Server aus dem Inhalt ein, nichts von Hand zählen oder eintragen.
-Vor jedem Commit: `node kit/check.mjs`, `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests).
+Vor jedem Commit: `node kit/check.mjs`, `cargo test`. Browser-Tests: `cargo build`, dann `cd tests/e2e && npx playwright test -c playwright.config.mjs` (README, Abschnitt E2E-Tests). `start.spec.mjs` misst die Startzeit. In der CI prüfen cargo-deny (`deny.toml`) die Abhängigkeiten und zizmor die GitHub-Abläufe.
 
 ## Bauhaus-Kit
 
