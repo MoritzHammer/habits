@@ -29,6 +29,12 @@ web/widget/        render.js (geteilt mit der App), Widget-Seite
 web/sw.js          Service Worker (Version bei Änderungen erhöhen)
 ```
 
+## Arbeitsweise
+
+- **Fehler beheben:** Zuerst mit einem Test nachstellen, der deswegen fehlschlägt. Erst dann ändern, bis er besteht. Der Test bleibt. Lässt sich der Fehler nicht im Test nachstellen, das mit Grund dazuschreiben.
+- **Ursache vor Korrektur:** Erst belegen, woher der Fehler kommt (Meldung, Log, kleinster Fall), dann dort ändern, nicht am Symptom. Hilft eine Korrektur nicht, sie zurücknehmen, statt die nächste daraufzusetzen.
+- **Fertig heißt geprüft:** „Fertig“ oder „behoben“ nur, wenn die Prüfungen unten seit der letzten Änderung gelaufen sind. Was nicht geprüft wurde, ausdrücklich nennen.
+
 ## Workflow
 
 Nach Änderungen unter `web/`: `touch src/assets.rs`. Version und Dateiliste des Service Workers setzt der Server aus dem Inhalt ein, nichts von Hand zählen oder eintragen.
