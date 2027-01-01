@@ -372,8 +372,9 @@ async fn custom_day_types_calendar_and_strict_windows() {
     let titles = |t: &Value| t["items"].as_array().unwrap().iter().map(|i| i["habit"]["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     let weekday_of = |date: &str| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap().format("%a").to_string();
 
-    // Kalenderansicht: jeder Tag mit seinem Typ.
-    let month = crate::habits::today().format("%Y-%m").to_string();
+    // Kalenderansicht: jeder Tag mit seinem Typ. Der Vormonat, denn am Monatsersten lägen sonst alle gesuchten Tage in der Zukunft.
+    let today = crate::habits::today();
+    let month = (today - chrono::Duration::days(i64::from(chrono::Datelike::day(&today)))).format("%Y-%m").to_string();
     let (st, cal) = call(&app, Method::GET, &format!("/api/day-types/calendar?month={month}"), None).await;
     assert_eq!(st, StatusCode::OK);
     for d in cal["days"].as_array().unwrap() {
