@@ -48,8 +48,14 @@ async fn every_visitor_gets_their_own_seeded_account() {
     assert_ne!(me_b["username"], me_a["username"]);
     let (_, _, habits) = send(&app, Method::GET, "/api/habits", Some(&a)).await;
     assert_eq!(habits.as_array().unwrap().len(), 6);
-    let (_, _, stats) = send(&app, Method::GET, "/api/stats", Some(&a)).await;
-    assert!(stats["days"].as_object().is_some_and(|d| d.len() > 50));
+    // Die Beispieldaten reichen 120 Tage zurück, am Jahresanfang also ins Vorjahr.
+    let year = chrono::Datelike::year(&crate::habits::today());
+    let mut days = 0;
+    for y in [year - 1, year] {
+        let (_, _, stats) = send(&app, Method::GET, &format!("/api/stats?year={y}"), Some(&a)).await;
+        days += stats["days"].as_object().unwrap().len();
+    }
+    assert!(days > 50, "{days}");
 }
 
 #[tokio::test]
