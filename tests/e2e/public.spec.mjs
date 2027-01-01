@@ -82,3 +82,13 @@ test.describe('Gruppenverwaltung', () => {
     expect(m.code).not.toBe(code);
   });
 });
+
+test('Die öffentliche Seite folgt dem Gerät, nicht der Wahl in der App', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('habits.theme', 'night'));
+  const night = () => page.evaluate(() => document.documentElement.classList.contains('is-night'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/start');
+  expect(await night()).toBe(false);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(night).toBe(true);
+});
