@@ -151,27 +151,30 @@ test.describe('Habits verwalten', () => {
     await page.evaluate(() => localStorage.removeItem('habits.pinTypes'));
   });
 
-  test('Summe nachtragen: 35 mal dieses Jahr, zählt in Statistik und Jahresziel, nicht in Serien', async ({ page, request }) => {
+  test('Summe nachtragen: bis zu 35 mal dieses Jahr, zählt in Statistik und Jahresziel, nicht in Serien', async ({ page, request }) => {
+    // Höchstens einmal je Tag: Anfang Januar passen noch keine 35 in das Jahr.
+    const today = ymd(0);
+    const n = Math.min(35, Math.round((Date.parse(today) - Date.parse(`${today.slice(0, 4)}-01-01`)) / 864e5) + 1);
     const gym = await mkHabit(request, { title: 'Gym', freq: 'weekly', per_week: 4 });
     await request.post('/api/period-goals', { data: { period: 'year', habit_id: gym.id, target: 100 } });
     await page.goto(`/#/habits?bearbeiten=${gym.id}`);
     const dlg = page.getByRole('dialog');
     await openSection(page, 'Motivation & Teilen');
     await expect(dlg.getByText('Summe nachtragen')).toBeVisible();
-    await dlg.locator('#bf-count').fill('35');
+    await dlg.locator('#bf-count').fill(String(n));
     await dlg.getByRole('button', { name: 'Dieses Jahr' }).click();
     await dlg.getByRole('button', { name: 'Nachtragen', exact: true }).click();
-    await expect(dlg.getByText('35 mal')).toBeVisible();
-    await expect(dlg.getByText('Nachgetragen insgesamt: 35')).toBeVisible();
+    await expect(dlg.getByText(`${n} mal`)).toBeVisible();
+    await expect(dlg.getByText(`Nachgetragen insgesamt: ${n}`)).toBeVisible();
     const stats = await (await request.get('/api/stats')).json();
-    expect(stats.total).toBe(35);
+    expect(stats.total).toBe(n);
     expect(stats.active_days).toBe(0);
     const goals = await (await request.get('/api/period-goals')).json();
-    expect(goals[0].count).toBe(35);
+    expect(goals[0].count).toBe(n);
     // Zu viele für den Zeitraum und Zukunft werden abgelehnt.
     const bad = await request.post(`/api/habits/${gym.id}/backfills`, { data: { from: ymd(-2), to: ymd(-1), count: 5 } });
     expect(bad.status()).toBe(400);
-    await dlg.getByRole('button', { name: /Nachtrag 35 mal löschen/ }).click();
+    await dlg.getByRole('button', { name: new RegExp(`Nachtrag ${n} mal löschen`) }).click();
     await page.getByRole('dialog').last().getByRole('button', { name: 'Löschen', exact: true }).click();
     await expect.poll(async () => (await (await request.get('/api/stats')).json()).total).toBe(0);
   });
